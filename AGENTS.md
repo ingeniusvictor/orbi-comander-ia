@@ -637,6 +637,11 @@ Before approving any subsequent build or turn, verify the following 12 test path
 - Prueba: "ingeniero de O&M: igual que el técnico…" en `tests/qa-reglas.test.ts`.
 - **Regla para agentes:** no comparar con `'TECNICO_OM'` para reglas de personal de terreno; usar `esPersonalTerreno`.
 
+### MÓDULO 17K — NUEVA OT EN UNA SOLA PANTALLA (HECHO)
+- `src/components/NuevaOTForm.tsx` reemplaza el asistente de 7 pasos de `OTManager.tsx`. Arriba: planta, equipo o lugar (sugiere equipos del catastro CMMS y fija `activoId`), tipo (por defecto Correctiva), prioridad, descripción, técnico o "sin técnico", supervisor de la planta, fecha programada opcional, fecha límite y gasto extra. "Más opciones": plantilla, criticidad, riesgo, coordinador, HH, horario, requisitos de seguridad y, solo para quien gestiona recursos, Programación, vehículo, herramientas, repuestos y bloqueo.
+- El pie anticipa el estado con `estadoInicial` ("Nace «Asignada»… / «Por asignar»… / «Por aprobar»…"); el servidor sigue decidiéndolo. Se quitó "Guardar como borrador". El supervisor parte en una de sus plantas.
+- Prueba: paso 16 de `tests/e2e/piloto.spec.ts`.
+
 ## 6. DEVELOPMENT RULES (FOR ALL AGENTS)
 
 1. **Keep it Local & Safe:** Continue using robust LocalStorage-backed state synchronization. DO NOT implement real database calls or actual OAuth modules unless explicitly requested.

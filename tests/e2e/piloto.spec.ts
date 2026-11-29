@@ -412,3 +412,42 @@ test('15. flujo real (17G): el supervisor crea la OT asignada → el técnico la
   await shot(jefe, '14-jefe-flujo');
   await ctxJ.close();
 });
+
+test('16. Nueva OT en una sola pantalla: el supervisor la crea con técnico (Asignada) y sin técnico (Por asignar)', async ({ browser }) => {
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: 'es-CL' });
+  const sup = await ctx.newPage();
+  await login(sup, E2E_USERS.supervisor);
+  await sup.getByRole('button', { name: 'ORBI OT Center' }).click();
+
+  const crear = async (descripcion: string, tecnico: string, esperado: RegExp) => {
+    await sup.getByRole('button', { name: 'Nueva OT' }).click();
+    const dialogo = sup.getByRole('dialog', { name: 'Nueva OT' });
+    await expect(dialogo).toBeVisible();
+    await expect(dialogo.getByRole('button', { name: 'Crear OT' })).toBeDisabled();
+    await dialogo.getByLabel('Equipo o lugar').fill('Inversor 2.14');
+    await dialogo.getByLabel('Descripción del trabajo').fill(descripcion);
+    await dialogo.getByLabel('Técnico o ingeniero').selectOption(tecnico);
+    await expect(dialogo.getByText(esperado)).toBeVisible();
+    if (tecnico) await shot(sup, '16-nueva-ot');
+    await dialogo.getByRole('button', { name: 'Crear OT' }).click();
+    await expect(dialogo).toBeHidden();
+    let creada: any;
+    await expect.poll(async () => {
+      const res = await sup.request.get('/api/ots', { headers: H });
+      creada = ((await res.json()).ots as any[]).find(o => o.observaciones === descripcion);
+      return creada?.estado;
+    }, { timeout: 15_000 }).toBeTruthy();
+    return creada;
+  };
+
+  const conTecnico = await crear('E2E 16: reapretar borneras del inversor', 'Víctor León', /Nace «Asignada»/);
+  expect(conTecnico.estado).toBe('Asignada');
+  expect(conTecnico.responsable).toBe('Víctor León');
+  expect(conTecnico.codigo).toMatch(/^OT-\d{4}-\d{3}$/);
+
+  const sinTecnico = await crear('E2E 16: revisar ventilación de la sala', '', /Nace «Por asignar»/);
+  expect(sinTecnico.estado).toBe('Por asignar');
+  expect(sinTecnico.responsable || '').toBe('');
+  expect(sinTecnico.codigo).not.toBe(conTecnico.codigo);
+  await ctx.close();
+});

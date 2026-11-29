@@ -9,9 +9,8 @@
  */
 import React, { useEffect, useMemo, useState } from 'react';
 import { notify } from './Toaster';
-import { ChevronLeft, ChevronRight, X, PlusCircle, Check, FolderSync, ShieldCheck, CheckCircle, AlertTriangle, AlertOctagon } from 'lucide-react';
-import { OT, Planta, OrganigramaNode, OTEstado, OTType, OTPrioridad, PlanPreventivo, PTW, RoleType } from '../types';
-import { ROLES_CONFIG } from '../data/rolesConfig';
+import { PlusCircle } from 'lucide-react';
+import { OT, Planta, OrganigramaNode, OTEstado, OTType, OTPrioridad, PlanPreventivo, PTW } from '../types';
 import EvidenceVault from './EvidenceVault';
 import SharePointRouter from './SharePointRouter';
 import PTWCenter from './PTWCenter';
@@ -24,6 +23,7 @@ import ColaCierre from './ColaCierre';
 import BandejaPorAsignar from './BandejaPorAsignar';
 import TablaOTs, { estadoTablaInicial, type EstadoTabla } from './TablaOTs';
 import FichaOT from './FichaOT';
+import NuevaOTForm from './NuevaOTForm';
 import PageHeader from './ui/PageHeader';
 import Tabs, { panelId, tabId } from './ui/Tabs';
 import Button from './ui/Button';
@@ -33,7 +33,7 @@ import { esperaAprobacion } from '../domain/aprobacion';
 import { plazoDe } from '../domain/plazos';
 import { localIsoDate } from '../domain/cmms';
 import { siguienteCodigo } from '../domain/codigos';
-import { personasAsignables, nombresDelEquipo } from '../data/equipoStore';
+import { personasAsignables } from '../data/equipoStore';
 
 
 interface OTManagerProps {
@@ -329,7 +329,6 @@ export default function OTManager({
 
   // States for Wizard
   const [isCreatingWizard, setIsCreatingWizard] = useState<boolean>(false);
-  const [wizardStep, setWizardStep] = useState<number>(1);
   const [selectedTemplateId, setSelectedTemplateId] = useState<string>('');
 
   // Draft OT state for Wizard
@@ -404,21 +403,6 @@ export default function OTManager({
   // (mismas reglas que el servidor). Analista y centro de control crean la OT; el supervisor la programa.
   const puedeGestionarRecursos = ['SUPER_ADMIN_ORBI', 'GERENCIA', 'JEFE_OM', 'COORDINADOR_OM', 'SUPERVISOR_TERRENO', 'PLANIFICACION'].includes(userRole);
 
-  const TIPOS_PERMITIDOS: OTType[] = [
-    'Preventiva',
-    'Correctiva',
-    'Emergencia',
-    'HSE',
-    'Calidad',
-    'Comisionamiento',
-    'Inspección',
-    'Cliente',
-    'Evento desde Centro de Control',
-    'Repuesto pendiente'
-  ];
-
-  const PRIORIDADES_PERMITIDAS: OTPrioridad[] = ['Baja', 'Media', 'Alta', 'Crítica'];
-
   // Handle template selection in step 1
   const handleTemplateChange = (templateId: string) => {
     setSelectedTemplateId(templateId);
@@ -444,23 +428,24 @@ export default function OTManager({
   };
 
   const handleOpenWizard = () => {
-    setWizardStep(1);
     setSelectedTemplateId('');
-    const defaultPlanta = plantas[0];
+    // El supervisor parte en una de sus plantas; el resto, en la primera del catastro
+    const defaultPlanta = (userRole === 'SUPERVISOR_TERRENO' && plantas.find(p => p.supervisor === activeUserName)) || plantas[0];
 
     setWizardOt({
       codigo: siguienteCodigo(ots.map(o => o.codigo), localIsoDate()),
       plantaId: defaultPlanta?.id || '',
       plantaNombre: defaultPlanta?.name || '',
       activo: '',
-      tipo: 'Preventiva',
+      tipo: 'Correctiva', // las preventivas las generan los planes
       prioridad: 'Media',
       criticidad: 'Media',
       // 17G: el analista crea la OT para el supervisor de la planta (sin técnico)
-      responsable: userRole === 'ANALISTA_OM' ? '' : technicians[0]?.name || '',
+      // Sin técnico por defecto: quien crea elige a alguien o la deja al supervisor de la planta
+      responsable: '',
       supervisor: defaultPlanta?.supervisor || supervisors[0]?.name || '',
-      fechaInicio: new Date().toISOString().split('T')[0],
-      fechaLimite: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString().split('T')[0],
+      fechaInicio: localIsoDate(),
+      fechaLimite: localIsoDate(new Date(Date.now() + 7 * 24 * 60 * 60 * 1000)),
       estado: 'Nueva',
       avance: 0,
       hhEstimadas: 8,
@@ -478,9 +463,9 @@ export default function OTManager({
       afectaSLA: false,
       coordinadorOM: coordinators[0]?.name || 'Rodolfo Garcés',
       supervisorTerreno: defaultPlanta?.supervisor || supervisors[0]?.name || '',
-      tecnicoAsignado: userRole === 'ANALISTA_OM' ? '' : technicians[0]?.name || '',
+      tecnicoAsignado: '',
       areaTransversal: 'Ninguna',
-      fechaProgramada: new Date().toISOString().split('T')[0],
+      fechaProgramada: undefined,
       horaInicioEstimada: '08:30',
       horaTerminoEstimada: '17:30',
       ventanaTrabajo: 'Diurna (08:00 - 18:00)',
@@ -516,8 +501,8 @@ export default function OTManager({
 
   // Perform multi-module integrations on Wizard save
   const handleSaveWizard = (targetState: OTEstado) => {
-    if (!wizardOt.activo || !wizardOt.observaciones) {
-      notify('Por favor complete el Activo y las Observaciones antes de guardar.');
+    if (!wizardOt.plantaId || !wizardOt.activo?.trim() || !wizardOt.observaciones?.trim()) {
+      notify('Completa la planta, el equipo y la descripción del trabajo.');
       return;
     }
 
@@ -773,647 +758,25 @@ export default function OTManager({
       )}
 
 
-      {/* MULTI-STEP CREATION WIZARD MODAL */}
       {isCreatingWizard && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 backdrop-blur-sm p-4">
-          <div className="bg-slate-900 border border-slate-850 rounded-2xl w-full max-w-3xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
-            {/* Header */}
-            <div className="bg-slate-950 p-5 border-b border-slate-850 flex justify-between items-center">
-              <div>
-                <span className="text-[10px] font-mono text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded border border-emerald-500/20 uppercase tracking-widest font-bold">Nueva OT</span>
-                <h3 className="text-base font-black text-white mt-1">Crear orden de trabajo</h3>
-              </div>
-              <button onClick={() => setIsCreatingWizard(false)} className="text-slate-400 hover:text-white p-1 rounded-lg border border-slate-800 hover:bg-slate-950">
-                <X className="h-5 w-5" />
-              </button>
-            </div>
-
-            {/* Stepper Steps Bar */}
-            <div className="bg-slate-950/40 p-4 border-b border-slate-850 grid grid-cols-7 text-center font-mono text-[9px] text-slate-500 gap-1">
-              {[
-                'Identificación',
-                'Criticidad',
-                'Responsables',
-                'Planificación',
-                'Recursos',
-                'Seguridad',
-                'Confirmación'
-              ].map((name, idx) => (
-                <div key={idx} className={`flex flex-col items-center gap-1 ${wizardStep === idx + 1 ? 'text-emerald-400' : idx + 1 < wizardStep ? 'text-slate-300' : ''}`}>
-                  <span className={`h-5 w-5 rounded-full flex items-center justify-center font-bold text-[10px] ${wizardStep === idx + 1 ? 'bg-emerald-500 text-slate-950' : idx + 1 < wizardStep ? 'bg-slate-850 text-slate-300' : 'bg-slate-900 text-slate-600'}`}>
-                    {idx + 1}
-                  </span>
-                  <span className="hidden sm:inline truncate w-full">{name}</span>
-                </div>
-              ))}
-            </div>
-
-            {/* Steps Content Area */}
-            <div className="p-6 overflow-y-auto flex-1 space-y-4">
-              {/* PASO 1 — Identificación */}
-              {wizardStep === 1 && (
-                <div className="space-y-4">
-                  <div className="p-4 bg-slate-950/80 border border-slate-850 rounded-xl space-y-3">
-                    <h4 className="text-xs font-bold text-white uppercase font-mono tracking-wider flex items-center gap-1.5">
-                      <FolderSync className="h-4 w-4 text-emerald-400" /> ¿Desea utilizar una Plantilla de OT O&M?
-                    </h4>
-                    <select
-                      value={selectedTemplateId}
-                      onChange={(e) => handleTemplateChange(e.target.value)}
-                      className="w-full bg-slate-900 border border-slate-800 rounded-lg p-2.5 text-xs text-white focus:border-emerald-500 outline-none"
-                    >
-                      <option value="">-- Sin plantilla (Creación personalizada) --</option>
-                      {OT_TEMPLATES.map(t => (
-                        <option key={t.id} value={t.id}>{t.name} ({t.tipo})</option>
-                      ))}
-                    </select>
-                    {selectedTemplateId && (
-                      <p className="text-[10px] text-emerald-400 font-mono">
-                        Plantilla aplicada: tipo, prioridad, checklist y recursos quedaron precargados.
-                      </p>
-                    )}
-                  </div>
-
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    <div>
-                      <label className="text-[10px] font-mono text-slate-500 uppercase font-bold">Código de Tarea (Autogenerado)</label>
-                      <input type="text" disabled value={wizardOt.codigo} className="w-full bg-slate-950 border border-slate-800/80 rounded-lg p-2.5 text-xs text-slate-400 font-mono outline-none cursor-not-allowed" />
-                    </div>
-
-                    <div>
-                      <label className="text-[10px] font-mono text-slate-500 uppercase font-bold">Origen de Solicitud</label>
-                      <select
-                        value={wizardOt.origen}
-                        onChange={(e) => setWizardOt({ ...wizardOt, origen: e.target.value as any })}
-                        className="w-full bg-slate-950 border border-slate-800 rounded-lg p-2.5 text-xs text-white focus:border-emerald-500 outline-none"
-                      >
-                        <option value="Manual Jefe O&M">Manual Jefe O&M</option>
-                        <option value="Coordinador O&M">Coordinador O&M</option>
-                        <option value="Supervisor Terreno">Supervisor Terreno</option>
-                        <option value="Centro de Control">Centro de Control</option>
-                        <option value="HSE">HSE / Prevención de Riesgos</option>
-                        <option value="Calidad">Calidad & Calibración</option>
-                        <option value="Cliente">Cliente Comercial</option>
-                        <option value="Preventivo programado">Preventivo programado</option>
-                      </select>
-                    </div>
-
-                    <div>
-                      <label className="text-[10px] font-mono text-slate-500 uppercase font-bold">Tipo de Orden de Trabajo</label>
-                      <select
-                        value={wizardOt.tipo}
-                        onChange={(e) => setWizardOt({ ...wizardOt, tipo: e.target.value as any })}
-                        className="w-full bg-slate-950 border border-slate-800 rounded-lg p-2.5 text-xs text-white focus:border-emerald-500 outline-none"
-                      >
-                        {TIPOS_PERMITIDOS.map(t => <option key={t} value={t}>{t}</option>)}
-                      </select>
-                    </div>
-
-                    <div>
-                      <label className="text-[10px] font-mono text-slate-500 uppercase font-bold">Selección de Planta Destino</label>
-                      <select
-                        value={wizardOt.plantaId}
-                        onChange={(e) => {
-                          const pl = plantas.find(p => p.id === e.target.value);
-                          setWizardOt({
-                            ...wizardOt,
-                            plantaId: e.target.value,
-                            plantaNombre: pl?.name || '',
-                            supervisorTerreno: pl?.supervisor || supervisors[0]?.name || ''
-                          });
-                        }}
-                        className="w-full bg-slate-950 border border-slate-800 rounded-lg p-2.5 text-xs text-white focus:border-emerald-500 outline-none"
-                      >
-                        {plantas.map(p => <option key={p.id} value={p.id}>{p.name} ({p.zona})</option>)}
-                      </select>
-                    </div>
-
-                    <div className="md:col-span-2">
-                      <label className="text-[10px] font-mono text-slate-500 uppercase font-bold">Componente o Activo Afectado</label>
-                      <input
-                        type="text"
-                        placeholder="Ej. Inversor de Corriente CC/AC 03, String de Paneles 14B..."
-                        value={wizardOt.activo}
-                        onChange={(e) => setWizardOt({ ...wizardOt, activo: e.target.value })}
-                        className="w-full bg-slate-950 border border-slate-800 rounded-lg p-2.5 text-xs text-white focus:border-emerald-500 outline-none"
-                      />
-                    </div>
-
-                    <div className="md:col-span-2">
-                      <label className="text-[10px] font-mono text-slate-500 uppercase font-bold">Diagnóstico Inicial de Entrada</label>
-                      <textarea
-                        rows={2}
-                        placeholder="Describa la falla identificada, alarmas activadas o alcances del servicio preventivo..."
-                        value={wizardOt.observaciones}
-                        onChange={(e) => setWizardOt({ ...wizardOt, observaciones: e.target.value, diagnosticoInicial: e.target.value })}
-                        className="w-full bg-slate-950 border border-slate-800 rounded-lg p-2.5 text-xs text-white focus:border-emerald-500 outline-none resize-none"
-                      ></textarea>
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              {/* PASO 2 — Prioridad y Criticidad */}
-              {wizardStep === 2 && (
-                <div className="space-y-4">
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    <div>
-                      <label className="text-[10px] font-mono text-slate-500 uppercase font-bold">Prioridad Operacional</label>
-                      <select
-                        value={wizardOt.prioridad}
-                        onChange={(e) => setWizardOt({ ...wizardOt, prioridad: e.target.value as any })}
-                        className="w-full bg-slate-950 border border-slate-800 rounded-lg p-2.5 text-xs text-white focus:border-emerald-500 outline-none"
-                      >
-                        {PRIORIDADES_PERMITIDAS.map(p => <option key={p} value={p}>{p}</option>)}
-                      </select>
-                    </div>
-
-                    <div>
-                      <label className="text-[10px] font-mono text-slate-500 uppercase font-bold">Criticidad del Activo</label>
-                      <select
-                        value={wizardOt.criticidad}
-                        onChange={(e) => setWizardOt({ ...wizardOt, criticidad: e.target.value as any })}
-                        className="w-full bg-slate-950 border border-slate-800 rounded-lg p-2.5 text-xs text-white focus:border-emerald-500 outline-none"
-                      >
-                        <option value="Baja">Baja</option>
-                        <option value="Media">Media</option>
-                        <option value="Alta">Alta</option>
-                        <option value="Crítica">Crítica</option>
-                      </select>
-                    </div>
-
-                    <div>
-                      <label className="text-[10px] font-mono text-slate-500 uppercase font-bold">Impacto Operacional</label>
-                      <select
-                        value={wizardOt.impactoOperacional}
-                        onChange={(e) => setWizardOt({ ...wizardOt, impactoOperacional: e.target.value })}
-                        className="w-full bg-slate-950 border border-slate-800 rounded-lg p-2.5 text-xs text-white focus:border-emerald-500 outline-none"
-                      >
-                        <option value="Sin impacto">Sin impacto</option>
-                        <option value="Bajo">Bajo</option>
-                        <option value="Medio">Medio</option>
-                        <option value="Alto">Alto</option>
-                        <option value="Crítico">Crítico</option>
-                      </select>
-                    </div>
-
-                    <div>
-                      <label className="text-[10px] font-mono text-slate-500 uppercase font-bold">Riesgo de Disponibilidad</label>
-                      <select
-                        value={wizardOt.riesgoDisponibilidad}
-                        onChange={(e) => setWizardOt({ ...wizardOt, riesgoDisponibilidad: e.target.value as any })}
-                        className="w-full bg-slate-950 border border-slate-800 rounded-lg p-2.5 text-xs text-white focus:border-emerald-500 outline-none"
-                      >
-                        <option value="No aplica">No aplica</option>
-                        <option value="En observación">En observación</option>
-                        <option value="Riesgo medio">Riesgo medio</option>
-                        <option value="Riesgo alto">Riesgo alto</option>
-                        <option value="Riesgo crítico">Riesgo crítico (Desconecta Activo)</option>
-                      </select>
-                    </div>
-
-                    <div>
-                      <label className="text-[10px] font-mono text-slate-500 uppercase font-bold">Riesgo HSE Prevención</label>
-                      <select
-                        value={wizardOt.riesgoHSE}
-                        onChange={(e) => setWizardOt({ ...wizardOt, riesgoHSE: e.target.value })}
-                        className="w-full bg-slate-950 border border-slate-800 rounded-lg p-2.5 text-xs text-white focus:border-emerald-500 outline-none"
-                      >
-                        <option value="Bajo">Bajo</option>
-                        <option value="Medio">Medio</option>
-                        <option value="Alto">Alto</option>
-                      </select>
-                    </div>
-
-                    <div>
-                      <label className="text-[10px] font-mono text-slate-500 uppercase font-bold">Riesgo Calidad / Técnico</label>
-                      <select
-                        value={wizardOt.riesgoCalidad}
-                        onChange={(e) => setWizardOt({ ...wizardOt, riesgoCalidad: e.target.value })}
-                        className="w-full bg-slate-950 border border-slate-800 rounded-lg p-2.5 text-xs text-white focus:border-emerald-500 outline-none"
-                      >
-                        <option value="Bajo">Bajo</option>
-                        <option value="Medio">Medio</option>
-                        <option value="Alto">Alto</option>
-                      </select>
-                    </div>
-
-                    <div className="flex items-center gap-6 md:col-span-2 py-2">
-                      <label className="flex items-center gap-2 cursor-pointer text-xs text-white">
-                        <input
-                          type="checkbox"
-                          checked={wizardOt.afectaProduccion}
-                          onChange={(e) => setWizardOt({ ...wizardOt, afectaProduccion: e.target.checked })}
-                          className="rounded border-slate-800 text-emerald-500 focus:ring-emerald-500 bg-slate-950 h-4 w-4"
-                        />
-                        <span>¿Afecta la producción de la planta solar?</span>
-                      </label>
-
-                      <label className="flex items-center gap-2 cursor-pointer text-xs text-white">
-                        <input
-                          type="checkbox"
-                          checked={wizardOt.afectaSLA}
-                          onChange={(e) => setWizardOt({ ...wizardOt, afectaSLA: e.target.checked })}
-                          className="rounded border-slate-800 text-emerald-500 focus:ring-emerald-500 bg-slate-950 h-4 w-4"
-                        />
-                        <span>¿Compromete plazos de SLA?</span>
-                      </label>
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              {/* PASO 3 — Responsables */}
-              {wizardStep === 3 && (
-                <div className="space-y-4">
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    <div>
-                      <label className="text-[10px] font-mono text-slate-500 uppercase font-bold">Jefe de terreno</label>
-                      <input type="text" disabled value={nombresDelEquipo(['JEFE_OM'])[0] || 'Sin jefe de terreno registrado'} className="w-full bg-slate-950 border border-slate-800/80 rounded-lg p-2.5 text-xs text-slate-400 font-mono outline-none cursor-not-allowed" />
-                    </div>
-
-                    <div>
-                      <label className="text-[10px] font-mono text-slate-500 uppercase font-bold">Coordinador de O&M Asignado</label>
-                      <select
-                        value={wizardOt.coordinadorOM}
-                        onChange={(e) => setWizardOt({ ...wizardOt, coordinadorOM: e.target.value })}
-                        className="w-full bg-slate-950 border border-slate-800 rounded-lg p-2.5 text-xs text-white focus:border-emerald-500 outline-none"
-                      >
-                        {coordinators.map(c => <option key={c.id} value={c.name}>{c.name} ({ROLES_CONFIG[c.role as RoleType]?.title ?? c.role})</option>)}
-                      </select>
-                    </div>
-
-                    <div>
-                      <label className="text-[10px] font-mono text-slate-500 uppercase font-bold">Supervisor Terreno Planta</label>
-                      <select
-                        value={wizardOt.supervisorTerreno}
-                        onChange={(e) => setWizardOt({ ...wizardOt, supervisorTerreno: e.target.value })}
-                        className="w-full bg-slate-950 border border-slate-800 rounded-lg p-2.5 text-xs text-white focus:border-emerald-500 outline-none"
-                      >
-                        {supervisors.map(s => <option key={s.id} value={s.name}>{s.name}{s.zona ? ` (${s.zona})` : ''}</option>)}
-                      </select>
-                    </div>
-
-                    <div>
-                      <label className="text-[10px] font-mono text-slate-500 uppercase font-bold">Técnico / Ingeniero Asignado</label>
-                      <select
-                        value={wizardOt.tecnicoAsignado}
-                        onChange={(e) => setWizardOt({ ...wizardOt, tecnicoAsignado: e.target.value })}
-                        className="w-full bg-slate-950 border border-slate-800 rounded-lg p-2.5 text-xs text-white focus:border-emerald-500 outline-none"
-                      >
-                        <option value="">Sin técnico: la asigna el supervisor de la planta</option>
-                        {technicians.map(t => {
-                          const pers = recursosPersonas.find(rp => rp.nombre === t.name || rp.name === t.name);
-                          const load = pers ? (pers.cargaSemanal || '60%') : '60%';
-                          return (
-                            <option key={t.id} value={t.name}>
-                              {t.name} (Tasa Carga: {load})
-                            </option>
-                          );
-                        })}
-                      </select>
-                    </div>
-
-                    <div className="md:col-span-2">
-                      <label className="text-[10px] font-mono text-slate-500 uppercase font-bold">Área Transversal Solicitante o de Apoyo</label>
-                      <select
-                        value={wizardOt.areaTransversal}
-                        onChange={(e) => setWizardOt({ ...wizardOt, areaTransversal: e.target.value })}
-                        className="w-full bg-slate-950 border border-slate-800 rounded-lg p-2.5 text-xs text-white focus:border-emerald-500 outline-none"
-                      >
-                        <option value="Ninguna">Ninguna</option>
-                        <option value="Prevención de Riesgos HSE">Prevención de Riesgos HSE</option>
-                        <option value="Calidad & QA">Calidad & QA</option>
-                        <option value="Bodega y Logística">Bodega y Logística</option>
-                        <option value="Ingeniería & Comisionamiento">Ingeniería & Comisionamiento</option>
-                      </select>
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              {/* PASO 4 — Planificación */}
-              {wizardStep === 4 && (
-                <div className="space-y-4">
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    <div>
-                      <label className="text-[10px] font-mono text-slate-500 uppercase font-bold">Fecha Límite Contractual</label>
-                      <input type="date" value={wizardOt.fechaLimite} onChange={(e) => setWizardOt({ ...wizardOt, fechaLimite: e.target.value })} className="w-full bg-slate-950 border border-slate-800 rounded-lg p-2.5 text-xs text-white focus:border-emerald-500 outline-none" />
-                    </div>
-
-                    <div>
-                      <label className="text-[10px] font-mono text-slate-500 uppercase font-bold">Fecha Programada Sugerida</label>
-                      <input type="date" value={wizardOt.fechaProgramada} onChange={(e) => setWizardOt({ ...wizardOt, fechaProgramada: e.target.value, fechaInicio: e.target.value })} className="w-full bg-slate-950 border border-slate-800 rounded-lg p-2.5 text-xs text-white focus:border-emerald-500 outline-none" />
-                    </div>
-
-                    <div>
-                      <label className="text-[10px] font-mono text-slate-500 uppercase font-bold">Hora Estimada Inicio</label>
-                      <input type="time" value={wizardOt.horaInicioEstimada} onChange={(e) => setWizardOt({ ...wizardOt, horaInicioEstimada: e.target.value })} className="w-full bg-slate-950 border border-slate-800 rounded-lg p-2.5 text-xs text-white focus:border-emerald-500 outline-none" />
-                    </div>
-
-                    <div>
-                      <label className="text-[10px] font-mono text-slate-500 uppercase font-bold">Hora Estimada Término</label>
-                      <input type="time" value={wizardOt.horaTerminoEstimada} onChange={(e) => setWizardOt({ ...wizardOt, horaTerminoEstimada: e.target.value })} className="w-full bg-slate-950 border border-slate-800 rounded-lg p-2.5 text-xs text-white focus:border-emerald-500 outline-none" />
-                    </div>
-
-                    <div>
-                      <label className="text-[10px] font-mono text-slate-500 uppercase font-bold">HH Estimadas de Trabajo</label>
-                      <input type="number" value={wizardOt.hhEstimadas} onChange={(e) => setWizardOt({ ...wizardOt, hhEstimadas: Number(e.target.value) })} className="w-full bg-slate-950 border border-slate-800 rounded-lg p-2.5 text-xs text-white focus:border-emerald-500 outline-none" />
-                    </div>
-
-                    <div>
-                      <label className="text-[10px] font-mono text-slate-500 uppercase font-bold">Ventana de Trabajo</label>
-                      <select
-                        value={wizardOt.ventanaTrabajo}
-                        onChange={(e) => setWizardOt({ ...wizardOt, ventanaTrabajo: e.target.value })}
-                        className="w-full bg-slate-950 border border-slate-800 rounded-lg p-2.5 text-xs text-white focus:border-emerald-500 outline-none"
-                      >
-                        <option value="Diurna (08:00 - 18:00)">Diurna (08:00 - 18:00)</option>
-                        <option value="Nocturna (18:00 - 08:00)">Nocturna (18:00 - 08:00)</option>
-                        <option value="Ventana corta al mediodía (12:00 - 14:00)">Ventana corta (12:00 - 14:00)</option>
-                      </select>
-                    </div>
-
-                    <div>
-                      <label className="text-[10px] font-mono text-slate-500 uppercase font-bold">OT Antecesoras (Dependencias)</label>
-                      <input type="text" placeholder="Ej. OT-2026-004 o Ninguna" value={wizardOt.dependencias} onChange={(e) => setWizardOt({ ...wizardOt, dependencias: e.target.value })} className="w-full bg-slate-950 border border-slate-800 rounded-lg p-2.5 text-xs text-white focus:border-emerald-500 outline-none" />
-                    </div>
-
-                    {puedeGestionarRecursos && <div className="flex items-center py-2">
-                      <label className="flex items-center gap-2 cursor-pointer text-xs text-white">
-                        <input
-                          type="checkbox"
-                          checked={wizardOt.requiereProgramacionWorkspace}
-                          onChange={(e) => setWizardOt({ ...wizardOt, requiereProgramacionWorkspace: e.target.checked })}
-                          className="rounded border-slate-800 text-emerald-500 focus:ring-emerald-500 bg-slate-950 h-4 w-4"
-                        />
-                        <span>Agendar también en Programación</span>
-                      </label>
-                    </div>}
-                  </div>
-                </div>
-              )}
-
-              {/* PASO 5 — Recursos */}
-              {wizardStep === 5 && (
-                <div className="space-y-4">
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    <div className="flex items-center py-2">
-                      <label className="flex items-center gap-2 cursor-pointer text-xs text-white">
-                        <input
-                          type="checkbox"
-                          checked={wizardOt.vehiculoRequerido}
-                          onChange={(e) => setWizardOt({ ...wizardOt, vehiculoRequerido: e.target.checked })}
-                          className="rounded border-slate-800 text-emerald-500 focus:ring-emerald-500 bg-slate-950 h-4 w-4"
-                        />
-                        <span>¿Requiere vehículo de flota asignado?</span>
-                      </label>
-                    </div>
-
-                    {wizardOt.vehiculoRequerido && (
-                      <div>
-                        <label className="text-[10px] font-mono text-slate-500 uppercase font-bold">Vehículo de Flota Disponible</label>
-                        <select
-                          value={wizardOt.vehiculoSugerido}
-                          onChange={(e) => setWizardOt({ ...wizardOt, vehiculoSugerido: e.target.value })}
-                          className="w-full bg-slate-950 border border-slate-800 rounded-lg p-2.5 text-xs text-white focus:border-emerald-500 outline-none"
-                        >
-                          <option value="">-- Seleccione vehículo --</option>
-                          {vehiculos.map(v => (
-                            <option key={v.id || v.patente} value={v.nombre || v.patente}>
-                              {v.nombre} ({v.patente}) - {v.estado}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-                    )}
-
-                    <div className="md:col-span-2">
-                      <label className="text-[10px] font-mono text-slate-500 uppercase font-bold">Herramientas Especiales Solicitadas</label>
-                      <div className="grid grid-cols-2 gap-2 mt-1">
-                        {herramientas.slice(0, 6).map((h) => {
-                          const isChecked = wizardOt.herramientasRequeridas?.includes(h.nombre || h.codigo) || false;
-                          return (
-                            <label key={h.codigo || h.id} className="flex items-center gap-1.5 text-slate-300 text-xs cursor-pointer p-2 bg-slate-950 rounded border border-slate-900">
-                              <input
-                                type="checkbox"
-                                checked={isChecked}
-                                onChange={(e) => {
-                                  const current = wizardOt.herramientasRequeridas || [];
-                                  const updated = e.target.checked
-                                    ? [...current, h.nombre || h.codigo]
-                                    : current.filter(item => item !== (h.nombre || h.codigo));
-                                  setWizardOt({ ...wizardOt, herramientasRequeridas: updated });
-                                }}
-                                className="rounded text-emerald-500 focus:ring-emerald-500 bg-slate-950 h-3.5 w-3.5"
-                              />
-                              <span className="truncate">{h.nombre || h.codigo}</span>
-                            </label>
-                          );
-                        })}
-                      </div>
-                    </div>
-
-                    <div className="md:col-span-2">
-                      <label className="text-[10px] font-mono text-slate-500 uppercase font-bold">Repuestos / Materiales Solicitados</label>
-                      <div className="grid grid-cols-2 gap-2 mt-1">
-                        {repuestos.slice(0, 6).map((r) => {
-                          const isChecked = wizardOt.repuestosRequeridos?.includes(r.nombre || r.codigo) || false;
-                          return (
-                            <label key={r.codigo || r.id} className="flex items-center gap-1.5 text-slate-300 text-xs cursor-pointer p-2 bg-slate-950 rounded border border-slate-900">
-                              <input
-                                type="checkbox"
-                                checked={isChecked}
-                                onChange={(e) => {
-                                  const current = wizardOt.repuestosRequeridos || [];
-                                  const updated = e.target.checked
-                                    ? [...current, r.nombre || r.codigo]
-                                    : current.filter(item => item !== (r.nombre || r.codigo));
-                                  setWizardOt({ ...wizardOt, repuestosRequeridos: updated });
-                                }}
-                                className="rounded text-emerald-500 focus:ring-emerald-500 bg-slate-950 h-3.5 w-3.5"
-                              />
-                              <span className="truncate">{r.nombre || r.codigo}</span>
-                            </label>
-                          );
-                        })}
-                      </div>
-                    </div>
-
-                    <div className="flex items-center py-2 md:col-span-2">
-                      <label className="flex items-center gap-2 cursor-pointer text-xs text-white">
-                        <input
-                          type="checkbox"
-                          checked={wizardOt.bloqueoPorRecurso}
-                          onChange={(e) => setWizardOt({ ...wizardOt, bloqueoPorRecurso: e.target.checked })}
-                          className="rounded border-slate-800 text-rose-500 focus:ring-rose-500 bg-slate-950 h-4 w-4"
-                        />
-                        <span className="text-rose-400 font-bold">Bloquear OT inmediatamente por indisponibilidad de recursos en bodega</span>
-                      </label>
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              {/* PASO 6 — Seguridad y Calidad */}
-              {wizardStep === 6 && (
-                <div className="space-y-4">
-                  <div className="p-4 bg-slate-950/80 border border-slate-850 rounded-xl space-y-4">
-                    <h4 className="text-xs font-bold text-white uppercase font-mono tracking-wider flex items-center gap-1.5">
-                      <ShieldCheck className="h-4 w-4 text-emerald-400" /> Protocolos de Seguridad y Calidad Requeridos
-                    </h4>
-
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                      <label className="flex items-center gap-2 cursor-pointer text-xs text-slate-300 p-2 bg-slate-900 rounded border border-slate-800">
-                        <input type="checkbox" checked={wizardOt.requiereAST} onChange={(e) => setWizardOt({ ...wizardOt, requiereAST: e.target.checked })} className="rounded text-emerald-500 h-4 w-4 bg-slate-950 border-slate-800" />
-                        <span>Requiere Firma de AST en Terreno</span>
-                      </label>
-
-                      <label className="flex items-center gap-2 cursor-pointer text-xs text-slate-300 p-2 bg-slate-900 rounded border border-slate-800">
-                        <input type="checkbox" checked={wizardOt.requierePermisoTrabajo} onChange={(e) => setWizardOt({ ...wizardOt, requierePermisoTrabajo: e.target.checked })} className="rounded text-emerald-500 h-4 w-4 bg-slate-950 border-slate-800" />
-                        <span>Requiere Permiso Especial de Trabajo</span>
-                      </label>
-
-                      <label className="flex items-center gap-2 cursor-pointer text-xs text-slate-300 p-2 bg-slate-900 rounded border border-slate-800">
-                        <input type="checkbox" checked={wizardOt.requiereValidacionHSE} onChange={(e) => setWizardOt({ ...wizardOt, requiereValidacionHSE: e.target.checked })} className="rounded text-emerald-500 h-4 w-4 bg-slate-950 border-slate-800" />
-                        <span>Requiere Validación / Firma HSE</span>
-                      </label>
-
-                      <label className="flex items-center gap-2 cursor-pointer text-xs text-slate-300 p-2 bg-slate-900 rounded border border-slate-800">
-                        <input type="checkbox" checked={wizardOt.requiereValidacionCalidad} onChange={(e) => setWizardOt({ ...wizardOt, requiereValidacionCalidad: e.target.checked })} className="rounded text-emerald-500 h-4 w-4 bg-slate-950 border-slate-800" />
-                        <span>Requiere Validación / Firma Calidad</span>
-                      </label>
-
-                      <label className="flex items-center gap-2 cursor-pointer text-xs text-slate-300 p-2 bg-slate-900 rounded border border-slate-800">
-                        <input type="checkbox" checked={wizardOt.requiereEvidencia} onChange={(e) => setWizardOt({ ...wizardOt, requiereEvidencia: e.target.checked })} className="rounded text-emerald-500 h-4 w-4 bg-slate-950 border-slate-800" />
-                        <span>Exige Evidencia Fotográfica de Cierre</span>
-                      </label>
-
-                      <label className="flex items-center gap-2 cursor-pointer text-xs text-slate-300 p-2 bg-slate-900 rounded border border-slate-800">
-                        <input type="checkbox" checked={wizardOt.requiereChecklist} onChange={(e) => setWizardOt({ ...wizardOt, requiereChecklist: e.target.checked })} className="rounded text-emerald-500 h-4 w-4 bg-slate-950 border-slate-800" />
-                        <span>Requiere Checklist Técnico Detallado</span>
-                      </label>
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              {/* PASO 7 — Confirmación y Resumen */}
-              {wizardStep === 7 && (
-                <div className="space-y-4">
-                  <div className="bg-slate-950 border border-slate-900 rounded-xl p-5 space-y-4">
-                    <h4 className="text-xs font-mono text-emerald-400 font-bold uppercase tracking-wider flex items-center gap-1">
-                      <CheckCircle className="h-4 w-4" /> Resumen antes de crear la OT
-                    </h4>
-
-                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-4 text-xs font-mono">
-                      <div>
-                        <span className="text-slate-500 block uppercase text-[9px]">Código OT</span>
-                        <strong className="text-white">{wizardOt.codigo}</strong>
-                      </div>
-                      <div>
-                        <span className="text-slate-500 block uppercase text-[9px]">Tipo / Planta</span>
-                        <strong className="text-white">{wizardOt.tipo} - {plantas.find(p => p.id === wizardOt.plantaId)?.name || wizardOt.plantaNombre}</strong>
-                      </div>
-                      <div>
-                        <span className="text-slate-500 block uppercase text-[9px]">Activo</span>
-                        <strong className="text-emerald-400">{wizardOt.activo || 'No especificado'}</strong>
-                      </div>
-                      <div>
-                        <span className="text-slate-500 block uppercase text-[9px]">Técnico Asignado</span>
-                        <strong className="text-white">{wizardOt.tecnicoAsignado || 'Sin asignar'}</strong>
-                      </div>
-                      <div>
-                        <span className="text-slate-500 block uppercase text-[9px]">HH Estimadas</span>
-                        <strong className="text-white">{wizardOt.hhEstimadas} hrs</strong>
-                      </div>
-                      <div>
-                        <span className="text-slate-500 block uppercase text-[9px]">Riesgos</span>
-                        <strong className="text-rose-400">Disp: {wizardOt.riesgoDisponibilidad}</strong>
-                      </div>
-                    </div>
-
-                    <div className="border-t border-slate-900 pt-3 space-y-2">
-                      <h5 className="text-[10px] font-mono text-slate-400 uppercase font-bold">Validación de Riesgos Detectados:</h5>
-                      <div className="p-3 bg-slate-900 border border-slate-850 rounded text-xs space-y-1">
-                        <div className="text-slate-200 flex items-center gap-1">
-                          <Check className="h-3.5 w-3.5" /> Se creará como «{estadoNuevaOT}»{estadoNuevaOT === 'Por asignar' ? ': llega a la bandeja del supervisor de la planta.' : estadoNuevaOT === 'Nueva' ? ': espera la aprobación de jefatura en «Por aprobar».' : ` para ${wizardOt.tecnicoAsignado}.`}
-                        </div>
-                        {wizardOt.vehiculoRequerido && !wizardOt.vehiculoSugerido && (
-                          <div className="text-amber-400 flex items-center gap-1">
-                            <AlertOctagon className="h-3.5 w-3.5" /> LOGÍSTICA: No se seleccionó vehículo específico, se asignará uno por defecto de planta.
-                          </div>
-                        )}
-                        {wizardOt.bloqueoPorRecurso && (
-                          <div className="text-rose-400 flex items-center gap-1">
-                            <AlertTriangle className="h-3.5 w-3.5" /> BLOQUEO ACTIVO: la OT se creará con un bloqueo por recurso.
-                          </div>
-                        )}
-                        <div className="text-emerald-400 flex items-center gap-1">
-                          <Check className="h-3.5 w-3.5" /> Sincronización automática de firmas HSE/Calidad configurada correctamente.
-                        </div>
-                      </div>
-                    </div>
-
-                    <label className="flex min-h-11 items-start gap-3 rounded-lg border border-slate-800 bg-slate-900 p-3 text-xs text-slate-200">
-                      <input
-                        type="checkbox"
-                        className="mt-0.5 h-5 w-5 accent-[var(--color-accent-strong)]"
-                        checked={Boolean(wizardOt.requiereAprobacionJefatura)}
-                        onChange={e => setWizardOt({ ...wizardOt, requiereAprobacionJefatura: e.target.checked })}
-                      />
-                      <span>
-                        <strong className="block">Requiere aprobación de jefatura (gasto extra)</strong>
-                        Márcala solo si la OT implica un gasto adicional (compras, subcontrato). Queda en «Por aprobar» hasta que el Jefe de terreno o Gerencia la apruebe.
-                      </span>
-                    </label>
-                  </div>
-                </div>
-              )}
-            </div>
-
-            {/* Wizard Actions Footer */}
-            <div className="bg-slate-950 px-6 py-4 border-t border-slate-850 flex justify-between items-center">
-              <div>
-                {wizardStep > 1 && (
-                  <button
-                    onClick={() => setWizardStep(prev => prev - 1)}
-                    className="px-4 py-2 rounded-xl border border-slate-800 text-xs font-mono text-slate-300 hover:bg-slate-900 flex items-center gap-1 transition-colors"
-                  >
-                    <ChevronLeft className="h-4 w-4" /> Anterior
-                  </button>
-                )}
-              </div>
-
-              <div className="flex gap-2">
-                {wizardStep < 7 ? (
-                  <button
-                    onClick={() => setWizardStep(prev => prev + 1)}
-                    className="px-5 py-2 rounded-xl bg-slate-900 border border-slate-800 text-xs font-mono text-white hover:bg-slate-850 flex items-center gap-1 transition-colors"
-                  >
-                    Siguiente <ChevronRight className="h-4 w-4" />
-                  </button>
-                ) : (
-                  <>
-                    <button
-                      onClick={() => handleSaveWizard('Borrador')}
-                      className="px-4 py-2 rounded-xl border border-slate-800 text-xs font-mono text-slate-400 hover:bg-slate-900 transition-colors"
-                    >
-                      Guardar como borrador
-                    </button>
-                    
-                    <button
-                      onClick={() => handleSaveWizard(estadoNuevaOT)}
-                      className="px-5 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-slate-950 font-black text-xs font-mono flex items-center gap-1 transition-colors"
-                    >
-                      <Check className="h-4 w-4" /> Crear OT
-                    </button>
-                  </>
-                )}
-              </div>
-            </div>
-          </div>
-        </div>
+        <NuevaOTForm
+          ot={wizardOt}
+          onChange={patch => setWizardOt(prev => ({ ...prev, ...patch }))}
+          plantas={plantas}
+          tecnicos={technicians}
+          supervisores={supervisors}
+          coordinadores={coordinators}
+          plantillas={OT_TEMPLATES}
+          plantillaId={selectedTemplateId}
+          onPlantilla={handleTemplateChange}
+          puedeGestionarRecursos={puedeGestionarRecursos}
+          vehiculos={vehiculos}
+          herramientas={herramientas}
+          repuestos={repuestos}
+          estadoPrevisto={estadoNuevaOT}
+          onCancelar={() => setIsCreatingWizard(false)}
+          onCrear={() => handleSaveWizard(estadoNuevaOT)}
+        />
       )}
     </div>
   );
