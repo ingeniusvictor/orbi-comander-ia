@@ -17,10 +17,11 @@ npm run demo:preparar -- --reiniciar
 ```
 
 ```powershell
-npm run demo
+npm run demo:red
 ```
 
-- `demo:preparar -- --reiniciar` borra la base de demo y la crea de nuevo (detén antes `npm run demo`). Úsalo antes de cada ensayo y antes de la presentación.
+- `demo:preparar -- --reiniciar` borra la base de demo y la crea de nuevo (detén antes ORBI). Úsalo antes de cada ensayo y antes de la presentación.
+- `demo:red` compila ORBI (unos 15 segundos) y lo inicia en su versión rápida, lista para los otros notebooks y teléfonos. Al partir muestra la dirección para abrirlo desde la red (la que empieza con `192.168.`). `npm run demo` también funciona, pero es la versión de desarrollo, más lenta en los teléfonos.
 - Los usuarios y contraseñas quedan en `data/demo/USUARIOS_DEMO.txt` (fuera de git). Cambian cada vez que se reinicia la base: imprime la hoja después del último reinicio.
 
 ### Usuarios (uno por papel)
@@ -53,7 +54,8 @@ Los usuarios de la base del piloto (por ejemplo `jefe.prueba`) no existen en la 
 
 ### Revisión 15 minutos antes
 
-- [ ] `npm run demo` corriendo y `http://localhost:3000/api/health` responde `ok`.
+- [ ] `npm run demo:red` corriendo y `http://localhost:3000/api/health` responde `ok`.
+- [ ] Los otros notebooks abren la dirección de la red (sección 4) y cada uno entra con su usuario.
 - [ ] El teléfono abre ORBI con la dirección de la red (sección 4) y el técnico entra.
 - [ ] Cada ventana tiene su sesión abierta (jefe, supervisor, analista).
 - [ ] Una foto de prueba a mano en el teléfono (por ejemplo, un fusible o un inversor).
@@ -143,8 +145,8 @@ Mostrar **Inicio**: tarjetas Por asignar, Por revisar, Vencidas y Por aprobar (g
 
 ## 4. Acceso desde los teléfonos (red de la oficina)
 
-1. El notebook que corre `npm run demo` y los teléfonos deben estar en la **misma red Wi-Fi**.
-2. Ver la dirección del notebook:
+1. El notebook que corre `npm run demo:red` y los demás equipos deben estar en la **misma red Wi-Fi**.
+2. La dirección aparece al iniciar `npm run demo:red` (la que empieza con `192.168.`; ignorar la que empieza con `172.`, que es interna de Windows). También se puede ver con:
 
    ```powershell
    (Get-NetIPAddress -AddressFamily IPv4 -InterfaceAlias 'Wi-Fi').IPAddress
@@ -159,4 +161,4 @@ Mostrar **Inicio**: tarjetas Por asignar, Por revisar, Vencidas y Por aprobar (g
 
 5. Redes de invitados o corporativas a veces aíslan los equipos entre sí. En ese caso, compartir internet desde el teléfono del presentador y conectar a él el notebook y los demás teléfonos.
 
-Por la red de la oficina la conexión no usa HTTPS: la app funciona completa en el navegador, pero no se instala ni trabaja sin señal. Para el piloto en terreno ver [PILOTO_DESPLIEGUE.md](PILOTO_DESPLIEGUE.md).
+Por la red de la oficina la conexión no usa HTTPS: la app funciona completa en el navegador, pero no se instala ni trabaja sin señal. Por eso `demo:red` permite la sesión sin HTTPS; es solo para la demo (en el servidor de la empresa ORBI va con HTTPS). Para el piloto en terreno ver [PILOTO_DESPLIEGUE.md](PILOTO_DESPLIEGUE.md).
