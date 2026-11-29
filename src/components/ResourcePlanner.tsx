@@ -21,6 +21,7 @@ import {
   FileText
 } from 'lucide-react';
 import { OT, Planta, OrganigramaNode } from '../types';
+import { esCancelada, esEjecutada } from '../domain/otStateMachine';
 
 interface ResourcePlannerProps {
   ots: OT[];
@@ -119,12 +120,12 @@ export default function ResourcePlanner({
     });
 
     const nextActivity = sortedTodayOts.find(o => 
-      !['Cerrada', 'Finalizada', 'Lista para revisión', 'Cancelada'].includes(o.estado)
+      !(esEjecutada(o.estado) || esCancelada(o.estado))
     );
 
     // Last completed activity (historically complete/executed)
     const lastCompleted = techOts.find(o => 
-      ['Cerrada', 'Finalizada', 'Lista para revisión', 'Cancelada'].includes(o.estado)
+      esEjecutada(o.estado) || esCancelada(o.estado)
     );
 
     // Main park based on their active assignments
@@ -220,7 +221,7 @@ export default function ResourcePlanner({
         const timesSeen = new Set<string>();
         dayOtsList.forEach(o => {
           const time = o.horaInicioEstimada || '08:30';
-          if (timesSeen.has(time) && !['Cerrada', 'Finalizada'].includes(o.estado)) {
+          if (timesSeen.has(time) && !esEjecutada(o.estado)) {
             list.push({
               id: `overlap-${t.name}-${date}-${time}`,
               type: 'overlap',
@@ -255,7 +256,7 @@ export default function ResourcePlanner({
     ots.forEach(o => {
       const isCritical = o.prioridad === 'Crítica' || o.criticidad === 'Crítica';
       const isAssigned = o.tecnicoAsignado || o.responsable;
-      const isClosed = ['Cerrada', 'Finalizada', 'Cancelada'].includes(o.estado);
+      const isClosed = esEjecutada(o.estado) || esCancelada(o.estado);
 
       if (isCritical && !isAssigned && !isClosed) {
         list.push({

@@ -42,7 +42,7 @@ export default function HallazgoSeguimiento({ origin, pregunta, observacion, fot
     onCreate(ot);
     setError(null);
     setAbierto(false);
-    notify(`Correctivo ${ot.codigo} creado. Queda esperando aprobación de coordinación.`);
+    notify(`Correctivo ${ot.codigo} creado. Queda por asignar al supervisor de la planta.`);
   };
 
   return (

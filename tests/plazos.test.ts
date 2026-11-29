@@ -75,12 +75,14 @@ test('correctivos pendientes de la planta: aprobados primero y sumables, los dem
     ot({ codigo: 'C-WAPPR', tipo: 'Correctiva', estado: 'Nueva', lifecycleHistory: hist('2026-10-01T12:00:00Z') }),
     ot({ codigo: 'C-HOLD', tipo: 'Emergencia', estado: 'En espera de repuesto', motivoEsperaCodigo: 'REPUESTO' }),
     ot({ codigo: 'C-MISMO-DIA', tipo: 'Correctiva', estado: 'Programada', fechaInicio: '2026-11-25' }),
+    ot({ codigo: 'C-PORASIGNAR', tipo: 'Correctiva', estado: 'Por asignar', responsable: '', lifecycleHistory: hist('2026-11-10T12:00:00Z') }),
     ot({ codigo: 'C-OTRA', tipo: 'Correctiva', estado: 'Asignada', plantaId: 'P2' }),
     ot({ codigo: 'C-CERRADA', tipo: 'Correctiva', estado: 'Cerrada' }),
   ];
   const r = correctivosPendientes(ots, 'P1', 'VISITA', '2026-11-25', ahora);
-  assert.deepEqual(r.map(p => [p.ot.codigo, p.sumable]), [['C-APROB', true], ['C-WAPPR', false], ['C-HOLD', false]]);
+  // 17G: un correctivo "Por asignar" (de un hallazgo o alarma) también se suma a la visita
+  assert.deepEqual(r.map(p => [p.ot.codigo, p.sumable]), [['C-APROB', true], ['C-PORASIGNAR', true], ['C-WAPPR', false], ['C-HOLD', false]]);
   assert.equal(r[0].antiguedad, 19);
-  assert.match(r[1].motivo!, /aprobarlo/);
-  assert.match(r[2].motivo!, /REPUESTO/);
+  assert.match(r[2].motivo!, /aprobación de jefatura/);
+  assert.match(r[3].motivo!, /REPUESTO/);
 });

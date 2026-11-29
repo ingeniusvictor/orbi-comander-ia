@@ -6,7 +6,7 @@
  *  - Solo severidad high o critical (configurable) y abiertas al menos 30 minutos (evita fallas pasajeras).
  *  - Una alarma genera una sola OT (se guarda su id en la OT).
  *  - Si el mismo equipo ya tiene un correctivo abierto creado por alarma, la alarma se agrega a esa OT.
- *  - El correctivo nace "Nueva" (Espera aprobación): coordinación lo revisa en "Por aprobar".
+ *  - 17G: el correctivo nace "Por asignar" con el supervisor de la planta, que lo asigna desde su bandeja.
  * Funciones puras: el servidor las usa con las alarmas reales y las pruebas con alarmas inventadas.
  */
 import type { OT, OTPrioridad } from '../types';
@@ -143,7 +143,7 @@ export function correctivoDesdeAlarma(
     supervisor: planta.supervisor ?? '',
     fechaInicio: hoy,
     fechaLimite: hoy,
-    estado: 'Nueva',
+    estado: 'Por asignar',
     avance: 0,
     hhEstimadas: 0,
     hhReales: 0,
@@ -155,7 +155,7 @@ export function correctivoDesdeAlarma(
     requiereEvidencia: true,
     reportadoPor: 'Alarma VCOM',
     alarmasOrigen: todas.map(enOT),
-    lifecycleHistory: [{ estadoNuevo: 'Nueva', fecha, usuario: 'Alarmas VCOM', comentario: `Correctivo creado por alarma ${a.id}` }],
+    lifecycleHistory: [{ estadoNuevo: 'Por asignar', fecha, usuario: 'Alarmas VCOM', comentario: `Correctivo creado por alarma ${a.id}` }],
     historialCambios: [{ fecha, usuario: 'Alarmas VCOM', accion: 'Creación', detalle: `Correctivo creado por ${todas.length} alarma(s) de VCOM` }],
     approvals: [],
     evidencePack: [],

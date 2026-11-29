@@ -9,7 +9,7 @@ import React, { useMemo, useState } from 'react';
 import { Clock, Plus, ExternalLink, Radio, Wrench } from 'lucide-react';
 import type { OT } from '../types';
 import { localIsoDate, assetPath, hoursBetween, totalLaborHours, validateLaborLine, requiresFailureCode, type LaborLine } from '../domain/cmms';
-import { softwrenchCodeOf } from '../domain/otStateMachine';
+import { esPausada } from '../domain/otStateMachine';
 import { loadAssets, loadCodes } from '../data/cmmsStore';
 import { followUpsOf } from '../domain/seguimiento';
 import { plazoDe, ETIQUETA_PLAZO } from '../domain/plazos';
@@ -158,7 +158,7 @@ export function ActivoOT({ ot, canEditPlanning, onChange, denso }: Cambio & { ot
 /** Motivo de espera codificado (se exige al pasar a un estado de espera). */
 export function MotivoEspera({ ot, onChange, denso }: Cambio & { ot: OT; denso?: boolean }) {
   const codes = useMemo(() => loadCodes(), []);
-  const enEspera = softwrenchCodeOf(ot.estado) === 'HOLD';
+  const enEspera = esPausada(ot.estado);
   return (
     <label className="block space-y-1">
       <span className={etiqueta}>Motivo de espera {enEspera ? '(OT en espera)' : '(se exige al pasar a espera)'}</span>

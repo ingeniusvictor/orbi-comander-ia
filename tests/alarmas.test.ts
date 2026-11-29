@@ -47,11 +47,13 @@ test('alarma nueva de un equipo con correctivo abierto: se agrega a esa OT; si l
   assert.equal(planificarAlarmas([nueva], [{ ...abierta, estado: 'Cerrada' }], undefined, ahora).crear.length, 1);
 });
 
-test('el correctivo nace "Nueva" (Por aprobar), con prioridad por severidad, equipo del catastro y origen Centro de Control', () => {
+test('17G: el correctivo nace "Por asignar" con el supervisor de la planta, prioridad por severidad, equipo del catastro y origen Centro de Control', () => {
   const grupo: AlarmaVcom[] = [norm(raw(5, { severity: 'high' })), norm(raw(1))];
   const assets = [{ id: 'sw-P-GI-106', plantaId: 'ORBI-PV-001', codigo: 'GI-106', nombre: 'Inversor GI-106', tipo: 'Inversor', activo: true }] as never;
-  const ot = correctivoDesdeAlarma(grupo, { plantaId: 'ORBI-PV-001', plantaNombre: 'Demo' }, assets, codigoAlarma(grupo[0]), undefined, ahora);
-  assert.deepEqual([ot.estado, ot.tipo, ot.prioridad, ot.origen, ot.activoId, ot.codigo], ['Nueva', 'Correctiva', 'Alta', 'Centro de Control', 'sw-P-GI-106', 'AL-PVX01-5']);
+  const ot = correctivoDesdeAlarma(grupo, { plantaId: 'ORBI-PV-001', plantaNombre: 'Demo', supervisor: 'Mauricio Valdés' }, assets, codigoAlarma(grupo[0]), undefined, ahora);
+  assert.deepEqual([ot.estado, ot.tipo, ot.prioridad, ot.origen, ot.activoId, ot.codigo], ['Por asignar', 'Correctiva', 'Alta', 'Centro de Control', 'sw-P-GI-106', 'AL-PVX01-5']);
+  assert.equal(ot.supervisor, 'Mauricio Valdés');
+  assert.equal(ot.responsable, '');
   assert.equal(ot.alarmasOrigen!.length, 2);
 });
 

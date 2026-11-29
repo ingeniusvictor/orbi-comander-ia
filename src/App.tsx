@@ -557,6 +557,8 @@ export default function App() {
   const itemVisible = (id: string) => {
     // 17A Fase 2: los maestros de mantenimiento no se muestran a técnicos ni clientes
     if (id === 'Maestros') return !['TECNICO_OM', 'LECTURA_CLIENTE'].includes(userRole);
+    // 17G: analista O&M y centro de control no ejecutan en terreno (crean y siguen OTs desde OT Center)
+    if (id === 'Terreno') return !['ANALISTA_OM', 'CENTRO_CONTROL', 'LECTURA_CLIENTE'].includes(userRole);
     if (id === 'DemoReadiness' || id === 'DemoHub') {
       return ['SUPER_ADMIN_ORBI', 'JEFE_OM', 'SUPERVISOR_TERRENO', 'COORDINADOR_OM'].includes(userRole);
     }

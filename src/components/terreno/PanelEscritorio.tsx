@@ -4,6 +4,7 @@
  */
 import React from 'react';
 import type { OT } from '../../types';
+import { esCompletada, esFinal, enProgreso, esPausada, esTerminadaEnTerreno } from '../../domain/otStateMachine';
 
 interface Registro { fecha: string; tipo: string; tono: string; texto: string }
 
@@ -16,11 +17,11 @@ function actividad(ots: OT[]): Registro[] {
     if (ot.astFirmado) {
       r.push({ fecha: `${ot.fechaInicio} ${ot.horaLlegadaSimulada || ''}`.trim(), tipo: 'AST', tono: 'bg-surface-raised text-ink', texto: `AST firmado${ot.firmaEjecutorSimulada ? ` por ${ot.firmaEjecutorSimulada}` : ''} (${ot.codigo}).` });
     }
-    if (ot.propuestaCierreTerreno) {
-      r.push({ fecha: ot.fechaInicio, tipo: 'Pide cierre', tono: 'bg-warn/15 text-warn', texto: `Se pidió revisar el cierre de ${ot.codigo}.` });
+    if (ot.propuestaCierreTerreno || esTerminadaEnTerreno(ot.estado)) {
+      r.push({ fecha: ot.fechaInicio, tipo: 'Terminada', tono: 'bg-warn/15 text-warn', texto: `${ot.codigo} terminada en terreno, espera revisión.` });
     }
-    if (ot.estado === 'Cerrada' && ot.closeSummary) {
-      r.push({ fecha: ot.fechaInicio, tipo: 'Cerrada', tono: 'bg-ok/15 text-ok', texto: `${ot.codigo}: ${ot.closeSummary}` });
+    if (esCompletada(ot.estado) && ot.closeSummary) {
+      r.push({ fecha: ot.fechaInicio, tipo: 'Completada', tono: 'bg-ok/15 text-ok', texto: `${ot.codigo}: ${ot.closeSummary}` });
     }
     if (ot.bloqueada) {
       r.push({ fecha: ot.fechaInicio, tipo: 'Bloqueo', tono: 'bg-danger/15 text-danger', texto: `${ot.codigo} detenida: ${ot.motivoBloqueo || 'sin detalle'}.` });
@@ -30,9 +31,9 @@ function actividad(ots: OT[]): Registro[] {
 }
 
 export default function PanelEscritorio({ ots }: { ots: OT[] }) {
-  const activas = ots.filter(o => o.estado !== 'Cerrada' && o.estado !== 'Cancelada');
-  const enTerreno = activas.filter(o => o.estado === 'En terreno' || o.estado === 'En ejecución').length;
-  const bloqueadas = activas.filter(o => o.bloqueada || o.estado === 'Bloqueada').length;
+  const activas = ots.filter(o => !esFinal(o.estado));
+  const enTerreno = activas.filter(o => enProgreso(o.estado)).length;
+  const bloqueadas = activas.filter(o => o.bloqueada || esPausada(o.estado)).length;
   const conFotos = ots.filter(o => o.evidencePack && o.evidencePack.length > 0).length;
   const registros = actividad(ots);
 
@@ -47,8 +48,8 @@ export default function PanelEscritorio({ ots }: { ots: OT[] }) {
     <div className="space-y-6">
       <div className="grid grid-cols-2 gap-4 xl:grid-cols-4">
         {dato(activas.length, 'OTs activas')}
-        {dato(enTerreno, 'En terreno ahora', 'text-info')}
-        {dato(bloqueadas, 'Bloqueadas', bloqueadas ? 'text-danger' : 'text-ink')}
+        {dato(enTerreno, 'En progreso ahora', 'text-info')}
+        {dato(bloqueadas, 'Pausadas', bloqueadas ? 'text-danger' : 'text-ink')}
         {dato(conFotos, 'Con fotos')}
       </div>
 

@@ -52,7 +52,8 @@ import {
   Smartphone
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
-import { OT, Planta, OrganigramaNode, PTW, PTWEstado } from '../types';
+import { OT, Planta, OrganigramaNode, PTW, PTWEstado, RoleType } from '../types';
+import { esPorEjecutar, transitionOT } from '../domain/otStateMachine';
 
 interface PTWCenterProps {
   ptws: PTW[];
@@ -135,6 +136,12 @@ export default function PTWCenter({
   ].includes(userRole);
 
   const isTechnician = ['TECNICO_OM', 'INGENIERO_OM'].includes(userRole);
+
+  /** 17G: con el permiso abierto, la OT por ejecutar pasa a "En progreso" vía transitionOT; si no procede, queda igual. */
+  const iniciarOtPorPermiso = (ot: OT, codigoPermiso: string): OT => {
+    const r = transitionOT(ot, 'En progreso', { usuario: activeUserName, rol: userRole as RoleType, comentario: `Permiso ${codigoPermiso} abierto` });
+    return r.ok ? r.ot : ot;
+  };
 
   // Actualizar OTs disponibles al cambiar de planta en formulario
   useEffect(() => {
@@ -351,12 +358,12 @@ export default function PTWCenter({
     });
     onUpdatePtws(updated);
     
-    // Si pasa a en ejecución, actualizar OTs vinculadas a "En ejecución" si correspondiera
+    // Si el permiso pasa a en ejecución, las OTs vinculadas por ejecutar pasan a "En progreso"
     const isNowExecuting = updated.find(p => p.id === ptw.id)?.estado === 'En ejecución';
     if (isNowExecuting) {
       const updatedOts = ots.map(ot => {
-        if (ptw.otCodigos.includes(ot.codigo) && ot.estado === 'Asignada') {
-          return { ...ot, estado: 'En ejecución' as const };
+        if (ptw.otCodigos.includes(ot.codigo) && esPorEjecutar(ot.estado)) {
+          return iniciarOtPorPermiso(ot, ptw.codigo);
         }
         return ot;
       });
@@ -399,8 +406,8 @@ export default function PTWCenter({
     const isNowExecuting = updated.find(p => p.id === ptw.id)?.estado === 'En ejecución';
     if (isNowExecuting) {
       const updatedOts = ots.map(ot => {
-        if (ptw.otCodigos.includes(ot.codigo) && ot.estado === 'Asignada') {
-          return { ...ot, estado: 'En ejecución' as const };
+        if (ptw.otCodigos.includes(ot.codigo) && esPorEjecutar(ot.estado)) {
+          return iniciarOtPorPermiso(ot, ptw.codigo);
         }
         return ot;
       });

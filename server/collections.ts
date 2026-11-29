@@ -17,6 +17,8 @@ const SUPERVISION: RoleType[] = [...MGMT, 'SUPERVISOR_TERRENO', 'PLANIFICACION',
 const OPERATIVOS: RoleType[] = [...SUPERVISION, 'TECNICO_OM', 'HSE', 'CALIDAD', 'COMISIONAMIENTO'];
 const TECH: RoleType[] = ['TECNICO_OM'];
 const PLANNERS: RoleType[] = [...MGMT, 'PLANIFICACION'];
+/** 17G: analista O&M y centro de control leen todo; reportan escalamientos y hallazgos, no tocan inventario ni maestros. */
+const MONITOREO: RoleType[] = ['ANALISTA_OM', 'CENTRO_CONTROL'];
 
 /** Fase 2: maestros CMMS. */
 export const CMMS_KEYS = {
@@ -34,13 +36,13 @@ interface CollectionPolicy {
 
 export const SHARED_COLLECTIONS: Record<string, CollectionPolicy> = {
   [STORAGE_KEYS.PLANTAS]: { write: MGMT },
-  [STORAGE_KEYS.HSE_CALIDAD]: { write: [...SUPERVISION, 'HSE', 'CALIDAD'] },
+  [STORAGE_KEYS.HSE_CALIDAD]: { write: [...SUPERVISION, 'HSE', 'CALIDAD', ...MONITOREO] },
   [STORAGE_KEYS.PLANIFICACION]: { write: SUPERVISION },
   [STORAGE_KEYS.VEHICULOS]: { write: SUPERVISION },
   [STORAGE_KEYS.RECURSOS_PERSONAS]: { write: SUPERVISION },
   [STORAGE_KEYS.DB_REPUESTOS]: { write: SUPERVISION },
   [STORAGE_KEYS.DB_HERRAMIENTAS]: { write: SUPERVISION },
-  [STORAGE_KEYS.DB_ESCALAMIENTOS]: { write: OPERATIVOS, appendOnlyFor: TECH },
+  [STORAGE_KEYS.DB_ESCALAMIENTOS]: { write: [...OPERATIVOS, ...MONITOREO], appendOnlyFor: TECH },
   [STORAGE_KEYS.DB_PTW]: { write: OPERATIVOS },
   [STORAGE_KEYS.DB_INVENTORY]: { write: OPERATIVOS },
   [STORAGE_KEYS.DB_INVENTORY_MOVEMENTS]: { write: OPERATIVOS, appendOnlyFor: TECH },

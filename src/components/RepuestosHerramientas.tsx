@@ -19,7 +19,8 @@ import Button from './ui/Button';
 import { Badge, type Tono } from './ui/StatusBadge';
 import DataGrid, { type GridColumn } from './ui/DataGrid';
 import { inputClass, selectClass } from './ui/FormSection';
-import { Repuesto, Herramienta, OT, Planta, Escalation } from '../types';
+import { Repuesto, Herramienta, OT, OTEstado, Planta, Escalation, RoleType } from '../types';
+import { esActiva, esPausada, transitionOT } from '../domain/otStateMachine';
 
 interface RepuestosHerramientasProps {
   repuestos: Repuesto[];
@@ -56,6 +57,16 @@ export default function RepuestosHerramientas({
   const [filterCriticidad, setFilterCriticidad] = useState<string>('Todas');
 
   const [selectedItem, setSelectedItem] = useState<{ item: Repuesto | Herramienta; isRepuesto: boolean } | null>(null);
+
+  /** 17G: el bloqueo por recurso pausa la OT vía transitionOT; si la transición no procede, solo se ajusta el bloqueo. */
+  const cambiarEstadoOt = (o: OT, to: OTEstado, comentario: string, patch: Partial<OT>): OT => {
+    const r = transitionOT(o, to, { usuario: activeUserName, rol: userRole as RoleType, comentario }, patch);
+    if (r.ok === false) {
+      notify(r.error);
+      return { ...o, bloqueada: patch.bloqueada, motivoBloqueo: patch.motivoBloqueo };
+    }
+    return r.ot;
+  };
   const [isCreating, setIsCreating] = useState<boolean>(false);
 
   // Formulario nuevo recurso
@@ -234,12 +245,10 @@ export default function RepuestosHerramientas({
       if (action === 'block' && updatedItem.otVinculada) {
         const updatedOts = ots.map(o => {
           if (o.codigo === updatedItem.otVinculada) {
-            return {
-              ...o,
-              estado: 'Bloqueada' as const,
-              bloqueada: true,
-              motivoBloqueo: `Falta de recurso crítico: ${updatedItem.nombre} (${updatedItem.id})`
-            };
+            const motivoBloqueo = `Falta de recurso crítico: ${updatedItem.nombre} (${updatedItem.id})`;
+            if (esPausada(o.estado) || !esActiva(o.estado)) return { ...o, bloqueada: true, motivoBloqueo };
+            return cambiarEstadoOt(o, 'Pausada', motivoBloqueo,
+              { bloqueada: true, motivoBloqueo, motivoEsperaCodigo: isRepuesto ? 'REPUESTO' : 'RECURSO' });
           }
           return o;
         });
@@ -247,12 +256,9 @@ export default function RepuestosHerramientas({
       } else if (action === 'release' && item.otVinculada) {
         const updatedOts = ots.map(o => {
           if (o.codigo === item.otVinculada) {
-            return {
-              ...o,
-              estado: 'Asignada' as const,
-              bloqueada: false,
-              motivoBloqueo: undefined
-            };
+            if (!esPausada(o.estado)) return { ...o, bloqueada: false, motivoBloqueo: undefined };
+            return cambiarEstadoOt(o, 'Asignada', `Recurso liberado: ${item.nombre} (${item.id})`,
+              { bloqueada: false, motivoBloqueo: undefined });
           }
           return o;
         });

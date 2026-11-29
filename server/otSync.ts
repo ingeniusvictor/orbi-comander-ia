@@ -10,7 +10,7 @@
  *   firmas y validaciones según rol, y evidencias que deben apuntar a un archivo real.
  */
 import type { OT, OTEstado, RoleType } from '../src/types';
-import { transitionOT, softwrenchCodeOf } from '../src/domain/otStateMachine';
+import { transitionOT, softwrenchCodeOf, estadoInicial, ROLES_CREACION } from '../src/domain/otStateMachine';
 import { validateLaborLine, totalLaborHours, type LaborLine } from '../src/domain/cmms';
 import { buildFollowUpOT, canCreateFollowUpFrom, validateFollowUpInput } from '../src/domain/seguimiento';
 import { ROLES_COBRO } from '../src/domain/aprobacion';
@@ -46,7 +46,9 @@ const SERVER_OWNED = new Set(['codigo', 'estado', 'lifecycleHistory', '_version'
   // 17C: datos de origen de una OT importada desde SoftWrench
   'softwrench',
   // 17D: alarmas de VCOM que originaron el correctivo (las escribe el proceso de alarmas)
-  'alarmasOrigen']);
+  'alarmasOrigen',
+  // 17G: motivo de la revisión QA y quién completó la OT (los fija la máquina de estados)
+  'motivoQA', 'completadaPor']);
 
 /** Campos que un técnico SÍ puede modificar (lista blanca: todo lo demás se rechaza). */
 const TECH_EDITABLE = new Set([
@@ -72,7 +74,8 @@ const EVIDENCE_REVIEWERS: RoleType[] = ['SUPERVISOR_TERRENO', 'COORDINADOR_OM', 
 const ARRAY_FIELDS = ['approvals', 'historialCambios', 'evidencePack', 'checklist', 'checklistExecution', 'evidencias', 'laborLines'];
 
 export const READ_ONLY_ROLES: RoleType[] = ['LECTURA_CLIENTE'];
-export const CREATE_ROLES: RoleType[] = ['SUPER_ADMIN_ORBI', 'JEFE_OM', 'COORDINADOR_OM', 'PLANIFICACION', 'GERENCIA', 'SUPERVISOR_TERRENO'];
+/** 17G: crean OTs sin aprobación previa (solo las de gasto extra esperan a jefatura). */
+export const CREATE_ROLES: RoleType[] = ROLES_CREACION;
 
 /** Quién puede firmar cada tipo de aprobación. */
 const APPROVAL_SIGNERS: Record<string, RoleType[]> = {
@@ -378,8 +381,12 @@ export function applyOTPatch(
   return { ok: true, stored: { ot: next, version, fieldVersions }, conflicts };
 }
 
-/** Valida una OT nueva creada por un cliente y fija los campos que pertenecen al servidor. */
-export function prepareNewOT(input: OT, actor: Actor, now?: Date): { ok: true; ot: OT } | { ok: false; status: number; error: string } {
+/**
+ * Valida una OT nueva creada por un cliente y fija los campos que pertenecen al servidor.
+ * 17G: el estado inicial lo decide el servidor: gasto extra → "Nueva"; sin técnico → "Por asignar"
+ * (con el supervisor de la planta); con técnico → "Asignada" o "Programada".
+ */
+export function prepareNewOT(input: OT, actor: Actor, now?: Date, supervisorDePlanta?: string): { ok: true; ot: OT } | { ok: false; status: number; error: string } {
   if (!CREATE_ROLES.includes(actor.role)) {
     return { ok: false, status: 403, error: 'Tu rol no puede crear OTs.' };
   }
@@ -388,8 +395,12 @@ export function prepareNewOT(input: OT, actor: Actor, now?: Date): { ok: true; o
   }
   const code = softwrenchCodeOf(input.estado);
   if (!code || !['WAPPR', 'RTBSCH', 'DAPPR'].includes(code)) {
-    return { ok: false, status: 400, error: 'Una OT nueva debe crearse como Borrador, Nueva, Asignada o Programada.' };
+    return { ok: false, status: 400, error: 'Una OT nueva debe crearse como Borrador, Nueva, Por asignar, Asignada o Programada.' };
   }
+  if (input.requiereAprobacionJefatura != null && typeof input.requiereAprobacionJefatura !== 'boolean') {
+    return { ok: false, status: 400, error: 'El campo "requiereAprobacionJefatura" debe ser sí o no.' };
+  }
+  const estado = input.estado === 'Borrador' ? 'Borrador' : estadoInicial(input);
   const fecha = nowIso(now);
   // Lo que pertenece al servidor (aprobación, vínculos, origen importado…) no se acepta al crear,
   // igual que en una modificación; tampoco validaciones ni marca de cobro de roles que no las firman.
@@ -403,14 +414,16 @@ export function prepareNewOT(input: OT, actor: Actor, now?: Date): { ok: true; o
     delete limpio.cobrable;
     delete limpio.cobrableReferencia;
   }
+  if (estado === 'Por asignar' && !limpio.supervisor && supervisorDePlanta) limpio.supervisor = supervisorDePlanta;
   return {
     ok: true,
     ot: {
       ...(limpio as unknown as OT),
+      estado,
       approvals: [],
       evidencePack: [],
-      lifecycleHistory: [{ estadoNuevo: input.estado, fecha, usuario: actor.displayName, comentario: 'OT creada' }],
-      historialCambios: [{ fecha, usuario: actor.displayName, accion: 'Creación', detalle: `OT creada en estado ${input.estado}` }],
+      lifecycleHistory: [{ estadoNuevo: estado, fecha, usuario: actor.displayName, comentario: 'OT creada' }],
+      historialCambios: [{ fecha, usuario: actor.displayName, accion: 'Creación', detalle: `OT creada en estado ${estado}` }],
     },
   };
 }
@@ -428,6 +441,7 @@ export function prepareFollowUpOT(
   fileBelongsToOrigin: (fileId: string) => boolean,
   hoy: string,
   now?: Date,
+  supervisorDePlanta?: string,
 ): { ok: true; ot: OT } | { ok: false; status: number; error: string } {
   if (!origin || !canReadOT(origin, actor)) return { ok: false, status: 404, error: 'La OT de origen no existe.' };
   if (!canWriteOT(origin, actor)) return { ok: false, status: 403, error: 'Solo quien trabaja en la OT de origen puede reportar un hallazgo en ella.' };
@@ -448,6 +462,8 @@ export function prepareFollowUpOT(
   }
   const fotos = datos.fotos.map(f => ({ fileId: f.fileId, url: `/api/files/${encodeURIComponent(f.fileId)}` }));
   const ot = buildFollowUpOT(origin, { ...datos, fotos }, input.codigo, actor.displayName, hoy);
+  // 17G: llega "Por asignar" al supervisor de la planta
+  if (!ot.supervisor && supervisorDePlanta) ot.supervisor = supervisorDePlanta;
   const fecha = nowIso(now);
   return {
     ok: true,

@@ -15,7 +15,10 @@ export type RoleType =
   | 'CALIDAD'
   | 'PLANIFICACION'
   | 'COMISIONAMIENTO'
-  | 'LECTURA_CLIENTE';
+  | 'LECTURA_CLIENTE'
+  // 17G: análisis de producción/fallas y monitoreo 24/7
+  | 'ANALISTA_OM'
+  | 'CENTRO_CONTROL';
 
 export interface RoleConfig {
   id: RoleType;
@@ -179,6 +182,14 @@ export type OTType =
 export type OTPrioridad = 'Baja' | 'Media' | 'Alta' | 'Crítica';
 
 export type OTEstado =
+  // 17G: estados del flujo real de la operación
+  | 'Por asignar'
+  | 'En progreso'
+  | 'Pausada'
+  | 'Por revisar'
+  | 'Revisión QA'
+  | 'Completada'
+  // Estados heredados (datos existentes e importados) y comunes
   | 'Borrador'
   | 'Nueva'
   | 'En revisión'
@@ -256,6 +267,12 @@ export interface OT {
   cobrableReferencia?: string;
   /** 17B: quién marcó o quitó "cobrable" y cuándo (lo fija el servidor). */
   cobrableDetalle?: { por: string; fecha: string };
+  /** 17G: solo las OTs con gasto extra nacen "Nueva" y esperan aprobación de jefatura. */
+  requiereAprobacionJefatura?: boolean;
+  /** 17G: problema que llevó la OT a "Revisión QA" (lo fija la máquina de estados). */
+  motivoQA?: string;
+  /** 17G: quién dejó la OT "Completada" (lo fija la máquina de estados). */
+  completadaPor?: string;
   plantaId: string;
   plantaNombre: string;
   legacyPlantId?: string;
@@ -289,7 +306,8 @@ export interface OT {
     | 'Calidad'
     | 'Cliente'
     | 'Preventivo programado'
-    | 'Hallazgo en terreno';
+    | 'Hallazgo en terreno'
+    | 'Analista O&M';
   impacto: 'Sin impacto' | 'Bajo' | 'Medio' | 'Alto' | 'Crítico';
   riesgoDisponibilidad: 'No aplica' | 'En observación' | 'Riesgo medio' | 'Riesgo alto' | 'Riesgo crítico';
   historialCambios?: OTHistorial[];

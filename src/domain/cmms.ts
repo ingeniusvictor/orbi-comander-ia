@@ -319,7 +319,7 @@ export function generateDuePmOTs(args: {
       const fecha = next.proximaFecha;
       if (!alreadyGenerated(next.id, fecha)) {
         const planTemplates = templates.filter(t => next.plantillaIds.includes(t.id) && t.activo);
-        const estado: OTEstado = next.responsable ? 'Programada' : 'Asignada';
+        const estado: OTEstado = next.responsable ? 'Programada' : 'Por asignar';
         const activo = next.activoId ? assets.find(a => a.id === next.activoId) : undefined;
         const ot = {
           codigo: newCode(next, fecha),

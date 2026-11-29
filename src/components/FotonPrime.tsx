@@ -16,6 +16,7 @@ import {
   Info
 } from 'lucide-react';
 import { OT, Planta, RecursoPersona, Vehiculo, Repuesto, Herramienta } from '../types';
+import { esActiva, esCompletada, esPausada, esTerminadaEnTerreno } from '../domain/otStateMachine';
 import PageHeader from './ui/PageHeader';
 import Button from './ui/Button';
 import Tabs, { panelId, tabId } from './ui/Tabs';
@@ -107,10 +108,10 @@ export default function FotonPrime({
       });
     } else if (activeAnalysisMode === 'riesgos') {
       // Análisis de Riesgos, Bloqueos e Integridad de Terreno v0.1.2B
-      const otsBloqueadas = ots.filter(o => o.bloqueada || o.estado === 'Bloqueada').length;
+      const otsBloqueadas = ots.filter(o => o.bloqueada || esPausada(o.estado)).length;
       const repuestosSinStock = repuestos.filter(r => r.stockSimulado === 0).length;
       const totalEvidencias = ots.reduce((acc, curr) => acc + (curr.evidencePack?.length || 0), 0);
-      const propuestasCierre = ots.filter(o => o.propuestaCierreTerreno || o.estado === 'Lista para revisión').length;
+      const propuestasCierre = ots.filter(o => (o.propuestaCierreTerreno && esActiva(o.estado)) || esTerminadaEnTerreno(o.estado)).length;
       const totalOts = ots.length;
       const progressSum = ots.reduce((acc, curr) => acc + (curr.avance || 0), 0);
       const avgChecklistProgress = totalOts > 0 ? Math.round(progressSum / totalOts) : 0;
@@ -151,18 +152,18 @@ export default function FotonPrime({
       });
     } else {
       // Análisis de Aseguramiento de Calidad y Cierre (v0.1.2C)
-      const otsCerradas = ots.filter(o => o.estado === 'Cerrada').length;
+      const otsCerradas = ots.filter(o => esCompletada(o.estado)).length;
       const otsDevueltas = ots.filter(o => o.estado === 'Devuelta a ejecución').length;
-      const otsPendientes = ots.filter(o => ['Lista para revisión', 'En revisión Supervisor', 'En revisión Coordinador', 'En revisión HSE', 'En revisión Calidad', 'Pendiente aprobación Jefe O&M'].includes(o.estado)).length;
+      const otsPendientes = ots.filter(o => esTerminadaEnTerreno(o.estado)).length;
       const totalHhEstimadas = ots.reduce((acc, o) => acc + (o.hhEstimadas || 0), 0);
       const totalHhReales = ots.reduce((acc, o) => acc + (o.hhReales || 0), 0);
       const deltaHh = totalHhReales - totalHhEstimadas;
 
       setAnalysisResult({
         title: 'Calidad de los cierres',
-        summary: `Se revisó la cola de cierres detectando ${otsCerradas} OTs con acreditación formal finalizada. Se observa un volumen de ${otsPendientes} solicitudes en revisión por supervisión, y un índice de devolución a campo de ${otsDevueltas} órdenes por brechas de evidencia o firma AST.`,
+        summary: `Se revisó la cola de cierres detectando ${otsCerradas} OTs con acreditación formal finalizada. Se observa un volumen de ${otsPendientes} OTs terminadas en terreno, por revisar o en revisión QA, y un índice de devolución a campo de ${otsDevueltas} órdenes por brechas de evidencia o firma AST.`,
         insights: [
-          `Auditoría Documental: Un total de ${otsCerradas} órdenes de trabajo han completado el circuito de 4 validaciones (HSE, Calidad, Supervisor, Coordinador, Jefe O&M).`,
+          `Auditoría Documental: Un total de ${otsCerradas} órdenes de trabajo fueron revisadas y completadas por supervisión (con validación HSE y de Calidad cuando corresponde).`,
           `Bandeja de Devoluciones: ${otsDevueltas} órdenes se encuentran en estado "Devuelta a ejecución" en terreno. Principal causa detectada: Evidencia fotográfica insuficiente en inversores o firma AST.`,
           `Desviación Operativa de HH: Se registra un total de ${totalHhReales} HH reportadas ejecutadas frente a ${totalHhEstimadas} HH estimadas (Delta Neto de ${deltaHh >= 0 ? '+' : ''}${deltaHh} HH).`,
           'Recomendación Predictiva de Calidad: Configurar un umbral de pre-auditoría automática para pre-validar que la firma AST y un mínimo de 2 fotos existan antes de permitir al técnico proponer el cierre.'

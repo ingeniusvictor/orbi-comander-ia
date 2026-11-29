@@ -1,101 +1,103 @@
 /**
- * MÓDULO 17B — Cola de cierre.
+ * MÓDULO 17G — Bandeja "Por revisar" (antes "Cola de cierre" del 17B).
  *
  * En SoftWrench, en 90 días quedaron 500 OTs ejecutadas sin cerrar (FDCOMP) y el cierre tarda
- * de 8 a 10 días. Aquí cada OT ejecutada muestra cuántos días lleva esperando, qué firma falta
- * (Supervisor → Coordinador → Jefe O&M) y qué la bloquea. Quien puede firmar una etapa puede
- * firmar varias OTs a la vez; cada una pasa igual por la máquina de estados y por el servidor.
+ * de 8 a 10 días. En el flujo real no hay tres firmas: el supervisor de terreno revisa lo que
+ * terminó su gente y lo deja "Completada"; si el técnico encontró un problema más complejo, la OT
+ * pasa por "Revisión QA" y la resuelve supervisión, coordinación o el analista O&M.
+ * Aquí cada OT terminada muestra cuántos días lleva esperando, en qué etapa está y qué le falta.
+ * Cada OT se completa por separado con la máquina de estados; el servidor vuelve a validar.
  */
-import type { OT, OTEstado, RoleType } from '../types';
-import { softwrenchCodeOf, transitionOT, closureBlockers, type TransitionContext, type TransitionResult } from './otStateMachine';
-import { fechaEjecucion, diaOperacion } from './plazos';
+import type { OT, RoleType } from '../types';
+import { transitionOT, closureBlockers, esPorRevisar, esRevisionQA, esTerminadaEnTerreno, rolesQueRevisan, type TransitionContext, type TransitionResult } from './otStateMachine';
+import { fechaEjecucion } from './plazos';
 
-export type EtapaFirma = 'Supervisor' | 'Coordinador' | 'JefeOM';
+export type EtapaRevision = 'Supervisor' | 'QA';
 
-/** Días máximos recomendados entre la ejecución en terreno y el cierre. */
+/** Días máximos recomendados entre el término en terreno y la OT completada. */
 export const META_CIERRE_DIAS = 3;
 
-export const ETAPAS: Record<EtapaFirma, { nombre: string; firmantes: RoleType[]; siguiente: OTEstado }> = {
-  Supervisor: { nombre: 'Supervisor', firmantes: ['SUPERVISOR_TERRENO', 'COORDINADOR_OM', 'JEFE_OM', 'SUPER_ADMIN_ORBI'], siguiente: 'En revisión Coordinador' },
-  Coordinador: { nombre: 'Coordinador', firmantes: ['COORDINADOR_OM', 'JEFE_OM', 'SUPER_ADMIN_ORBI'], siguiente: 'Pendiente aprobación Jefe O&M' },
-  JefeOM: { nombre: 'Jefe O&M (cierre)', firmantes: ['JEFE_OM', 'SUPER_ADMIN_ORBI'], siguiente: 'Cerrada' },
+export const ETAPAS_REVISION: Record<EtapaRevision, string> = {
+  Supervisor: 'Revisión del supervisor',
+  QA: 'Revisión QA',
 };
 
-/** Firma que le falta a una OT ejecutada, o null si no está en la cola de firmas (p. ej. revisión HSE o Calidad). */
-export function etapaPendiente(ot: OT): EtapaFirma | null {
-  if (ot.estado === 'En revisión Coordinador') return 'Coordinador';
-  if (ot.estado === 'Pendiente aprobación Jefe O&M') return 'JefeOM';
-  if (softwrenchCodeOf(ot.estado) === 'FDCOMP' || ot.estado === 'En revisión Supervisor' || ot.estado === 'En revisión') return 'Supervisor';
+/** Etapa de revisión de una OT terminada en terreno, o null si no está terminada. */
+export function etapaRevision(ot: OT): EtapaRevision | null {
+  if (esRevisionQA(ot.estado)) return 'QA';
+  if (esPorRevisar(ot.estado)) return 'Supervisor';
   return null;
 }
 
-export function puedeFirmar(etapa: EtapaFirma, rol: RoleType): boolean {
-  return ETAPAS[etapa].firmantes.includes(rol);
+/** ¿Este rol puede completar o devolver una OT en esta etapa? */
+export function puedeRevisar(etapa: EtapaRevision, rol: RoleType): boolean {
+  return rolesQueRevisan(etapa === 'QA' ? 'Revisión QA' : 'Por revisar').includes(rol);
 }
 
 function diasEntre(desde: string, hasta: string): number {
   return Math.max(0, Math.round((Date.parse(`${hasta}T00:00:00Z`) - Date.parse(`${desde}T00:00:00Z`)) / 86_400_000));
 }
 
-export interface FilaCierre {
+export interface FilaRevision {
   ot: OT;
-  /** Día en que quedó ejecutada en terreno. */
+  /** Día en que quedó terminada en terreno. */
   ejecutada?: string;
-  /** Días esperando cierre desde la ejecución. */
+  /** Días esperando desde el término en terreno. */
   dias: number;
-  etapa: EtapaFirma | null;
-  /** Lo que impediría cerrarla hoy (checklist, fotos, HH, validaciones, falla...). */
+  etapa: EtapaRevision;
+  /** Lo que impediría completarla hoy (checklist, fotos, HH, validaciones, falla...). */
   bloqueos: string[];
 }
 
-/** OTs ejecutadas sin cerrar, las que más esperan primero. */
-export function colaDeCierre(ots: OT[], hoy: string, escalaciones: TransitionContext['escalaciones'] = []): FilaCierre[] {
+/** OTs terminadas en terreno sin completar (Por revisar y Revisión QA), las que más esperan primero. */
+export function colaDeRevision(ots: OT[], hoy: string, escalaciones: TransitionContext['escalaciones'] = []): FilaRevision[] {
   return ots
-    .filter(ot => {
-      const c = softwrenchCodeOf(ot.estado);
-      return c === 'FDCOMP' || c === 'RSALOR';
-    })
+    .filter(ot => esTerminadaEnTerreno(ot.estado))
     .map(ot => {
       const ejecutada = fechaEjecucion(ot);
-      return { ot, ejecutada, dias: ejecutada ? diasEntre(ejecutada, hoy) : 0, etapa: etapaPendiente(ot), bloqueos: closureBlockers(ot, { escalaciones }) };
+      return { ot, ejecutada, dias: ejecutada ? diasEntre(ejecutada, hoy) : 0, etapa: etapaRevision(ot)!, bloqueos: closureBlockers(ot, { escalaciones }) };
     })
     .sort((a, b) => b.dias - a.dias);
 }
 
-/**
- * Firma la etapa pendiente de la OT y la avanza al siguiente estado (en la última etapa, la cierra).
- * Usa la misma máquina de estados que el resto de la app; el servidor vuelve a validar la firma.
- */
-export function firmarEtapa(ot: OT, ctx: TransitionContext & { comentario?: string }): TransitionResult {
-  const etapa = etapaPendiente(ot);
-  if (!etapa) return { ok: false, error: `La OT ${ot.codigo} no espera una firma de cierre (estado ${ot.estado}).` };
-  if (!puedeFirmar(etapa, ctx.rol)) return { ok: false, error: `Tu rol no puede firmar la etapa ${ETAPAS[etapa].nombre}.` };
-  const ahora = (ctx.ahora ?? new Date()).toISOString();
-  const comentario = ctx.comentario?.trim() || `Firma de ${ETAPAS[etapa].nombre} desde la cola de cierre.`;
-  const patch: Partial<OT> = {
-    approvals: [...(ot.approvals ?? []), { rol: etapa, nombre: ctx.usuario, fecha: ahora, comentario }],
-    historialCambios: [...(ot.historialCambios ?? []), { fecha: ahora, usuario: ctx.usuario, accion: `Validación ${etapa}`, detalle: 'Firma digital otorgada desde la cola de cierre' }],
-  };
-  if (etapa === 'Supervisor') patch.comentarioSupervisor = comentario;
-  if (etapa === 'Coordinador') patch.comentarioCoordinador = comentario;
-  if (etapa === 'JefeOM') {
-    patch.comentarioJefeOM = comentario;
-    patch.fechaCierre = diaOperacion(ahora);
-  }
-  return transitionOT(ot, ETAPAS[etapa].siguiente, { ...ctx, comentario: `Firma ${ETAPAS[etapa].nombre} por ${ctx.usuario}` }, patch);
+/** Deja la OT "Completada" (un solo paso). La máquina de estados registra quién y en qué etapa. */
+export function completarOT(ot: OT, ctx: TransitionContext): TransitionResult {
+  const etapa = etapaRevision(ot);
+  if (!etapa) return { ok: false, error: `La OT ${ot.codigo} no está terminada en terreno (estado ${ot.estado}).` };
+  const comentario = ctx.comentario?.trim() || `Completada desde ${ETAPAS_REVISION[etapa].toLowerCase()}.`;
+  const patch: Partial<OT> = etapa === 'QA' ? {} : { comentarioSupervisor: comentario };
+  return transitionOT(ot, 'Completada', { ...ctx, comentario }, patch);
 }
 
-export interface ResumenCierre {
+/** Devuelve la OT a terreno con su motivo. */
+export function devolverATerreno(ot: OT, motivo: string, ctx: TransitionContext): TransitionResult {
+  const m = motivo.trim();
+  if (!m) return { ok: false, error: 'Indica el motivo para devolver la OT a terreno.' };
+  return transitionOT(ot, 'Devuelta a ejecución', { ...ctx, comentario: m }, { motivoDevolucion: m, comentarioDevolucion: m });
+}
+
+/** El supervisor encuentra un problema mayor y pasa la OT a Revisión QA. */
+export function pasarARevisionQA(ot: OT, motivo: string, ctx: TransitionContext): TransitionResult {
+  return transitionOT(ot, 'Revisión QA', { ...ctx, comentario: motivo });
+}
+
+export interface ResumenRevision {
   total: number;
+  qa: number;
   sobreMeta: number;
   promedioDias: number | null;
 }
 
-export function resumirCola(filas: FilaCierre[]): ResumenCierre {
+export function resumirCola(filas: FilaRevision[]): ResumenRevision {
   const conFecha = filas.filter(f => f.ejecutada);
   return {
     total: filas.length,
+    qa: filas.filter(f => f.etapa === 'QA').length,
     sobreMeta: filas.filter(f => f.dias > META_CIERRE_DIAS).length,
     promedioDias: conFecha.length ? Math.round((conFecha.reduce((s, f) => s + f.dias, 0) / conFecha.length) * 10) / 10 : null,
   };
 }
+
+// Compatibilidad con el nombre anterior de la bandeja
+export const colaDeCierre = colaDeRevision;
+export type FilaCierre = FilaRevision;

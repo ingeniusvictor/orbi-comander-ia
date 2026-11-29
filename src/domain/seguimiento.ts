@@ -55,8 +55,8 @@ function addDays(iso: string, days: number): string {
 }
 
 /**
- * Arma el correctivo de seguimiento. Queda "Nueva" (Espera aprobación en SoftWrench) y sin técnico:
- * lo aprueba y asigna coordinación o jefatura.
+ * Arma el correctivo de seguimiento. 17G: nace "Por asignar" (RTBSCH) sin técnico, con el supervisor
+ * de la OT de origen (el de la planta), que lo asigna desde la bandeja "Por asignar".
  */
 export function buildFollowUpOT(origin: OT, input: FollowUpInput, codigo: string, reportadoPor: string, hoy: string): OT {
   const prioridad = input.prioridad;
@@ -79,7 +79,7 @@ export function buildFollowUpOT(origin: OT, input: FollowUpInput, codigo: string
     supervisorTerreno: origin.supervisorTerreno,
     fechaInicio: hoy,
     fechaLimite: addDays(hoy, DIAS_POR_PRIORIDAD[prioridad]),
-    estado: 'Nueva',
+    estado: 'Por asignar',
     avance: 0,
     hhEstimadas: 0,
     hhReales: 0,

@@ -1,12 +1,13 @@
 /**
- * MÓDULO 17B — Bandeja "Por aprobar".
+ * MÓDULO 17B / 17G — Bandeja "Por aprobar" (solo gasto extra).
  *
- * Correctivos y OTs en "Espera aprobación", las más antiguas primero, con los días que llevan
- * esperando (alerta desde 15 días). Coordinación aprueba asignando técnico, rechaza con motivo
- * o marca el trabajo como cobrable cuando el cliente aprobó pagarlo. El servidor vuelve a validar todo.
- * Misma tabla que la lista de OTs; "Revisar" despliega las acciones bajo la fila.
+ * 17G: en el flujo real las OTs se crean sin aprobación. Aquí llegan solo las marcadas
+ * "Requiere aprobación de jefatura (gasto extra)", las más antiguas primero, con los días que llevan
+ * esperando (alerta desde 15 días). El Jefe de terreno o Gerencia aprueban (asignando técnico o
+ * dejándola "Por asignar" para el supervisor), rechazan con motivo o marcan el trabajo como cobrable.
+ * El servidor vuelve a validar todo. "Revisar" despliega las acciones bajo la fila.
  */
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { Check, X, Receipt, Radio, ExternalLink } from 'lucide-react';
 import type { OT, OrganigramaNode, RoleType } from '../types';
 import { transitionOT } from '../domain/otStateMachine';
@@ -36,10 +37,21 @@ export function DiasBadge({ dias, alerta = ALERTA_DIAS_APROBACION }: { dias: num
 }
 
 /** De dónde viene la OT: alarma del SCADA, hallazgo en otra OT u origen manual. */
-function origenTexto(ot: OT): string {
+export function origenTexto(ot: OT): string {
   if (ot.alarmasOrigen?.length) return `Alarma del SCADA: ${ot.alarmasOrigen[0].titulo}${ot.alarmasOrigen.length > 1 ? ` (+${ot.alarmasOrigen.length - 1})` : ''}`;
   if (ot.otOrigen) return `Hallazgo en la OT ${ot.otOrigen}${ot.reportadoPor ? ` · reportado por ${ot.reportadoPor}` : ''}`;
-  return ot.origen || 'Manual';
+  const creador = ot.lifecycleHistory?.[0]?.usuario;
+  return `${ot.origen || 'Manual'}${creador ? ` · ${creador}` : ''}`;
+}
+
+/** Técnicos e ingenieros del organigrama (su cargo es texto libre) más quienes ya tienen OTs asignadas. */
+export function listaTecnicos(organigrama: OrganigramaNode[], ots: OT[]): string[] {
+  const nombres = new Set<string>();
+  for (const n of organigrama) {
+    if (n.activo !== false && (n.role === 'TECNICO_OM' || n.role === 'INGENIERO_OM' || /t[eé]cnico|ingeniero/i.test(String(n.role)))) nombres.add(n.name);
+  }
+  for (const o of ots) if (o.responsable?.trim()) nombres.add(o.responsable.trim());
+  return [...nombres].sort((a, b) => a.localeCompare(b, 'es'));
 }
 
 export default function BandejaAprobacion({ ots, organigrama, userRole, activeUserName, onUpdate, onAbrir }: Props) {
@@ -47,27 +59,11 @@ export default function BandejaAprobacion({ ots, organigrama, userRole, activeUs
   const puedeAprobar = ROLES_APROBACION.includes(rol);
   const puedeCobrar = ROLES_COBRO.includes(rol);
   const pendientes = useMemo(() => pendientesDeAprobacion(ots), [ots]);
-  // Técnicos e ingenieros del organigrama (su cargo es texto libre) más quienes ya tienen OTs asignadas
-  const tecnicos = useMemo(() => {
-    const nombres = new Set<string>();
-    for (const n of organigrama) {
-      if (n.activo !== false && (n.role === 'TECNICO_OM' || n.role === 'INGENIERO_OM' || /t[eé]cnico|ingeniero/i.test(String(n.role)))) nombres.add(n.name);
-    }
-    for (const o of ots) if (o.responsable?.trim()) nombres.add(o.responsable.trim());
-    return [...nombres].sort((a, b) => a.localeCompare(b, 'es'));
-  }, [organigrama, ots]);
+  const tecnicos = useMemo(() => listaTecnicos(organigrama, ots), [organigrama, ots]);
   const [abierta, setAbierta] = useState<string | null>(null);
   const [tecnico, setTecnico] = useState('');
   const [motivo, setMotivo] = useState('');
   const [referencia, setReferencia] = useState('');
-  // 17D: estado de la conexión con las alarmas del SCADA
-  const [alarmas, setAlarmas] = useState<{ configurada: boolean; ultimaRevision?: string; error?: string } | null>(null);
-  useEffect(() => {
-    let vivo = true;
-    fetch('/api/integraciones/alarmas', { headers: { 'X-ORBI-Request': '1' }, credentials: 'same-origin' })
-      .then(r => (r.ok ? r.json() : null)).then(j => { if (vivo) setAlarmas(j); }).catch(() => { /* sin señal: no se muestra */ });
-    return () => { vivo = false; };
-  }, []);
 
   const enAlerta = pendientes.filter(p => p.dias >= ALERTA_DIAS_APROBACION).length;
   const reemplazar = (ot: OT) => onUpdate(ots.map(o => (o.codigo === ot.codigo ? ot : o)));
@@ -80,12 +76,15 @@ export default function BandejaAprobacion({ ots, organigrama, userRole, activeUs
   };
 
   const aprobar = (ot: OT) => {
-    const r = transitionOT(ot, 'Asignada', { usuario: activeUserName, rol, comentario: `Aprobada por ${activeUserName} y asignada a ${tecnico}` },
-      { responsable: tecnico, tecnicoAsignado: tecnico });
+    // Con técnico queda asignada; sin técnico, "Por asignar" para el supervisor de la planta
+    const r = tecnico
+      ? transitionOT(ot, 'Asignada', { usuario: activeUserName, rol, comentario: `Gasto extra aprobado por ${activeUserName}; asignada a ${tecnico}` },
+        { responsable: tecnico, tecnicoAsignado: tecnico })
+      : transitionOT(ot, 'Por asignar', { usuario: activeUserName, rol, comentario: `Gasto extra aprobado por ${activeUserName}; queda por asignar al supervisor` });
     if (r.ok === false) return notify(r.error);
     reemplazar(r.ot);
     setAbierta(null);
-    notify(`OT ${ot.codigo} aprobada y asignada a ${tecnico}.`);
+    notify(tecnico ? `OT ${ot.codigo} aprobada y asignada a ${tecnico}.` : `OT ${ot.codigo} aprobada: queda por asignar.`);
   };
 
   const rechazar = (ot: OT) => {
@@ -149,20 +148,20 @@ export default function BandejaAprobacion({ ots, organigrama, userRole, activeUs
           {puedeAprobar && (
             <div className="space-y-2">
               <label className="block space-y-1">
-                <span className="text-xs font-medium text-ink-muted">Técnico responsable</span>
+                <span className="text-xs font-medium text-ink-muted">Técnico responsable (opcional)</span>
                 <select className={selectClass} value={tecnico} onChange={e => setTecnico(e.target.value)}>
-                  <option value="">Elegir técnico…</option>
+                  <option value="">Sin técnico: la asigna el supervisor</option>
                   {tecnicos.map(t => <option key={t} value={t}>{t}</option>)}
                 </select>
               </label>
-              <Button variant="primary" fullWidth icon={<Check />} disabled={!tecnico} onClick={() => aprobar(ot)}>Aprobar y asignar</Button>
+              <Button variant="primary" fullWidth icon={<Check />} onClick={() => aprobar(ot)}>{tecnico ? 'Aprobar y asignar' : 'Aprobar gasto'}</Button>
             </div>
           )}
           {puedeAprobar && (
             <div className="space-y-2">
               <label className="block space-y-1">
                 <span className="text-xs font-medium text-ink-muted">Motivo del rechazo</span>
-                <input className={inputClass} value={motivo} onChange={e => setMotivo(e.target.value)} placeholder="Ej.: duplicada con otra OT" />
+                <input className={inputClass} value={motivo} onChange={e => setMotivo(e.target.value)} placeholder="Ej.: gasto no justificado" />
               </label>
               <Button variant="danger" fullWidth icon={<X />} onClick={() => rechazar(ot)}>Rechazar</Button>
             </div>
@@ -191,19 +190,11 @@ export default function BandejaAprobacion({ ots, organigrama, userRole, activeUs
     <section aria-label="OTs por aprobar" className="space-y-4">
       <div className="space-y-1">
         <p className="text-sm text-ink-muted">
-          {pendientes.length} OT{pendientes.length === 1 ? '' : 's'} esperando aprobación, las más antiguas primero
+          OTs con gasto extra que esperan aprobación de jefatura: {pendientes.length}, las más antiguas primero
           {enAlerta > 0 && <> · <span className="font-semibold text-warn">{enAlerta} con {ALERTA_DIAS_APROBACION} días o más</span></>}
         </p>
-        {alarmas && (
-          <p className="inline-flex items-center gap-1.5 text-xs text-ink-muted">
-            <Radio className="h-3.5 w-3.5" aria-hidden="true" />
-            {!alarmas.configurada ? 'Alarmas del SCADA (VCOM): aún no conectadas. Los correctivos por alarma aparecerán aquí al conectarlas.'
-              : alarmas.error ? `Alarmas del SCADA (VCOM): no se pudieron revisar (${alarmas.error}).`
-              : `Alarmas del SCADA (VCOM): conectadas${alarmas.ultimaRevision ? `, última revisión ${new Date(alarmas.ultimaRevision).toLocaleTimeString('es-CL', { hour: '2-digit', minute: '2-digit' })}` : ''}.`}
-          </p>
-        )}
         {!puedeAprobar && (
-          <p className="text-sm text-ink-muted">Puedes ver la bandeja, pero aprobar corresponde a coordinación, planificación o jefatura.</p>
+          <p className="text-sm text-ink-muted">Puedes ver la bandeja, pero aprobar un gasto extra corresponde al Jefe de terreno o a Gerencia.</p>
         )}
       </div>
 
@@ -211,13 +202,13 @@ export default function BandejaAprobacion({ ots, organigrama, userRole, activeUs
         rows={pendientes}
         columns={columnas}
         rowKey={f => f.ot.codigo}
-        caption="OTs esperando aprobación"
+        caption="OTs con gasto extra esperando aprobación"
         onRowClick={onAbrir ? f => onAbrir(f.ot.codigo) : undefined}
         rowLabel={f => `Abrir OT ${f.ot.codigo}`}
         rowTone={f => (f.dias >= ALERTA_DIAS_APROBACION * 2 ? 'danger' : f.dias >= ALERTA_DIAS_APROBACION ? 'warn' : undefined)}
         expandida={abierta}
         renderExpandida={panel}
-        vacio="No hay OTs esperando aprobación."
+        vacio="No hay OTs con gasto extra esperando aprobación."
         minWidth="960px"
       />
     </section>

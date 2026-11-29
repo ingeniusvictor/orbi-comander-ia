@@ -9,7 +9,6 @@ import {
   Inbox,
   ClipboardCheck,
   AlarmClock,
-  CalendarDays,
   ChevronRight,
   FileText,
   Calendar,
@@ -22,13 +21,15 @@ import {
   Users,
   AlertTriangle,
   Smartphone,
+  UserPlus,
   type LucideIcon,
 } from 'lucide-react';
 import { Planta, OT, HSEFinding, Vehiculo, RecursoPersona, Repuesto, Herramienta, Escalation } from '../types';
 import PageHeader from './ui/PageHeader';
 import Button from './ui/Button';
 import { pendientesDeAprobacion, ALERTA_DIAS_APROBACION } from '../domain/aprobacion';
-import { colaDeCierre, META_CIERRE_DIAS } from '../domain/cierre';
+import { colaDeRevision, META_CIERRE_DIAS } from '../domain/cierre';
+import { pendientesDeAsignar } from '../domain/asignacion';
 import { plazosDe, diaOperacion } from '../domain/plazos';
 import { softwrenchCodeOf } from '../domain/otStateMachine';
 import { localIsoDate } from '../domain/cmms';
@@ -92,7 +93,7 @@ function Vacio({ texto }: { texto: string }) {
 }
 
 const MODULOS: { id: string; nombre: string; texto: string; icon: LucideIcon; roles?: string[]; ocultoA?: string[] }[] = [
-  { id: 'OTs', nombre: 'ORBI OT Center', texto: 'Órdenes de trabajo, aprobación y cierre', icon: FileText },
+  { id: 'OTs', nombre: 'ORBI OT Center', texto: 'Órdenes de trabajo, asignación y revisión', icon: FileText },
   { id: 'Workspace', nombre: 'ORBI Workspace', texto: 'Programación y despacho', icon: Calendar },
   { id: 'Terreno', nombre: 'Vista Terreno', texto: 'Ejecución en el teléfono', icon: Smartphone },
   { id: 'Maestros', nombre: 'Activos y Preventivos', texto: 'Activos, checklists y planes', icon: Wrench, ocultoA: ['TECNICO_OM', 'LECTURA_CLIENTE'] },
@@ -110,7 +111,20 @@ export default function HomeEjecutivo({ plantas, ots, onNavigate, escalaciones =
 
   const datos = useMemo(() => {
     const aprobar = pendientesDeAprobacion(ots);
-    const cierre = colaDeCierre(ots, hoy, escalaciones);
+    const cierre = colaDeRevision(ots, hoy, escalaciones);
+    const asignar = pendientesDeAsignar(ots, plantas);
+    // 17G: el jefe de terreno ve todo el flujo de un vistazo
+    const cuenta = (codes: string[]) => ots.filter(o => codes.includes(softwrenchCodeOf(o.estado) ?? '')).length;
+    const flujo = [
+      { nombre: 'Por aprobar', valor: aprobar.length, bandeja: 'aprobar' },
+      { nombre: 'Por asignar', valor: asignar.length, bandeja: 'asignar' },
+      { nombre: 'Asignadas y programadas', valor: cuenta(['RTBSCH', 'DAPPR']) - asignar.length },
+      { nombre: 'En progreso', valor: cuenta(['INPROG']) },
+      { nombre: 'Pausadas', valor: cuenta(['HOLD']) },
+      { nombre: 'Por revisar', valor: cierre.length - cierre.filter(c => c.etapa === 'QA').length, bandeja: 'cierre' },
+      { nombre: 'Revisión QA', valor: cierre.filter(c => c.etapa === 'QA').length, bandeja: 'cierre' },
+      { nombre: 'Completadas', valor: cuenta(['CLOSED']) },
+    ];
     const plazos = plazosDe(ots, plantas, hoy);
     const vencidas = plazos.filter(f => f.plazo.estado === 'vencida').sort((a, b) => b.plazo.atraso - a.plazo.atraso);
     const porVencer = plazos.filter(f => f.plazo.estado === 'por_vencer').length;
@@ -121,7 +135,10 @@ export default function HomeEjecutivo({ plantas, ots, onNavigate, escalaciones =
       aprobar,
       aprobarAlerta: aprobar.filter(a => a.dias >= ALERTA_DIAS_APROBACION).length,
       cierre,
+      cierreQA: cierre.filter(c => c.etapa === 'QA').length,
       cierreAtrasadas: cierre.filter(c => c.dias > META_CIERRE_DIAS).length,
+      asignar,
+      flujo,
       vencidas,
       porVencer,
       hoyLista,
@@ -148,19 +165,19 @@ export default function HomeEjecutivo({ plantas, ots, onNavigate, escalaciones =
       {/* Los cuatro números del día */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <Indicador
-          icon={Inbox}
-          titulo="Por aprobar"
-          valor={datos.aprobar.length}
-          tono={datos.aprobarAlerta > 0 ? 'warn' : 'neutro'}
-          detalle={datos.aprobar.length === 0 ? 'Nada esperando aprobación' : datos.aprobarAlerta > 0 ? `${plural(datos.aprobarAlerta, 'espera', 'esperan')} ${ALERTA_DIAS_APROBACION} días o más` : `La más antigua espera ${plural(datos.aprobar[0].dias, 'día', 'días')}`}
-          onClick={() => onNavigate('OTs', { bandeja: 'aprobar' })}
+          icon={UserPlus}
+          titulo="Por asignar"
+          valor={datos.asignar.length}
+          tono={datos.asignar.length > 0 ? 'warn' : 'neutro'}
+          detalle={datos.asignar.length === 0 ? 'Todas las OTs tienen técnico' : `La más antigua espera ${plural(datos.asignar[0].dias, 'día', 'días')}`}
+          onClick={() => onNavigate('OTs', { bandeja: 'asignar' })}
         />
         <Indicador
           icon={ClipboardCheck}
-          titulo="En cola de cierre"
+          titulo="Por revisar"
           valor={datos.cierre.length}
           tono={datos.cierreAtrasadas > 0 ? 'warn' : 'neutro'}
-          detalle={datos.cierre.length === 0 ? 'Sin OTs ejecutadas por cerrar' : datos.cierreAtrasadas === 0 ? `Ninguna lleva más de ${META_CIERRE_DIAS} días sin cerrar` : `${plural(datos.cierreAtrasadas, 'lleva', 'llevan')} más de ${META_CIERRE_DIAS} días sin cerrar`}
+          detalle={datos.cierre.length === 0 ? 'Nada terminado esperando revisión' : `${datos.cierreQA} en Revisión QA · ${datos.cierreAtrasadas === 0 ? `ninguna con más de ${META_CIERRE_DIAS} días` : `${plural(datos.cierreAtrasadas, 'lleva', 'llevan')} más de ${META_CIERRE_DIAS} días`}`}
           onClick={() => onNavigate('OTs', { bandeja: 'cierre' })}
         />
         <Indicador
@@ -172,14 +189,40 @@ export default function HomeEjecutivo({ plantas, ots, onNavigate, escalaciones =
           onClick={() => onNavigate('OTs', { bandeja: 'plazos' })}
         />
         <Indicador
-          icon={CalendarDays}
-          titulo="Programadas hoy"
-          valor={datos.hoyLista.length}
-          tono="neutro"
-          detalle={datos.sinTecnicoHoy > 0 ? `${datos.sinTecnicoHoy} sin técnico asignado` : datos.hoyLista.length ? 'Todas con técnico asignado' : 'Nada programado para hoy'}
-          onClick={() => onNavigate('Workspace')}
+          icon={Inbox}
+          titulo="Por aprobar (gasto extra)"
+          valor={datos.aprobar.length}
+          tono={datos.aprobarAlerta > 0 ? 'warn' : 'neutro'}
+          detalle={datos.aprobar.length === 0 ? 'Ningún gasto extra esperando aprobación' : datos.aprobarAlerta > 0 ? `${plural(datos.aprobarAlerta, 'espera', 'esperan')} ${ALERTA_DIAS_APROBACION} días o más` : `La más antigua espera ${plural(datos.aprobar[0].dias, 'día', 'días')}`}
+          onClick={() => onNavigate('OTs', { bandeja: 'aprobar' })}
         />
       </div>
+
+      {/* 17G: flujo completo de OTs (quién tiene qué) */}
+      <section aria-label="Flujo de OTs" className="mt-6 rounded-[var(--radius-card)] border border-line bg-surface p-4">
+        <h2 className="mb-3 text-sm font-semibold text-ink">Flujo de OTs</h2>
+        <ol className="grid grid-cols-2 gap-2 sm:grid-cols-4 xl:grid-cols-8">
+          {datos.flujo.map(paso => (
+            <li key={paso.nombre}>
+              {paso.bandeja ? (
+                <button type="button" onClick={() => onNavigate('OTs', { bandeja: paso.bandeja })}
+                  className="flex min-h-16 w-full flex-col items-start justify-center rounded-lg border border-line px-3 py-2 text-left hover:bg-surface-raised focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent">
+                  <span className="text-xs text-ink-muted">{paso.nombre}</span>
+                  <span className="font-display text-xl font-semibold text-ink">{paso.valor}</span>
+                </button>
+              ) : (
+                <div className="flex min-h-16 flex-col justify-center rounded-lg border border-line px-3 py-2">
+                  <span className="text-xs text-ink-muted">{paso.nombre}</span>
+                  <span className="font-display text-xl font-semibold text-ink">{paso.valor}</span>
+                </div>
+              )}
+            </li>
+          ))}
+        </ol>
+        <p className="mt-2 text-xs text-ink-muted">
+          Programadas hoy: {datos.hoyLista.length}{datos.sinTecnicoHoy > 0 ? ` (${datos.sinTecnicoHoy} sin técnico)` : ''}.
+        </p>
+      </section>
 
       <div className="mt-6 grid grid-cols-1 gap-6 xl:grid-cols-5">
         <div className="xl:col-span-3">

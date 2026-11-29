@@ -7,7 +7,8 @@
  *
  * Reglas que se conservan de la ficha anterior:
  *  - Todo cambio de estado pasa por `transitionOT` (selector con solo las transiciones válidas).
- *  - Firmas por rol (Supervisor → Coordinador → Jefe O&M, HSE, Calidad) se guardan al momento.
+ *  - 17G: revisión de lo terminado (Completar / Pasar a revisión QA / Devolver a terreno) según rol;
+ *    sin cadena de firmas. Las validaciones HSE y Calidad se guardan al momento.
  *  - Devolución a terreno con motivo; reapertura por jefatura.
  *  - Cobrable, hallazgos/seguimientos, alarmas de origen, enlace a SoftWrench y campos CMMS
  *    (activo, motivo de espera, codificación de falla, líneas de HH).
@@ -18,7 +19,9 @@ import {
   Image as ImageIcon, PenLine, Printer, RotateCcw, Undo2,
 } from 'lucide-react';
 import type { OT, OTEstado, PTW, Planta, RoleType } from '../types';
-import { transitionOT, nextEstados, softwrenchCodeOf, closureBlockers } from '../domain/otStateMachine';
+import { transitionOT, nextEstados, softwrenchCodeOf, closureBlockers, esCompletada, esRevisionQA, esTerminadaEnTerreno, rolesQueRevisan, ROLES_REVISION } from '../domain/otStateMachine';
+import { completarOT, devolverATerreno, pasarARevisionQA, etapaRevision, ETAPAS_REVISION } from '../domain/cierre';
+import HallazgoSeguimiento from './HallazgoSeguimiento';
 import { requiresFailureCode } from '../domain/cmms';
 import { followUpsOf } from '../domain/seguimiento';
 import { ROLES_COBRO } from '../domain/aprobacion';
@@ -38,7 +41,7 @@ import { fechaCorta, PrioridadTexto } from './TablaOTs';
 
 type Pestaña = 'detalle' | 'checklist' | 'horas' | 'bitacora' | 'evidencias' | 'permisos' | 'repuestos' | 'relacionadas';
 
-type Stage = 'Supervisor' | 'Coordinador' | 'HSE' | 'Calidad' | 'JefeOM';
+type Stage = 'HSE' | 'Calidad';
 
 export interface FichaOTProps {
   ot: OT;
@@ -71,8 +74,6 @@ const MOTIVOS_DEVOLUCION = [
   ['Falta registrar HH', 'Horas hombre no registradas'],
   ['Otro motivo', 'Otro motivo operacional'],
 ] as const;
-
-const ROLES_DEVOLUCION = ['SUPERVISOR_TERRENO', 'COORDINADOR_OM', 'HSE', 'CALIDAD', 'JEFE_OM'];
 
 function sinVacios(...xs: (string | undefined | null | false)[]) {
   return xs.filter(Boolean).join(' · ');
@@ -125,6 +126,9 @@ export default function FichaOT({
   const [tab, setTab] = useState<Pestaña>('detalle');
   const [transitionError, setTransitionError] = useState<string | null>(null);
   const [comentarioRevisor, setComentarioRevisor] = useState('');
+  const [comentarioEstado, setComentarioEstado] = useState('');
+  const [qaAbierta, setQaAbierta] = useState(false);
+  const [motivoQA, setMotivoQA] = useState('');
   const [devolucionAbierta, setDevolucionAbierta] = useState(false);
   const [motivoDevolucion, setMotivoDevolucion] = useState<string>('Evidencia insuficiente');
   const [comentarioDevolucion, setComentarioDevolucion] = useState('');
@@ -163,23 +167,29 @@ export default function FichaOT({
   // ── Cambio de estado: siempre por la máquina de estados ──
   const cambiarEstado = (targetState: OTEstado) => {
     setTransitionError(null);
+    // Revisión QA y devolución necesitan un comentario real (no el texto automático)
+    if ((targetState === 'Revisión QA' || targetState === 'Devuelta a ejecución') && comentarioEstado.trim().length < 5) {
+      setTransitionError(`Escribe en "Comentario del cambio" el motivo para pasar a "${targetState}" (al menos 5 caracteres).`);
+      return;
+    }
     const result = transitionOT(draft, targetState, {
       usuario: activeUserName,
       rol,
       escalaciones,
-      comentario: `Cambio de estado manual a ${targetState}`,
+      comentario: comentarioEstado.trim() || `Cambio de estado manual a ${targetState}`,
     });
     if (result.ok === false) {
       setTransitionError(result.error);
       return;
     }
     setDraft(result.ot);
+    setComentarioEstado('');
     if (targetState === 'Reabierta') {
       onAddAuditLog('Reapertura', 'ORBI OT Center', draft.codigo, draft.plantaNombre,
         `La OT ${draft.codigo} ha sido reabierta manualmente por ${activeUserName} (${userRole}).`, 'Alta');
     } else {
       onAddAuditLog(`Estado OT → ${targetState}`, 'ORBI OT Center', draft.codigo, draft.plantaNombre,
-        `OT ${draft.codigo} cambió de estado a ${targetState}.`, ['Cerrada', 'Finalizada', 'Bloqueada'].includes(targetState) ? 'Alta' : 'Media');
+        `OT ${draft.codigo} cambió de estado a ${targetState}.`, esCompletada(targetState) || esRevisionQA(targetState) ? 'Alta' : 'Media');
     }
     notify(`Estado cambiado a "${targetState}". Recuerda guardar la OT.`);
   };
@@ -216,75 +226,51 @@ export default function FichaOT({
     notify('Firma agregada. Guarda la OT para registrarla.');
   };
 
-  // ── Firma de etapa (Supervisor → Coordinador → Jefe O&M; HSE; Calidad): se guarda al momento ──
+  // ── Validación HSE o Calidad (sin cambio de estado): se guarda al momento ──
   const aprobarEtapa = (stage: Stage) => {
     const now = new Date().toISOString();
-    const newLifecycle = {
-      fecha: now, usuario: activeUserName, accion: `Validación ${stage}`, detalle: `Aprobado y firmado por ${activeUserName}`,
-      estadoNuevo: draft.estado, comentario: comentarioRevisor,
-    };
     const updated: OT = {
       ...draft,
-      approvals: [...(draft.approvals || []), { rol: stage, nombre: activeUserName, fecha: now, comentario: comentarioRevisor || `Aprobación y firma digital de etapa por ${activeUserName} como ${stage}.` }],
-      lifecycleHistory: [...(draft.lifecycleHistory || []), newLifecycle],
-      historialCambios: [...(draft.historialCambios || []), { fecha: now.split('T')[0], usuario: activeUserName, accion: `Validación ${stage}`, detalle: 'Firma digital otorgada' }],
+      approvals: [...(draft.approvals || []), { rol: stage, nombre: activeUserName, fecha: now, comentario: comentarioRevisor || `Validación ${stage} por ${activeUserName}.` }],
+      historialCambios: [...(draft.historialCambios || []), { fecha: now.split('T')[0], usuario: activeUserName, accion: `Validación ${stage}`, detalle: 'Validación otorgada' }],
     };
-    let logAction = '';
-    let logComment = '';
-    if (stage === 'Supervisor') {
-      updated.estado = 'En revisión Coordinador';
-      updated.comentarioSupervisor = comentarioRevisor;
-      newLifecycle.estadoNuevo = 'En revisión Coordinador';
-      logAction = 'Validación Supervisor';
-      logComment = `Supervisor ${activeUserName} aprobó y firmó digitalmente la OT para revisión.`;
-    } else if (stage === 'Coordinador') {
-      updated.estado = 'Pendiente aprobación Jefe O&M';
-      updated.comentarioCoordinador = comentarioRevisor;
-      newLifecycle.estadoNuevo = 'Pendiente aprobación Jefe O&M';
-      logAction = 'Validación Coordinador';
-      logComment = `Coordinador ${activeUserName} aprobó y validó la OT. Pendiente de aprobación final del Jefe O&M.`;
-    } else if (stage === 'HSE') {
+    if (stage === 'HSE') {
       updated.validacionHSE = 'Aprobado';
       updated.firmaHSESimulada = activeUserName;
       updated.comentarioHSE = comentarioRevisor;
-      logAction = 'Firma HSE';
-      logComment = `Validación de seguridad firmada por HSE ${activeUserName}.`;
-    } else if (stage === 'Calidad') {
+    } else {
       updated.validacionCalidad = 'Aprobado';
       updated.firmaCalidadSimulada = activeUserName;
       updated.comentarioCalidad = comentarioRevisor;
-      logAction = 'Firma Calidad';
-      logComment = `Validación de calidad firmada por ${activeUserName}.`;
-    } else {
-      updated.estado = 'Cerrada';
-      updated.comentarioJefeOM = comentarioRevisor;
-      updated.fechaCierre = now.split('T')[0];
-      newLifecycle.estadoNuevo = 'Cerrada';
-      logAction = 'Aprobación Jefe O&M';
-      logComment = `Aprobación final de cierre otorgada por el Jefe de O&M ${activeUserName}.`;
     }
-
-    let finalOt: OT = updated;
-    if (updated.estado !== draft.estado) {
-      const { estado: targetEstado, lifecycleHistory: _lh, historialCambios: _hc, ...patch } = updated;
-      const result = transitionOT(draft, targetEstado, {
-        usuario: activeUserName, rol, escalaciones,
-        comentario: `Validación ${stage} por ${activeUserName}${comentarioRevisor ? ': ' + comentarioRevisor : ''}`,
-      }, patch);
-      if (result.ok === false) {
-        notify(result.error);
-        return;
-      }
-      finalOt = result.ot;
-    }
-    persistir(finalOt);
+    persistir(updated);
     setComentarioRevisor('');
-    onAddAuditLog(logAction, 'ORBI OT Center', updated.codigo, updated.plantaNombre, logComment, stage === 'JefeOM' ? 'Alta' : 'Media');
-    if (stage === 'JefeOM') {
-      onAddAuditLog('Cierre final', 'ORBI OT Center', updated.codigo, updated.plantaNombre,
-        `La OT ${updated.codigo} quedó cerrada tras la aprobación de la jefatura.`, 'Alta');
-    }
-    notify(`Etapa ${stage === 'JefeOM' ? 'Jefe O&M' : stage} firmada.`);
+    onAddAuditLog(`Validación ${stage}`, 'ORBI OT Center', updated.codigo, updated.plantaNombre, `Validación ${stage} otorgada por ${activeUserName}.`, 'Media');
+    notify(`Validación ${stage} registrada.`);
+  };
+
+  // ── 17G: revisión de lo terminado en terreno ──
+  const etapa = etapaRevision(draft);
+  const puedeRevisarla = Boolean(etapa) && rolesQueRevisan(draft.estado).includes(rol);
+
+  const completar = () => {
+    const r = completarOT(draft, { usuario: activeUserName, rol, escalaciones, comentario: comentarioRevisor });
+    if (r.ok === false) return notify(r.error);
+    persistir(r.ot);
+    setComentarioRevisor('');
+    onAddAuditLog('OT completada', 'ORBI OT Center', r.ot.codigo, r.ot.plantaNombre,
+      `OT ${r.ot.codigo} completada por ${activeUserName} (${etapa ? ETAPAS_REVISION[etapa] : ''}).`, 'Alta');
+    notify(`OT ${r.ot.codigo} completada.`);
+  };
+
+  const pasarQA = () => {
+    const r = pasarARevisionQA(draft, motivoQA, { usuario: activeUserName, rol, escalaciones });
+    if (r.ok === false) return notify(r.error);
+    persistir(r.ot);
+    setQaAbierta(false);
+    setMotivoQA('');
+    onAddAuditLog('Revisión QA', 'ORBI OT Center', r.ot.codigo, r.ot.plantaNombre, `OT pasada a Revisión QA por ${activeUserName}: ${r.ot.motivoQA}`, 'Alta');
+    notify('La OT pasó a Revisión QA.');
   };
 
   const devolver = () => {
@@ -337,6 +323,8 @@ export default function FichaOT({
   const relacionadas = (draft.alarmasOrigen?.length || 0) + (draft.otOrigen ? 1 : 0) + seguimientos.length + escalamientos.length;
   const historial = draft.lifecycleHistory || [];
   const bloqueosCierre = closureBlockers(draft, { escalaciones });
+  // Último paso a terminada en terreno (Por revisar / Revisión QA desde la ejecución)
+  const terminoTerreno = [...(draft.lifecycleHistory || [])].reverse().find(h => esTerminadaEnTerreno(h.estadoNuevo) && !esTerminadaEnTerreno(h.estadoAnterior));
   const persona = recursosPersonas.find(rp => rp.nombre === draft.responsable || rp.name === draft.responsable);
   const plazo = plazoDe(draft, hoy);
 
@@ -407,8 +395,12 @@ export default function FichaOT({
             {nextEstados(draft.estado).map(st => <option key={st} value={st}>{st} · {softwrenchCodeOf(st)}</option>)}
           </select>
         </label>
+        <label className="block min-w-64 flex-1">
+          <span className="mb-1 block text-xs font-medium text-ink-muted">Comentario del cambio (obligatorio para Revisión QA o devolver)</span>
+          <input className={inputClass} value={comentarioEstado} onChange={e => setComentarioEstado(e.target.value)} placeholder="Motivo o detalle del cambio de estado" />
+        </label>
         <Button variant="secondary" icon={<History />} onClick={() => setTab('bitacora')}>Historial</Button>
-        {draft.estado === 'Cerrada' && ['JEFE_OM', 'SUPER_ADMIN_ORBI'].includes(userRole) && (
+        {esCompletada(draft.estado) && ['JEFE_OM', 'SUPER_ADMIN_ORBI'].includes(userRole) && (
           <Button variant="secondary" icon={<RotateCcw />} onClick={() => cambiarEstado('Reabierta')}>Reabrir OT</Button>
         )}
       </div>
@@ -457,7 +449,7 @@ export default function FichaOT({
               <Field label="Técnico responsable" value={draft.responsable || draft.tecnicoAsignado || 'Sin asignar'} hint={persona?.cargaSemanal ? `Carga semanal: ${persona.cargaSemanal}` : undefined} />
               <Field label="Supervisor de terreno" value={draft.supervisorTerreno || draft.supervisor} />
               <Field label="Coordinador O&M" value={draft.coordinadorOM || draft.coordinador} />
-              <Field label="Jefatura O&M" value={draft.jefeOM} />
+              <Field label="Jefe de terreno" value={draft.jefeOM} />
               {(draft.aprobadaPor || draft.fechaAprobacion) && <Field label="Aprobada por" value={sinVacios(draft.aprobadaPor, fechaCorta(draft.fechaAprobacion))} />}
               {draft.reportadoPor && <Field label="Reportada por" value={draft.reportadoPor} />}
               {draft.areaTransversal && draft.areaTransversal !== 'Ninguna' && <Field label="Área transversal" value={draft.areaTransversal} />}
@@ -477,7 +469,7 @@ export default function FichaOT({
             <FormSection
               titulo="Reporte de falla"
               columnas={1}
-              descripcion={requiresFailureCode(draft.tipo) ? 'Problema, causa y acción: obligatorio para cerrar correctivas y emergencias.' : `No se exige en OTs de tipo ${draft.tipo}.`}
+              descripcion={requiresFailureCode(draft.tipo) ? 'Problema, causa y acción: obligatorio para completar correctivas y emergencias.' : `No se exige en OTs de tipo ${draft.tipo}.`}
             >
               {requiresFailureCode(draft.tipo) ? <CodigoFalla ot={draft} onChange={set} denso /> : <p className="text-sm text-ink-muted">Sin codificación de falla.</p>}
             </FormSection>
@@ -502,7 +494,21 @@ export default function FichaOT({
               </FormSection>
             )}
 
-            <FormSection titulo="Revisión y cierre" columnas={1} descripcion="Firmas por rol y lo que falta para cerrar la OT. Las firmas de etapa se guardan al momento.">
+            <FormSection titulo="Revisión" columnas={1} descripcion="Estado de la revisión, lo que falta para completar la OT y las acciones según tu rol. Lo que hagas aquí se guarda al momento.">
+              <div className="grid gap-2 sm:grid-cols-3">
+                <Criterio label="Etapa" ok={esCompletada(draft.estado)} pendiente="warn"
+                  texto={esCompletada(draft.estado) ? 'Completada' : etapa ? ETAPAS_REVISION[etapa] : 'Aún en terreno'} />
+                <Criterio label="Terminó en terreno" ok={Boolean(terminoTerreno)} pendiente="warn"
+                  texto={terminoTerreno ? `${terminoTerreno.usuario} · ${fechaHora(terminoTerreno.fecha)}` : 'Pendiente'} />
+                <Criterio label="Completada por" ok={esCompletada(draft.estado)} pendiente="warn"
+                  texto={esCompletada(draft.estado) ? sinVacios(draft.completadaPor || draft.approvals?.at(-1)?.nombre || 'Registrada', fechaCorta(draft.fechaCierre)) : 'Pendiente'} />
+              </div>
+              {draft.motivoQA && (esRevisionQA(draft.estado) || esCompletada(draft.estado)) && (
+                <div className="rounded-[var(--radius-control)] border border-danger/30 bg-danger/5 px-4 py-3 text-sm">
+                  <p className="font-medium text-danger">Motivo de la revisión QA</p>
+                  <p className="text-ink">{draft.motivoQA}</p>
+                </div>
+              )}
               <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
                 <Criterio label="Horas hombre" ok={(draft.hhReales || 0) > 0} texto={`${draft.hhReales || 0} HH`} />
                 <Criterio label="AST" ok={!draft.requiereAST || Boolean(draft.astFirmado)} texto={draft.astFirmado ? 'Firmada' : draft.requiereAST ? 'Pendiente' : 'No requerida'} />
@@ -516,11 +522,11 @@ export default function FichaOT({
 
               {bloqueosCierre.length > 0 ? (
                 <div className="rounded-[var(--radius-control)] border border-warn/30 bg-warn/5 px-4 py-3 text-sm">
-                  <p className="font-medium text-warn">Para cerrar falta:</p>
+                  <p className="font-medium text-warn">Para completar falta:</p>
                   <ul className="mt-1 list-disc space-y-0.5 pl-5 text-ink">{bloqueosCierre.map(b => <li key={b}>{b}</li>)}</ul>
                 </div>
               ) : (
-                <p className="text-sm text-ok">No hay bloqueos para cerrar esta OT.</p>
+                <p className="text-sm text-ok">No falta nada para completar esta OT.</p>
               )}
 
               {draft.estado === 'Devuelta a ejecución' && (
@@ -532,30 +538,56 @@ export default function FichaOT({
                 </div>
               )}
 
-              <Field label="Comentario de quien revisa (opcional)">
-                {id => <textarea id={id} rows={2} className={textareaClass} value={comentarioRevisor} onChange={e => setComentarioRevisor(e.target.value)} placeholder="Observaciones o salvedades de la aprobación" />}
-              </Field>
+              {(puedeRevisarla || userRole === 'HSE' || userRole === 'CALIDAD') && (
+                <Field label="Comentario de quien revisa (opcional)">
+                  {id => <textarea id={id} rows={2} className={textareaClass} value={comentarioRevisor} onChange={e => setComentarioRevisor(e.target.value)} placeholder="Observaciones de la revisión" />}
+                </Field>
+              )}
 
               <div className="flex flex-wrap gap-2">
-                {userRole === 'SUPERVISOR_TERRENO' && <Button icon={<PenLine />} onClick={() => aprobarEtapa('Supervisor')}>Validar como Supervisor de terreno</Button>}
-                {userRole === 'COORDINADOR_OM' && <Button icon={<PenLine />} onClick={() => aprobarEtapa('Coordinador')}>Validar como Coordinador O&M</Button>}
-                {userRole === 'HSE' && <Button icon={<PenLine />} onClick={() => aprobarEtapa('HSE')}>Validar HSE</Button>}
-                {userRole === 'CALIDAD' && <Button icon={<PenLine />} onClick={() => aprobarEtapa('Calidad')}>Validar Calidad</Button>}
-                {userRole === 'JEFE_OM' && <Button icon={<PenLine />} onClick={() => aprobarEtapa('JefeOM')}>Aprobar cierre final (Jefe O&M)</Button>}
-                {ROLES_DEVOLUCION.includes(userRole) && (
+                {puedeRevisarla && (
+                  <Button variant="primary" icon={<Check />} disabled={bloqueosCierre.length > 0} onClick={completar}
+                    title={bloqueosCierre.length ? 'Primero resuelve lo que falta para completar' : undefined}>
+                    Completar OT
+                  </Button>
+                )}
+                {puedeRevisarla && etapa === 'Supervisor' && ROLES_REVISION.includes(rol) && (
+                  <Button variant="secondary" icon={<AlertTriangle />} aria-expanded={qaAbierta} onClick={() => setQaAbierta(!qaAbierta)}>Pasar a revisión QA</Button>
+                )}
+                {puedeRevisarla && (
                   <Button variant="danger" icon={<Undo2 />} aria-expanded={devolucionAbierta} onClick={() => setDevolucionAbierta(!devolucionAbierta)}>Devolver a terreno</Button>
                 )}
+                {userRole === 'HSE' && <Button icon={<PenLine />} disabled={draft.validacionHSE === 'Aprobado'} onClick={() => aprobarEtapa('HSE')}>Validar HSE</Button>}
+                {userRole === 'CALIDAD' && <Button icon={<PenLine />} disabled={draft.validacionCalidad === 'Aprobado'} onClick={() => aprobarEtapa('Calidad')}>Validar Calidad</Button>}
               </div>
+              {etapa && !puedeRevisarla && (
+                <p className="text-sm text-ink-muted">
+                  {etapa === 'QA' ? 'La Revisión QA la resuelve supervisión, coordinación, el analista O&M o jefatura.' : 'La revisión la hace el supervisor de terreno (o jefatura).'}
+                </p>
+              )}
 
-              {/* Firmas transversales sin cambio de estado (se registran al guardar) */}
-              {['HSE', 'CALIDAD', 'JEFE_OM', 'COORDINADOR_OM'].includes(userRole) && (
-                <div className="flex flex-wrap items-center gap-2 border-t border-line pt-3">
-                  <span className="text-xs font-medium text-ink-muted">Firma sin cambiar el estado:</span>
-                  {userRole === 'HSE' && <Button size="sm" variant="ghost" disabled={draft.validacionHSE === 'Aprobado'} onClick={() => firmaRapida('HSE')}>Firmar como HSE</Button>}
-                  {userRole === 'CALIDAD' && <Button size="sm" variant="ghost" disabled={draft.validacionCalidad === 'Aprobado'} onClick={() => firmaRapida('CALIDAD')}>Firmar como Calidad</Button>}
-                  {userRole === 'JEFE_OM' && <Button size="sm" variant="ghost" onClick={() => firmaRapida('JEFE_OM')}>Firma aprobador Jefe O&M</Button>}
-                  {userRole === 'COORDINADOR_OM' && <Button size="sm" variant="ghost" onClick={() => firmaRapida('COORDINADOR_OM')}>Validación Coordinador O&M</Button>}
+              {qaAbierta && (
+                <div className="space-y-3 rounded-[var(--radius-control)] border border-danger/30 p-4">
+                  <Field label="Problema que requiere revisión QA">
+                    {id => <textarea id={id} rows={2} className={textareaClass} value={motivoQA} onChange={e => setMotivoQA(e.target.value)} placeholder="Describe el problema que requiere una revisión más profunda" />}
+                  </Field>
+                  <div className="flex gap-2">
+                    <Button variant="danger" icon={<AlertTriangle />} onClick={pasarQA}>Enviar a revisión QA</Button>
+                    <Button variant="ghost" onClick={() => setQaAbierta(false)}>Cancelar</Button>
+                  </div>
                 </div>
+              )}
+
+              {/* 17G: desde QA se puede crear un correctivo de seguimiento si el problema requiere otra OT */}
+              {esRevisionQA(draft.estado) && puedeRevisarla && (
+                <HallazgoSeguimiento
+                  origin={draft}
+                  pregunta={`Revisión QA de la OT ${draft.codigo}`}
+                  observacion={draft.motivoQA}
+                  ots={ots}
+                  userName={activeUserName}
+                  onCreate={nueva => onUpdate([nueva, ...ots])}
+                />
               )}
 
               {devolucionAbierta && (
@@ -574,7 +606,7 @@ export default function FichaOT({
                     </Field>
                   </div>
                   <Field label="Instrucciones de corrección">
-                    {id => <textarea id={id} rows={2} className={textareaClass} value={comentarioDevolucion} onChange={e => setComentarioDevolucion(e.target.value)} placeholder="Qué corregir antes de volver a pedir el cierre" />}
+                    {id => <textarea id={id} rows={2} className={textareaClass} value={comentarioDevolucion} onChange={e => setComentarioDevolucion(e.target.value)} placeholder="Qué corregir antes de volver a enviarla a revisión" />}
                   </Field>
                   <div className="flex gap-2">
                     <Button variant="danger" icon={<Undo2 />} onClick={devolver}>Enviar devolución</Button>
@@ -583,20 +615,6 @@ export default function FichaOT({
                 </div>
               )}
 
-              <ol className="grid gap-2 sm:grid-cols-4" aria-label="Etapas de cierre">
-                {[
-                  { n: 'Propuesta de cierre', quien: draft.responsable, nota: draft.comentarioPropuestaCierre, hecho: Boolean(draft.propuestaCierreTerreno || draft.comentarioPropuestaCierre) },
-                  { n: 'Supervisor de terreno', quien: draft.supervisorTerreno || draft.supervisor, nota: draft.comentarioSupervisor, hecho: Boolean(draft.comentarioSupervisor) || draft.approvals?.some(a => a.rol === 'Supervisor') },
-                  { n: 'Coordinador O&M', quien: draft.coordinadorOM || draft.coordinador, nota: draft.comentarioCoordinador, hecho: Boolean(draft.comentarioCoordinador) || draft.approvals?.some(a => a.rol === 'Coordinador') },
-                  { n: 'Cierre (Jefe O&M)', quien: draft.approvals?.find(a => a.rol === 'JefeOM')?.nombre, nota: draft.comentarioJefeOM, hecho: draft.estado === 'Cerrada' },
-                ].map((e, i) => (
-                  <li key={e.n} className={`rounded-[var(--radius-control)] border px-3 py-2 text-sm ${e.hecho ? 'border-ok/40 bg-ok/5' : 'border-line'}`}>
-                    <div className={`font-medium ${e.hecho ? 'text-ok' : 'text-ink-muted'}`}>{i + 1}. {e.n}</div>
-                    <div className="text-ink">{e.hecho ? (e.quien || 'Firmado') : 'Pendiente'}</div>
-                    {e.hecho && e.nota && <div className="mt-0.5 text-xs text-ink-muted">{e.nota}</div>}
-                  </li>
-                ))}
-              </ol>
             </FormSection>
           </>
         )}
@@ -917,7 +935,7 @@ export function reporteCierre(ot: OT, zona?: string): string {
     `- Calidad: ${ot.validacionCalidad || 'Pendiente'}${ot.firmaCalidadSimulada ? ` (${ot.firmaCalidadSimulada})` : ''}`,
     `- Supervisor: ${ot.comentarioSupervisor || 'Sin comentarios'}`,
     `- Coordinador O&M: ${ot.comentarioCoordinador || 'Sin comentarios'}`,
-    `- Jefe O&M: ${ot.comentarioJefeOM || 'Sin comentarios'}`,
+    `- Jefe de terreno: ${ot.comentarioJefeOM || 'Sin comentarios'}`,
     ...(ot.estado === 'Devuelta a ejecución'
       ? ['', 'DEVOLUCIÓN A TERRENO', `- Motivo: ${ot.motivoDevolucion || 'Sin motivo'}`, `- Instrucciones: ${ot.comentarioDevolucion || 'Sin instrucciones'}`, `- Qué falta: ${ot.detallesFaltantes || 'Sin detalle'}`]
       : []),

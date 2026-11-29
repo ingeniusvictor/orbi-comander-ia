@@ -1,5 +1,5 @@
 /**
- * Registrar un bloqueo de terreno: el trabajo se detiene y se avisa a coordinación.
+ * 17G: pausar la OT en terreno ("Pausada") con su motivo codificado; una condición insegura además se escala.
  * En el teléfono se abre como hoja desde abajo.
  */
 import React from 'react';
@@ -40,7 +40,7 @@ export default function ModalBloqueo({ tipo, onTipo, comentario, onComentario, o
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-2">
             <AlertOctagon className="h-5 w-5 text-danger" aria-hidden="true" />
-            <h2 id="titulo-bloqueo" className="text-lg font-semibold">Registrar bloqueo</h2>
+            <h2 id="titulo-bloqueo" className="text-lg font-semibold">Pausar la OT</h2>
           </div>
           <button
             type="button"
@@ -51,7 +51,7 @@ export default function ModalBloqueo({ tipo, onTipo, comentario, onComentario, o
             <X className="h-5 w-5" aria-hidden="true" />
           </button>
         </div>
-        <p className="text-sm text-ink-muted">La OT queda <strong className="text-ink">Bloqueada</strong> y coordinación recibe un aviso para resolverlo.</p>
+        <p className="text-sm text-ink-muted">La OT queda <strong className="text-ink">Pausada</strong> con este motivo. Cuando puedas seguir, toca «Reanudar».</p>
 
         <Campo label="Motivo">
           <select value={tipo} onChange={(e) => onTipo(e.target.value)} className={campoClass}>
@@ -64,7 +64,7 @@ export default function ModalBloqueo({ tipo, onTipo, comentario, onComentario, o
 
         <div className="grid grid-cols-2 gap-2">
           <Button variant="ghost" onClick={onCerrar}>Cancelar</Button>
-          <Button variant="danger" onClick={onRegistrar}>Detener y avisar</Button>
+          <Button variant="danger" onClick={onRegistrar}>Pausar</Button>
         </div>
       </div>
     </div>

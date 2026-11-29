@@ -46,7 +46,7 @@ export default function PanelSupervisor({ porRevisar, bloqueadas, busqueda, onBu
     <div className="space-y-5">
       <div>
         <h2 className="text-xl font-semibold leading-tight text-ink">Supervisión de terreno</h2>
-        <p className="mt-0.5 text-sm text-ink-muted">Revisa los cierres que envían los técnicos y los trabajos detenidos.</p>
+        <p className="mt-0.5 text-sm text-ink-muted">Revisa lo que terminan los técnicos y los trabajos pausados.</p>
       </div>
 
       <div className="relative">
@@ -70,7 +70,7 @@ export default function PanelSupervisor({ porRevisar, bloqueadas, busqueda, onBu
         <div className="rounded-[var(--radius-card)] border border-dashed border-line px-4 py-10 text-center">
           <p className="text-base font-semibold text-ink">{bandeja === 'revisar' ? 'Nada por revisar' : 'Sin bloqueos'}</p>
           <p className="mt-1 text-sm text-ink-muted">
-            {bandeja === 'revisar' ? 'Cuando un técnico envíe una OT a cierre, aparecerá aquí.' : 'No hay trabajos detenidos en terreno.'}
+            {bandeja === 'revisar' ? 'Cuando un técnico termine una OT, aparecerá aquí.' : 'No hay trabajos detenidos en terreno.'}
           </p>
         </div>
       ) : (
@@ -103,7 +103,7 @@ function TarjetaSupervision({ ot, modo, onDevolver, onAprobar, onEscalar }: {
 
   const etiqueta: Record<Exclude<Accion, null>, string> = {
     devolver: '¿Qué debe corregir el técnico?',
-    aprobar: 'Comentario de cierre (opcional)',
+    aprobar: 'Comentario de la revisión (opcional)',
     escalar: 'Detalle para coordinación',
   };
 
@@ -112,7 +112,7 @@ function TarjetaSupervision({ ot, modo, onDevolver, onAprobar, onEscalar }: {
       <div className="space-y-0.5">
         <div className="flex items-center justify-between gap-2">
           <span className="font-mono text-xs text-ink-muted">{ot.codigo}</span>
-          {modo === 'bloqueos' && <span className="rounded-full bg-danger/15 px-2.5 py-0.5 text-xs font-semibold text-danger">Bloqueada</span>}
+          {modo === 'bloqueos' && <span className="rounded-full bg-danger/15 px-2.5 py-0.5 text-xs font-semibold text-danger">{ot.bloqueada ? 'Bloqueada' : 'Pausada'}</span>}
         </div>
         <p className="truncate text-base font-semibold text-ink">{ot.activo}</p>
         <p className="truncate text-sm text-ink-muted">{ot.plantaNombre}{ot.responsable ? ` · ${ot.responsable}` : ''}</p>
@@ -120,6 +120,9 @@ function TarjetaSupervision({ ot, modo, onDevolver, onAprobar, onEscalar }: {
 
       {modo === 'revisar' && ot.comentarioPropuestaCierre && (
         <p className="border-l-2 border-line pl-3 text-sm text-ink">{ot.comentarioPropuestaCierre}</p>
+      )}
+      {modo === 'revisar' && ot.estado === 'Revisión QA' && ot.motivoQA && (
+        <p className="border-l-2 border-danger pl-3 text-sm text-ink"><span className="font-semibold text-danger">Revisión QA:</span> {ot.motivoQA}</p>
       )}
       {modo === 'bloqueos' && ot.motivoBloqueo && (
         <p className="border-l-2 border-danger pl-3 text-sm text-ink">{ot.motivoBloqueo}</p>
@@ -138,14 +141,14 @@ function TarjetaSupervision({ ot, modo, onDevolver, onAprobar, onEscalar }: {
               onClick={confirmar}
               disabled={accion === 'escalar' && !texto.trim()}
             >
-              {accion === 'devolver' ? 'Devolver' : accion === 'aprobar' ? 'Aprobar cierre' : 'Escalar'}
+              {accion === 'devolver' ? 'Devolver' : accion === 'aprobar' ? 'Completar OT' : 'Escalar'}
             </Button>
           </div>
         </div>
       ) : modo === 'revisar' ? (
         <div className="grid grid-cols-2 gap-2">
           <Button variant="secondary" icon={<X />} onClick={() => setAccion('devolver')}>Devolver</Button>
-          <Button variant="primary" icon={<Check />} onClick={() => setAccion('aprobar')}>Aprobar cierre</Button>
+          <Button variant="primary" icon={<Check />} onClick={() => setAccion('aprobar')}>Completar OT</Button>
         </div>
       ) : (
         <Button variant="danger" fullWidth icon={<Shield />} onClick={() => setAccion('escalar')}>

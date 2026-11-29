@@ -25,7 +25,7 @@ export const ETIQUETA_PLAZO: Record<EstadoPlazo, string> = {
 /** Días antes del límite en que una OT se marca "por vencer". */
 export const DIAS_POR_VENCER = 3;
 
-const EJECUTADA = new Set(['FDCOMP', 'RSALOR', 'CLOSED']);
+const EJECUTADA = new Set(['FDCOMP', 'RSALOR', 'RQARVW', 'CLOSED']);
 const esFecha = (s?: string) => Boolean(s && /^\d{4}-\d{2}-\d{2}/.test(s));
 
 /** Último día en que la OT aún se cumple. */

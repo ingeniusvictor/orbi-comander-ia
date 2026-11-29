@@ -1164,10 +1164,6 @@ const checkAndMigrateSchema = () => {
         const oldOts: any[] = JSON.parse(oldOtsRaw);
         // Migrar cada OT antigua agregando los campos nuevos requeridos
         const migratedOts: OT[] = oldOts.map((ot) => {
-          // Determine existing state
-          const isDone = ot.estado === 'Finalizada' || ot.estado === 'Cerrada' || ot.estado === 'Lista para revisión';
-          const isFieldActive = ot.estado === 'En terreno' || ot.estado === 'En ejecución' || isDone;
-
           // Determine checklist
           const defaultItems = getChecklistByOTType(ot.tipo || '', ot.activo || '');
           const checklistExecution = ot.checklistExecution || defaultItems.map((item, index) => ({

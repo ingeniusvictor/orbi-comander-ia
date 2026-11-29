@@ -12,7 +12,7 @@
  *  - Solo se importan OTs abiertas o ejecutadas sin cerrar; las cerradas siguen en SoftWrench.
  */
 import type { OT, OTEstado, OTType } from '../types';
-import { softwrenchCodeOf } from './otStateMachine';
+import { softwrenchCodeOf, esTerminadaEnTerreno } from './otStateMachine';
 import { diaOperacion } from './plazos';
 import {
   buildChecklistFromTemplates, TOLERANCIA_POR_DEFECTO, addDaysIso, PERIODICIDADES,
@@ -59,21 +59,28 @@ export interface SwOT {
 export const ESTADO_DESDE_SW: Record<string, OTEstado | null> = {
   WAPPR: 'Nueva',
   APPR: 'Asignada',
-  RTBSCH: 'Asignada',
+  RTBSCH: 'Asignada', // sin técnico: "Por asignar" (ver estadoImportado)
   WSCH: 'Asignada',
   DAPPR: 'Programada',
-  INPROG: 'En ejecución',
-  INPRG: 'En ejecución',
-  HOLD: 'Bloqueada',
-  RQARVW: 'En revisión Calidad',
-  FDCOMP: 'Finalizada',
-  RSALOR: 'En revisión Coordinador',
+  INPROG: 'En progreso',
+  INPRG: 'En progreso',
+  HOLD: 'Pausada',
+  RQARVW: 'Revisión QA',
+  FDCOMP: 'Por revisar',
+  RSALOR: 'Por revisar',
   COMPL: null,
   COMP: null,
   CLOSE: null,
   CLOSED: null,
   CAN: null,
 };
+
+/** 17G: estado ORBI de una OT de SoftWrench; una OT por agendar (RTBSCH) sin técnico queda "Por asignar" (DAPPR sigue Programada). */
+export function estadoImportado(status: string, tecnico: string | undefined): OTEstado | null | undefined {
+  const e = ESTADO_DESDE_SW[status];
+  if (e === 'Asignada' && !tecnico?.trim()) return 'Por asignar';
+  return e;
+}
 
 export const TIPO_DESDE_SW: Record<string, OTType> = {
   PM: 'Preventiva',
@@ -131,10 +138,10 @@ const RANGO_SW: Record<string, number> = {
 };
 const rangoOrbi = (estado: OTEstado) => RANGO_SW[softwrenchCodeOf(estado) ?? ''] ?? 0;
 /** Estado ORBI al que lleva una actualización (incluye cierre y cancelación, que no se importan como OTs nuevas). */
-function estadoDestino(status: string): OTEstado | undefined {
+function estadoDestino(status: string, tecnico?: string): OTEstado | undefined {
   if (status === 'CAN') return 'Cancelada';
-  if (['COMPL', 'COMP', 'CLOSE', 'CLOSED'].includes(status)) return 'Cerrada';
-  return ESTADO_DESDE_SW[status] ?? undefined;
+  if (['COMPL', 'COMP', 'CLOSE', 'CLOSED'].includes(status)) return 'Completada';
+  return estadoImportado(status, tecnico) ?? undefined;
 }
 const PLACEHOLDER = 'aún no se han cargado desde SoftWrench';
 export const esPlantillaSinPreguntas = (t: ChecklistTemplate) => t.items.length === 1 && t.items[0].texto.includes(PLACEHOLDER);
@@ -247,7 +254,7 @@ export function construirImportacion(snap: SwSnapshot, existentes: Existentes, a
   let cerradas = 0;
   const porEstado: Record<string, number> = {};
   for (const w of snap.ots) {
-    const estado = ESTADO_DESDE_SW[w.status];
+    const estado = estadoImportado(w.status, nombreDesdeCorreo(w.tecnicosConHoras?.[0]));
     if (estado === undefined) {
       avisos.push(`OT ${w.wonum}: estado ${w.status} desconocido, no se importó.`);
       continue;
@@ -273,7 +280,7 @@ export function construirImportacion(snap: SwSnapshot, existentes: Existentes, a
     const tag = snap.equipos.find(e => new RegExp(`\\b${e.tag.replace(/[-]/g, '[- ]?')}\\b`, 'i').test(w.description));
     const plan = w.pmnum ? snap.planes.find(p => p.pmnum === w.pmnum) : undefined;
     const periodicidad = w.pmnum ? periodicidadPorPlan.get(w.pmnum) : undefined;
-    const ejecutada = estado === 'Finalizada' || estado === 'En revisión Coordinador' || estado === 'En revisión Calidad';
+    const ejecutada = esTerminadaEnTerreno(estado);
     const objetivo = fecha(w.fechaObjetivoContrato);
     const inicio = fecha(w.schedstart) ?? fecha(w.reportdate) ?? hoy;
     const plantillasPlan = plan ? plan.plantillas.map(c => todasPlantillas.get(ids.plantilla(c))).filter((t): t is ChecklistTemplate => Boolean(t)) : [];
@@ -283,10 +290,10 @@ export function construirImportacion(snap: SwSnapshot, existentes: Existentes, a
       { estadoNuevo: ejecutada ? 'Programada' : estado, fecha: w.reportdate || importado, usuario: 'SoftWrench', comentario: `Importada desde SoftWrench (estado ${w.status})` },
     ];
     if (ejecutada && fecha(w.fechaTerreno)) {
-      historial.push({ estadoAnterior: 'Programada', estadoNuevo: 'Finalizada', fecha: w.fechaTerreno!, usuario: tecnico || 'SoftWrench', comentario: 'Ejecutada en terreno (dato de SoftWrench)' });
+      historial.push({ estadoAnterior: 'Programada', estadoNuevo: 'Por revisar', fecha: w.fechaTerreno!, usuario: tecnico || 'SoftWrench', comentario: 'Ejecutada en terreno (dato de SoftWrench)' });
     }
-    if (ejecutada && estado !== 'Finalizada') {
-      historial.push({ estadoAnterior: 'Finalizada', estadoNuevo: estado, fecha: w.statusdate || importado, usuario: 'SoftWrench', comentario: `Estado ${w.status} en SoftWrench` });
+    if (ejecutada && estado !== 'Por revisar') {
+      historial.push({ estadoAnterior: 'Por revisar', estadoNuevo: estado, fecha: w.statusdate || importado, usuario: 'SoftWrench', comentario: `Estado ${w.status} en SoftWrench` });
     }
 
     const ot = {
@@ -323,7 +330,7 @@ export function construirImportacion(snap: SwSnapshot, existentes: Existentes, a
       requiereChecklist: !ejecutada && unicas.length > 0,
       requiereEvidencia: !ejecutada,
       checklistExecution: ejecutada ? [] : buildChecklistFromTemplates(unicas),
-      motivoEsperaCodigo: estado === 'Bloqueada' ? 'OTRO' : undefined,
+      motivoEsperaCodigo: estado === 'Pausada' ? 'OTRO' : undefined,
       softwrench: { wonum: w.wonum, workorderid: w.workorderid, estado: w.status, enlace: w.link, importadoEl: importado, programada: fecha(w.schedstart) },
       lifecycleHistory: historial,
       historialCambios: [{ fecha: importado, usuario: 'Importación', accion: 'Importación', detalle: `OT ${w.wonum} importada desde SoftWrench (estado ${w.status}).` }],
@@ -371,13 +378,13 @@ export function actualizarDesdeSw(
   const historial = [...(actual.lifecycleHistory ?? [])];
 
   // Estado
-  const destino = estadoDestino(w.status);
+  const destino = estadoDestino(w.status, actual.responsable || nombreDesdeCorreo(w.tecnicosConHoras?.[0]));
   if (destino && estadoCambioEnSw && (RANGO_SW[w.status] ?? 0) > rangoOrbi(actual.estado)) {
     const ejecuta = (RANGO_SW[w.status] ?? 0) >= 4 && w.status !== 'CAN';
     if (ejecuta && !historial.some(h => softwrenchCodeOf(h.estadoNuevo) === 'FDCOMP') && fecha(w.fechaTerreno)) {
-      historial.push({ estadoAnterior: actual.estado, estadoNuevo: 'Finalizada', fecha: w.fechaTerreno!, usuario: nombreDesdeCorreo(w.tecnicosConHoras?.[0]) || 'SoftWrench', comentario: 'Ejecutada en terreno (dato de SoftWrench)' });
+      historial.push({ estadoAnterior: actual.estado, estadoNuevo: 'Por revisar', fecha: w.fechaTerreno!, usuario: nombreDesdeCorreo(w.tecnicosConHoras?.[0]) || 'SoftWrench', comentario: 'Ejecutada en terreno (dato de SoftWrench)' });
     }
-    if (destino !== 'Finalizada' || !historial.some(h => h.estadoNuevo === 'Finalizada')) {
+    if (destino !== 'Por revisar' || !historial.some(h => h.estadoNuevo === 'Por revisar')) {
       historial.push({ estadoAnterior: historial.at(-1)?.estadoNuevo ?? actual.estado, estadoNuevo: destino, fecha: w.statusdate || ahoraIso, usuario: 'SoftWrench', comentario: `Actualizada desde SoftWrench (estado ${w.status})` });
     }
     ot.estado = destino;
@@ -388,8 +395,8 @@ export function actualizarDesdeSw(
       ot.requiereChecklist = false;
       ot.requiereEvidencia = false;
     }
-    if (destino === 'Cerrada') ot.fechaCierre = fecha(w.statusdate) ?? diaOperacion(ahoraIso);
-    if (destino === 'Bloqueada' && !ot.motivoEsperaCodigo) ot.motivoEsperaCodigo = 'OTRO';
+    if (destino === 'Completada') ot.fechaCierre = fecha(w.statusdate) ?? diaOperacion(ahoraIso);
+    if (destino === 'Pausada' && !ot.motivoEsperaCodigo) ot.motivoEsperaCodigo = 'OTRO';
     cambios.push(`estado ${actual.estado} → ${destino}`);
   } else if (destino && (RANGO_SW[w.status] ?? 0) < rangoOrbi(actual.estado)) {
     cambios.push(`estado se mantiene en ${actual.estado} (en ORBI va más adelante que en SoftWrench: ${w.status})`);

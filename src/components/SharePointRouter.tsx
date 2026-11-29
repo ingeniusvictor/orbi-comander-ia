@@ -30,6 +30,7 @@ import { Badge, type Tono } from './ui/StatusBadge';
 import Tabs, { panelId, tabId } from './ui/Tabs';
 import { inputClass, selectClass } from './ui/FormSection';
 import { OT, Planta, OTEstado, OTType, PTW } from '../types';
+import { esEjecutada } from '../domain/otStateMachine';
 
 interface SharePointRouterProps {
   ots: OT[];
@@ -116,7 +117,7 @@ export default function SharePointRouter({
         supervisor: 'Mauricio Valdés',
         fechaInicio: '2026-07-02',
         fechaLimite: '2026-07-08',
-        estado: 'Finalizada',
+        estado: 'Por revisar',
         avance: 100,
         hhEstimadas: 24,
         hhReales: 26,
@@ -183,7 +184,7 @@ export default function SharePointRouter({
         supervisor: 'Mauricio Valdés',
         fechaInicio: '2026-07-03',
         fechaLimite: '2026-07-05',
-        estado: 'Finalizada',
+        estado: 'Por revisar',
         avance: 100,
         hhEstimadas: 4,
         hhReales: 5,
@@ -242,7 +243,7 @@ export default function SharePointRouter({
         supervisor: 'Mauricio Valdés',
         fechaInicio: '2026-07-04',
         fechaLimite: '2026-07-04',
-        estado: 'Finalizada',
+        estado: 'Por revisar',
         avance: 100,
         hhEstimadas: 8,
         hhReales: 10,
@@ -293,7 +294,7 @@ export default function SharePointRouter({
         supervisor: 'Mauricio Valdés',
         fechaInicio: '2026-07-05',
         fechaLimite: '2026-07-12',
-        estado: 'Finalizada',
+        estado: 'Por revisar',
         avance: 100,
         hhEstimadas: 3,
         hhReales: 3,
@@ -717,7 +718,7 @@ export default function SharePointRouter({
   // General metrics
   const totalCount = ots.length;
   const respaldadasCount = ots.filter(o => o.sharepointStatus === 'Respaldado').length;
-  const pendientesCount = ots.filter(o => o.estado === 'Finalizada' || o.estado === 'Cerrada' || o.avance === 100).filter(o => o.sharepointStatus !== 'Respaldado').length;
+  const pendientesCount = ots.filter(o => esEjecutada(o.estado) || o.avance === 100).filter(o => o.sharepointStatus !== 'Respaldado').length;
   const errorCount = ots.filter(o => o.sharepointStatus === 'Error de respaldo').length;
   const pendientesPrepararCount = ots.filter(o => !o.sharepointStatus || o.sharepointStatus === 'Pendiente de preparar').length;
 
@@ -740,7 +741,7 @@ export default function SharePointRouter({
     const matchesWorkType = filterWorkType === 'Todos' || ot.tipo === filterWorkType;
 
     // Subtab views
-    const isCompleted = ot.estado === 'Finalizada' || ot.estado === 'Cerrada' || ot.avance === 100;
+    const isCompleted = esEjecutada(ot.estado) || ot.avance === 100;
     if (activeSubTab === 'pendientes') {
       return matchesSearch && matchesParque && matchesTecnico && matchesMes && matchesDocState && matchesWorkType && isCompleted && sStatus !== 'Respaldado';
     } else if (activeSubTab === 'respaldados') {
@@ -763,7 +764,7 @@ export default function SharePointRouter({
 
   const sinMarca = (log: string) => log.replace(/^(✓|⚠️)\s*/u, '');
 
-  const pendientesTab = ots.filter(o => (o.estado === 'Finalizada' || o.estado === 'Cerrada' || o.avance === 100) && o.sharepointStatus !== 'Respaldado').length;
+  const pendientesTab = ots.filter(o => (esEjecutada(o.estado) || o.avance === 100) && o.sharepointStatus !== 'Respaldado').length;
   const respaldadasTab = ots.filter(o => o.sharepointStatus === 'Respaldado').length;
 
   const esTecnico = userRole === 'TECNICO_OM';

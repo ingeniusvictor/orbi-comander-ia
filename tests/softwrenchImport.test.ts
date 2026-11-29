@@ -57,7 +57,7 @@ test('maestros: equipos en jerarquía, plantillas con preguntas reales y planes 
 
 test('OTs: estados, cerradas fuera, equipo detectado en la descripción y cobrable', () => {
   const r = construirImportacion(snap, vacio, new Date('2026-11-20T12:00:00Z'));
-  assert.deepEqual(r.ots.map(o => [o.codigo, o.estado]), [['26-900001', 'Programada'], ['26-900002', 'Nueva'], ['26-900003', 'En revisión Coordinador']]);
+  assert.deepEqual(r.ots.map(o => [o.codigo, o.estado]), [['26-900001', 'Programada'], ['26-900002', 'Nueva'], ['26-900003', 'Por revisar']]);
   assert.equal(r.resumen.ots.omitidasCerradas, 1);
   const prog = r.ots[0];
   assert.equal(prog.tipo, 'Preventiva');
@@ -76,7 +76,7 @@ test('ejecutada sin cerrar: entra a la cola de cierre con los días desde la eje
   const fila = colaDeCierre(r.ots, '2026-11-20').find(f => f.ot.codigo === '26-900003')!;
   assert.equal(fila.ejecutada, '2026-10-07');
   assert.equal(fila.dias, 44);
-  assert.equal(fila.etapa, 'Coordinador');
+  assert.equal(fila.etapa, 'Supervisor');
   assert.equal(fila.ot.responsable, 'R. Soto');
   assert.equal(fila.ot.hhReales, 9.5);
 });
@@ -124,15 +124,15 @@ test('actualizar: avanza estados, cierra, completa técnico/HH y carga las pregu
   assert.equal(r.resumen.plantillas.actualizadas, 1);
 
   const a = repo.getOT(db, '26-900001')!;
-  assert.equal(a.ot.estado, 'En revisión Coordinador');
+  assert.equal(a.ot.estado, 'Por revisar');
   assert.equal(a.ot.responsable, 'Ana Perez');
   assert.equal(a.ot.hhReales, 6);
   assert.equal(a.version, v1 + 1, 'nueva versión para que los teléfonos la reciban');
-  assert.ok(a.ot.lifecycleHistory!.some(h => h.estadoNuevo === 'Finalizada' && h.fecha.startsWith('2026-11-25')));
+  assert.ok(a.ot.lifecycleHistory!.some(h => h.estadoNuevo === 'Por revisar' && h.fecha.startsWith('2026-11-25')));
   assert.equal(a.fieldVersions.estado, a.version);
 
   const cerrada = repo.getOT(db, '26-900002')!.ot;
-  assert.equal(cerrada.estado, 'Cerrada');
+  assert.equal(cerrada.estado, 'Completada');
   assert.equal(cerrada.fechaCierre, '2026-11-27');
 
   const gen = repo.getOT(db, '26-900005')!.ot;
@@ -171,7 +171,7 @@ test('actualizar: una OT reabierta o devuelta en ORBI no se vuelve a cerrar si S
   assert.ok(r2 === null || r2.ot.estado === 'Devuelta a ejecución');
   // Si SoftWrench sí avanzó desde la última extracción, se aplica
   const r3 = actualizarDesdeSw({ ...devuelta, softwrench: { wonum: '26-2', estado: 'FDCOMP', importadoEl: 'x' } } as OT, w, [], [], '2026-11-28T00:00:00Z');
-  assert.equal(r3?.ot.estado, 'Cerrada');
+  assert.equal(r3?.ot.estado, 'Completada');
 });
 
 test('actualizar: no deshace una reprogramación hecha en ORBI si la fecha en SoftWrench no cambió (datos inventados)', () => {
@@ -183,4 +183,16 @@ test('actualizar: no deshace una reprogramación hecha en ORBI si la fecha en So
   // SoftWrench la reprogramó de verdad: se aplica
   const r2 = actualizarDesdeSw(ot, { ...w, schedstart: '2026-12-10T08:00:00' }, [], [], '2026-11-28T00:00:00Z');
   assert.equal(r2?.ot.fechaInicio, '2026-12-10');
+});
+
+test('17G: estados de SoftWrench → flujo real (FDCOMP Por revisar, RQARVW Revisión QA, INPROG En progreso, HOLD Pausada, RTBSCH sin técnico Por asignar)', async () => {
+  const { estadoImportado } = await import('../src/domain/softwrenchImport');
+  assert.equal(estadoImportado('FDCOMP', 'Ana Perez'), 'Por revisar');
+  assert.equal(estadoImportado('RQARVW', 'Ana Perez'), 'Revisión QA');
+  assert.equal(estadoImportado('INPROG', 'Ana Perez'), 'En progreso');
+  assert.equal(estadoImportado('HOLD', 'Ana Perez'), 'Pausada');
+  assert.equal(estadoImportado('RTBSCH', ''), 'Por asignar');
+  assert.equal(estadoImportado('RTBSCH', 'Ana Perez'), 'Asignada');
+  assert.equal(estadoImportado('DAPPR', ''), 'Programada');
+  assert.equal(estadoImportado('COMPL', 'Ana Perez'), null, 'las completadas no se importan como OTs nuevas');
 });

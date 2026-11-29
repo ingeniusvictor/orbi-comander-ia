@@ -521,7 +521,7 @@ Before approving any subsequent build or turn, verify the following 12 test path
   - Ficha de la OT (OT Center y Vista Terreno): muestra la OT de origen y los correctivos creados desde ella (`OTMaintenanceFields`).
   - Pruebas: `tests/seguimiento.test.ts`, dos pruebas 17B en `tests/e2e-api.test.ts` y paso 9 de `tests/e2e/piloto.spec.ts`.
 - **Regla para agentes:** el vínculo entre OTs lo escribe solo el servidor; no permitir que el cliente fije `otOrigen`, `otsSeguimiento` ni `reportadoPor` por otra vía.
-- **Punto 2 HECHO — bandeja de aprobación y cobrable:**
+- **Punto 2 HECHO — bandeja de aprobación y cobrable:** *(REEMPLAZADO en parte por el 17G: ya no se aprueba toda OT; "Por aprobar" es solo para gasto extra y aprueban solo `JEFE_OM`, `GERENCIA` y `SUPER_ADMIN_ORBI`. La marca cobrable se mantiene.)*
   - Dominio `src/domain/aprobacion.ts` (`pendientesDeAprobacion`, `diasEsperando`, `ALERTA_DIAS_APROBACION` = 15, `ROLES_APROBACION`, `ROLES_COBRO`).
   - Regla en `transitionOT`: salir de "Espera aprobación" (WAPPR) hacia el trabajo solo lo hacen `SUPER_ADMIN_ORBI`, `JEFE_OM`, `COORDINADOR_OM`, `GERENCIA` y `PLANIFICACION`; a "Asignada" o "Programada" exige técnico responsable; registra `aprobadaPor` y `fechaAprobacion`. Rechazar = cancelar (reglas de cancelación).
   - Pestaña "Por aprobar (n)" en OT Center (`src/components/BandejaAprobacion.tsx`): más antiguas primero, días de espera (ámbar desde 15, rojo desde 30), filtro por planta, aprobar y asignar, rechazar con motivo, marcar cobrable.
@@ -532,7 +532,7 @@ Before approving any subsequent build or turn, verify the following 12 test path
   - Dominio `src/domain/plazos.ts`: estado del plazo (a tiempo, por vencer a 3 días, vencida, ejecutada a tiempo o con atraso). La ejecución se mide con el primer paso a ejecutada/en revisión/cerrada, no con el cierre administrativo. Sin fecha objetivo se usa la fecha límite.
   - Pestaña "Plazos" en OT Center (`src/components/TableroPlazos.tsx`): vencidas, por vencer, cumplimiento a tiempo y activas, por planta o por cliente (cliente desde la matriz de plantas), listas de vencidas y por vencer. La ficha de la OT muestra su plazo.
   - Pruebas: `tests/plazos.test.ts` y paso 11 de `tests/e2e/piloto.spec.ts`.
-- **Punto 4 HECHO — cola de cierre con plazos y firma múltiple:**
+- **Punto 4 HECHO — cola de cierre con plazos y firma múltiple:** *(REEMPLAZADO por el 17G: no hay cadena de tres firmas; la bandeja se llama "Por revisar" y un supervisor completa la OT en un paso. `firmarEtapa` ya no existe; usar `completarOT`, `devolverATerreno` y `colaDeRevision` de `src/domain/cierre.ts`.)*
   - Dominio `src/domain/cierre.ts`: `colaDeCierre` (ejecutadas sin cerrar, días desde la ejecución en terreno, firma pendiente y bloqueos de cierre), `firmarEtapa` (Supervisor → Coordinador → Jefe O&M; usa `transitionOT` y agrega la aprobación), `META_CIERRE_DIAS` = 3.
   - Pestaña "Cola de cierre (n)" en OT Center (`src/components/ColaCierre.tsx`): días sin cerrar (ámbar sobre 3, rojo sobre 6), filtro por etapa, "Seleccionar todas las que puedo firmar" y firma de varias OTs a la vez; la firma de cierre solo se ofrece si la OT no tiene bloqueos. Cada OT se envía por separado y el servidor revalida firma y transición.
   - Pruebas: 2 unitarias en `tests/seguimiento.test.ts`, 1 de API (cadena completa con `firmarEtapa`) y paso 12 de `tests/e2e/piloto.spec.ts`.
@@ -580,6 +580,36 @@ Before approving any subsequent build or turn, verify the following 12 test path
 - **Calidad y seguridad (QA):** reglas de PTW por rol en el servidor (`validarEscrituraPtw`), técnico sin lectura de personal/planificación/flota/planes, bloqueo solo lo levanta supervisión, cuotas de fotos, límites en numeración PT y auditoría, CSP y HSTS en producción, portal mal configurado no emite números locales, alarmas por planta con aviso, cola sin señal que rebasa versiones (`rebasarSiguientes`) y no pierde fotos. Pruebas: `tests/qa-*.test.ts`, `tests/sincronizacion.test.ts`, `tests/seguridad.test.ts`.
 - **Pendiente:** clientes con acceso solo a sus OTs (`LECTURA_CLIENTE`), conflictos de inventario por lista completa, aviso al cerrar sesión con cambios pendientes, "Carga de técnicos" con estilo antiguo, diálogos con `confirm()`/`window.prompt` (Organigrama, Flota, motivo de espera en Programación), datos demo que se escriben solos en SharePoint/HSE/Inventario.
 - **Regla para agentes:** pantallas nuevas con `PageHeader` + componentes de `ui/` y tokens; revisar en ambos temas con `capturas:dev` antes de terminar.
+
+### MÓDULO 17G — FLUJO REAL DE OTs (HECHO)
+- **Origen:** el dueño del producto corrigió el flujo (2026-11-29): las OTs no esperan aprobación ni cierran con tres firmas. Explicación para la operación: `docs/FLUJO_OT.md`.
+- **Roles (`src/types.ts`, `src/data/rolesConfig.ts`):**
+  - `JEFE_OM` se muestra como **"Jefe de terreno"**: ve todo el flujo, delega en supervisores, puede crear OTs y aprueba solo las de gasto extra.
+  - `SUPERVISOR_TERRENO`: crea y asigna OTs a su gente, revisa lo terminado y lo deja Completada.
+  - `COORDINADOR_OM`: contratistas y mandante; crea OTs; participa en Revisión QA.
+  - **Nuevo `ANALISTA_OM`** ("Analista O&M"): crea OTs sin técnico para el supervisor de la planta; participa en Revisión QA; lee todas las OTs.
+  - **Nuevo `CENTRO_CONTROL`** ("Centro de Control"): monitoreo 24/7; crea OTs (también emergencias asignadas directo a un técnico); lee todas; no completa ni aprueba.
+  - `PLANIFICACION` crea OTs y preventivos; `TECNICO_OM`/`INGENIERO_OM` ejecutan.
+  - Analista y centro de control escriben escalamientos y hallazgos HSE (`server/collections.ts`), no emiten PT (`/ptw/numero`) y no ven "Vista Terreno" en el menú.
+- **Estados nuevos (`src/domain/otStateMachine.ts`):** "Por asignar" (RTBSCH, sin técnico), "En progreso" (INPROG), "Pausada" (HOLD, con código de motivo), "Por revisar" (FDCOMP), **"Revisión QA" (código nuevo RQARVW)**, "Completada" (CLOSED, final). Siguen "Nueva" (WAPPR, solo gasto extra), "Asignada", "Programada", "Devuelta a ejecución", "Reabierta" y "Cancelada".
+- **Estados heredados** ('Cerrada', 'Finalizada', 'En ejecución', 'Lista para revisión', 'En revisión Supervisor/Coordinador/HSE/Calidad', 'Pendiente aprobación Jefe O&M', esperas, 'Bloqueada'…) siguen siendo válidos en datos existentes e importados: 'Cerrada' cuenta como Completada y los de revisión como "Por revisar". `nextEstados` solo ofrece `ESTADOS_FLUJO`.
+- **Transiciones y roles:**
+  - Creación (`estadoInicial`, aplicada por el servidor en `prepareNewOT`): gasto extra (`requiereAprobacionJefatura`) → "Nueva"; sin técnico → "Por asignar" con el supervisor de la planta; con técnico → "Asignada" ("Programada" si trae `fechaProgramada`). Crean `ROLES_CREACION`.
+  - Aprobar (salir de WAPPR) y devolver a WAPPR: `ROLES_APROBACION` = `JEFE_OM`, `GERENCIA`, `SUPER_ADMIN_ORBI`.
+  - Salir de "Por asignar": `ROLES_ASIGNACION`. "Asignada", "Programada" y "En progreso" exigen técnico responsable.
+  - Terminar (a "Por revisar" o "Revisión QA"): `ROLES_EJECUCION` (no analista ni centro de control) + `executionBlockers`. "Revisión QA" exige comentario (≥ 5 caracteres), que queda en `motivoQA`.
+  - Desde "Por revisar": `ROLES_REVISION` (supervisor, jefe, admin) → Completada, Revisión QA o Devuelta. Desde "Revisión QA": `ROLES_REVISION_QA` (+ coordinador y analista) → Completada o Devuelta. Devolver exige motivo. Lo terminado vuelve a terreno solo como "Devuelta a ejecución".
+  - Completar aplica `closureBlockers` (HSE, Calidad, escalamientos Alta/Crítica, codificación de falla); registra `completadaPor`, `fechaCierre` (día de Chile) y una aprobación "Supervisor" o "Revisión QA". **Se eliminó la regla "una OT crítica requiere aprobación del Jefe O&M"** (contradecía el flujo).
+  - Usar los helpers por grupo (`esCompletada`, `esPorRevisar`, `esRevisionQA`, `esTerminadaEnTerreno`, `esPausada`, `enProgreso`, `esFinal`…) en lugar de comparar nombres de estado.
+- **Correctivos automáticos:** el de seguimiento por hallazgo (`buildFollowUpOT`, `prepareFollowUpOT`), el de alarma VCOM (`correctivoDesdeAlarma`) y los preventivos sin técnico nacen "Por asignar" con el supervisor de la planta (el servidor lo toma del catastro si falta).
+- **Importación SoftWrench:** `estadoImportado`: FDCOMP/RSALOR → Por revisar, RQARVW → Revisión QA, INPROG → En progreso, HOLD → Pausada, RTBSCH sin técnico → Por asignar, COMPL/CLOSED → Completada (al actualizar).
+- **Bandejas y pantallas:**
+  - OT Center: "Por asignar" (`BandejaPorAsignar.tsx`, `src/domain/asignacion.ts`; el supervisor ve primero sus plantas), "Por revisar" (`ColaCierre.tsx`: etapa, motivo QA, días desde el término, lo que falta, filtro por planta y supervisor, Completar varias y Devolver con motivo) y "Por aprobar" (solo gasto extra). Formulario de nueva OT con "Sin técnico" y la casilla "Requiere aprobación de jefatura (gasto extra)".
+  - Inicio: tarjetas Por asignar, Por revisar (con cuántas QA), Vencidas y Por aprobar (gasto extra), más el "Flujo de OTs" completo.
+  - Ficha: sección "Revisión" (etapa, quién terminó, quién completó, motivo QA; Completar / Pasar a revisión QA / Devolver según rol; correctivo de seguimiento desde QA). El cambio de estado manual pide comentario para QA y devolución.
+  - Vista Terreno: "Iniciar trabajo", "Pausar (con motivo)" y "Reanudar" (`terreno/AccionesEstado.tsx`); en Cierre, "Terminar: enviar a revisión del supervisor" o "Terminar: requiere revisión QA". En pantallas ≥ 1024 px el técnico trabaja con su lista a la izquierda y la OT completa a la derecha.
+- **Pruebas:** `tests/otStateMachine.test.ts` (17G), `tests/seguimiento.test.ts`, `tests/qa-reglas.test.ts`, 6 pruebas 17G de API en `tests/e2e-api.test.ts` (con usuarios analista y centro de control) y pasos 10, 12 y 15 de `tests/e2e/piloto.spec.ts` (usuario `e2e.supervisor`).
+- **Regla para agentes:** no reintroducir la aprobación de toda OT ni la cadena de firmas; todo cambio de estado sigue pasando por `transitionOT` y el servidor revalida. `motivoQA` y `completadaPor` son `SERVER_OWNED` (los fija la máquina de estados). El estado inicial de una OT lo decide el servidor con `estadoInicial`.
 
 ## 6. DEVELOPMENT RULES (FOR ALL AGENTS)
 

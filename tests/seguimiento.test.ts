@@ -9,10 +9,11 @@ const origen = {
   tipo: 'Preventiva', prioridad: 'Media', estado: 'En ejecución', coordinador: 'Rodolfo Garcés', supervisor: 'Mauricio Valdés',
 } as unknown as OT;
 
-test('el correctivo copia planta y activo, queda esperando aprobación y sin técnico', () => {
+test('17G: el correctivo copia planta, activo y supervisor; nace "Por asignar" sin técnico', () => {
   const ot = buildFollowUpOT(origen, { descripcion: 'Conector quemado', prioridad: 'Alta', item: 'Conectores' }, 'SEG-1', 'Víctor León', '2026-11-20');
   assert.equal(ot.tipo, 'Correctiva');
-  assert.equal(ot.estado, 'Nueva');
+  assert.equal(ot.estado, 'Por asignar');
+  assert.equal(ot.supervisor, 'Mauricio Valdés');
   assert.equal(ot.plantaId, 'ORBI-PV-010');
   assert.equal(ot.activoId, 'A-1');
   assert.equal(ot.responsable, '');
@@ -45,23 +46,25 @@ test('seguimientos: los registrados por el servidor y los creados en el equipo, 
   assert.deepEqual(followUpsOf({ ...origen, otsSeguimiento: ['SEG-A', 'SEG-B'] }, [local]), ['SEG-A', 'SEG-B']);
 });
 
-// ---------------- 17B punto 2: aprobación y cobro ----------------
+// ---------------- 17B punto 2 / 17G: aprobación de gasto extra y cobro ----------------
 import { transitionOT } from '../src/domain/otStateMachine';
 import { diasEsperando, pendientesDeAprobacion } from '../src/domain/aprobacion';
 
 const porAprobar = {
-  ...origen, codigo: 'SEG-X', tipo: 'Correctiva', estado: 'Nueva', responsable: '',
+  ...origen, codigo: 'SEG-X', tipo: 'Correctiva', estado: 'Nueva', responsable: '', requiereAprobacionJefatura: true,
   lifecycleHistory: [{ estadoNuevo: 'Nueva', fecha: '2026-10-01T12:00:00.000Z', usuario: 'Víctor León' }],
 } as unknown as OT;
 
-test('aprobar exige rol de coordinación/planificación/jefatura y un técnico asignado', () => {
+test('17G: aprobar un gasto extra es solo de jefatura; asignada exige técnico; coordinación ya no aprueba', () => {
   const ahora = new Date('2026-11-20T12:00:00Z');
   assert.equal(transitionOT(porAprobar, 'Asignada', { usuario: 'Sup', rol: 'SUPERVISOR_TERRENO', ahora }, { responsable: 'Víctor León' }).ok, false);
-  assert.equal(transitionOT(porAprobar, 'Asignada', { usuario: 'Coord', rol: 'COORDINADOR_OM', ahora }).ok, false);
-  const r = transitionOT(porAprobar, 'Asignada', { usuario: 'Coord', rol: 'COORDINADOR_OM', ahora }, { responsable: 'Víctor León' });
+  assert.equal(transitionOT(porAprobar, 'Asignada', { usuario: 'Coord', rol: 'COORDINADOR_OM', ahora }, { responsable: 'Víctor León' }).ok, false);
+  assert.equal(transitionOT(porAprobar, 'Asignada', { usuario: 'Plan', rol: 'PLANIFICACION', ahora }, { responsable: 'Víctor León' }).ok, false);
+  assert.equal(transitionOT(porAprobar, 'Asignada', { usuario: 'Jefe', rol: 'JEFE_OM', ahora }).ok, false);
+  const r = transitionOT(porAprobar, 'Asignada', { usuario: 'Jefe', rol: 'JEFE_OM', ahora }, { responsable: 'Víctor León' });
   assert.equal(r.ok, true);
   if (r.ok) {
-    assert.equal(r.ot.aprobadaPor, 'Coord');
+    assert.equal(r.ot.aprobadaPor, 'Jefe');
     assert.equal(r.ot.fechaAprobacion, ahora.toISOString());
   }
   // Rechazar (cancelar) sigue las reglas de cancelación, no las de aprobación
@@ -76,30 +79,38 @@ test('días esperando aprobación y orden de la bandeja (más antiguas primero)'
   assert.deepEqual(lista.map(p => [p.ot.codigo, p.dias]), [['SEG-X', 50], ['SEG-Y', 2]]);
 });
 
-// ---------------- 17B punto 4: cola de cierre ----------------
-import { colaDeCierre, etapaPendiente, firmarEtapa, resumirCola } from '../src/domain/cierre';
+// ---------------- 17G: bandeja "Por revisar" (antes cola de cierre) ----------------
+import { colaDeRevision, etapaRevision, completarOT, devolverATerreno, puedeRevisar, resumirCola } from '../src/domain/cierre';
 
 const ejecutada = (o: Partial<OT>) => ({
-  ...origen, codigo: 'C1', tipo: 'Inspección', estado: 'Finalizada', hhReales: 2, requiereChecklist: false, requiereEvidencia: false,
-  lifecycleHistory: [{ estadoNuevo: 'Finalizada', fecha: '2026-11-10T18:00:00Z', usuario: 't' }], ...o,
+  ...origen, codigo: 'C1', tipo: 'Inspección', estado: 'Por revisar', hhReales: 2, requiereChecklist: false, requiereEvidencia: false,
+  lifecycleHistory: [{ estadoNuevo: 'Por revisar', fecha: '2026-11-10T18:00:00Z', usuario: 't' }], ...o,
 }) as unknown as OT;
 
-test('cola de cierre: días desde la ejecución, firma pendiente y meta de 3 días', () => {
-  const filas = colaDeCierre([ejecutada({}), ejecutada({ codigo: 'C2', estado: 'En revisión Coordinador', lifecycleHistory: [{ estadoNuevo: 'Finalizada', fecha: '2026-11-19T10:00:00Z', usuario: 't' }] } as Partial<OT>), origen], '2026-11-20');
-  assert.deepEqual(filas.map(f => [f.ot.codigo, f.dias, f.etapa]), [['C1', 10, 'Supervisor'], ['C2', 1, 'Coordinador']]);
-  assert.deepEqual(resumirCola(filas), { total: 2, sobreMeta: 1, promedioDias: 5.5 });
-  assert.equal(etapaPendiente(ejecutada({ estado: 'Pendiente aprobación Jefe O&M' })), 'JefeOM');
-  assert.equal(etapaPendiente(ejecutada({ estado: 'En revisión HSE' })), null);
+test('17G: bandeja Por revisar: días desde el término, etapa (supervisor o QA) y meta de 3 días; incluye estados antiguos', () => {
+  const filas = colaDeRevision([
+    ejecutada({}),
+    ejecutada({ codigo: 'C2', estado: 'Revisión QA', motivoQA: 'Aislación baja', lifecycleHistory: [{ estadoNuevo: 'Revisión QA', fecha: '2026-11-19T10:00:00Z', usuario: 't' }] } as Partial<OT>),
+    ejecutada({ codigo: 'C3', estado: 'Finalizada', lifecycleHistory: [{ estadoNuevo: 'Finalizada', fecha: '2026-11-18T10:00:00Z', usuario: 't' }] } as Partial<OT>),
+    origen,
+  ], '2026-11-20');
+  assert.deepEqual(filas.map(f => [f.ot.codigo, f.dias, f.etapa]), [['C1', 10, 'Supervisor'], ['C3', 2, 'Supervisor'], ['C2', 1, 'QA']]);
+  assert.deepEqual(resumirCola(filas), { total: 3, qa: 1, sobreMeta: 1, promedioDias: 4.3 });
+  assert.equal(etapaRevision(ejecutada({ estado: 'Pendiente aprobación Jefe O&M' })), 'Supervisor');
+  assert.equal(etapaRevision(ejecutada({ estado: 'En progreso' })), null);
+  assert.equal(puedeRevisar('Supervisor', 'COORDINADOR_OM'), false);
+  assert.equal(puedeRevisar('QA', 'ANALISTA_OM'), true);
 });
 
-test('firmar etapa: avanza con la firma del rol correcto y cierra solo sin bloqueos', () => {
-  const r = firmarEtapa(ejecutada({}), { usuario: 'Sup', rol: 'SUPERVISOR_TERRENO' });
-  assert.equal(r.ok && r.ot.estado, 'En revisión Coordinador');
+test('17G: completar en un paso con el supervisor; el técnico no; una correctiva sin falla no se completa', () => {
+  const r = completarOT(ejecutada({}), { usuario: 'Sup', rol: 'SUPERVISOR_TERRENO' });
+  assert.equal(r.ok && r.ot.estado, 'Completada');
+  assert.equal(r.ok && r.ot.completadaPor, 'Sup');
   assert.equal(r.ok && r.ot.approvals?.at(-1)?.rol, 'Supervisor');
-  assert.equal(firmarEtapa(ejecutada({}), { usuario: 'Tec', rol: 'TECNICO_OM' }).ok, false);
-  const paraCerrar = ejecutada({ estado: 'Pendiente aprobación Jefe O&M' });
-  const cierre = firmarEtapa(paraCerrar, { usuario: 'Jefe', rol: 'JEFE_OM' });
-  assert.equal(cierre.ok && cierre.ot.estado, 'Cerrada');
-  // Correctiva sin codificación de falla: no se cierra
-  assert.equal(firmarEtapa({ ...paraCerrar, tipo: 'Correctiva' }, { usuario: 'Jefe', rol: 'JEFE_OM' }).ok, false);
+  assert.equal(completarOT(ejecutada({}), { usuario: 'Tec', rol: 'TECNICO_OM' }).ok, false);
+  assert.equal(completarOT(ejecutada({ tipo: 'Correctiva' }), { usuario: 'Sup', rol: 'SUPERVISOR_TERRENO' }).ok, false);
+  // Devolver exige motivo
+  assert.equal(devolverATerreno(ejecutada({}), ' ', { usuario: 'Sup', rol: 'SUPERVISOR_TERRENO' }).ok, false);
+  const d = devolverATerreno(ejecutada({}), 'Falta foto de la placa', { usuario: 'Sup', rol: 'SUPERVISOR_TERRENO' });
+  assert.equal(d.ok && d.ot.estado, 'Devuelta a ejecución');
 });

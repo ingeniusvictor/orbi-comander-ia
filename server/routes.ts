@@ -142,6 +142,14 @@ export function createApiRouter(db: Db): express.Router {
     res.json({ ots: list });
   });
 
+  // 17G: supervisor de la planta (catastro compartido), para las OTs que nacen "Por asignar"
+  const supervisorDePlanta = (plantaId?: string): string | undefined => {
+    if (!plantaId) return undefined;
+    const plantas = (repo.getCollection(db, STORAGE_KEYS.PLANTAS)?.data as { id?: string; supervisor?: string }[] | undefined) ?? [];
+    const s = plantas.find(p => p && p.id === plantaId)?.supervisor;
+    return typeof s === 'string' && s.trim() ? s.trim() : undefined;
+  };
+
   router.post('/ots', (req, res) => {
     const input = req.body?.ot as OT | undefined;
     // 17B: correctivo de seguimiento desde un hallazgo (se crea y se vincula a su origen en una sola operación)
@@ -150,7 +158,7 @@ export function createApiRouter(db: Db): express.Router {
       const prep = prepareFollowUpOT(input, origin?.ot ?? null, req.user!, fileId => {
         const f = repo.getFile(db, fileId);
         return Boolean(f && f.ot_codigo === input.otOrigen);
-      }, todayInOperationZone());
+      }, todayInOperationZone(), undefined, supervisorDePlanta(origin?.ot.plantaId));
       if (prep.ok === false) {
         res.status(prep.status).json({ error: prep.error });
         return;
@@ -170,7 +178,7 @@ export function createApiRouter(db: Db): express.Router {
       res.status(201).json({ ot: withVersion(created) });
       return;
     }
-    const prepared = prepareNewOT(input as OT, req.user!);
+    const prepared = prepareNewOT(input as OT, req.user!, undefined, supervisorDePlanta(input?.plantaId));
     if (prepared.ok === false) {
       res.status(prepared.status).json({ error: prepared.error });
       return;
@@ -286,7 +294,7 @@ export function createApiRouter(db: Db): express.Router {
   router.post('/ptw/numero', async (req, res) => {
     // Emitir un PT es de supervisión (el técnico firma su parte, no crea permisos). Con portal conectado
     // cada llamada gasta un número oficial: se limita la cantidad por persona.
-    if (['LECTURA_CLIENTE', 'TECNICO_OM'].includes(req.user!.role)) {
+    if (['LECTURA_CLIENTE', 'TECNICO_OM', 'ANALISTA_OM', 'CENTRO_CONTROL'].includes(req.user!.role)) {
       res.status(403).json({ error: 'Tu rol no puede emitir permisos de trabajo.' });
       return;
     }

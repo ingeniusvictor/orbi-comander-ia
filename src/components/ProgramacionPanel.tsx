@@ -7,9 +7,9 @@ import React, { useMemo, useState } from 'react';
 import { notify } from './Toaster';
 import { CalendarCheck, ChevronLeft, ChevronRight, ExternalLink, FileText, Search, SlidersHorizontal, X } from 'lucide-react';
 import { Planta, OT, OTEstado, RoleType } from '../types';
-import { transitionOT, softwrenchCodeOf } from '../domain/otStateMachine';
+import { transitionOT, esFinal, esPausada } from '../domain/otStateMachine';
 import { loadCodes } from '../data/cmmsStore';
-import { localIsoDate } from '../domain/cmms';
+import { implicitWaitCode, localIsoDate } from '../domain/cmms';
 import Button from './ui/Button';
 import Tabs, { panelId, tabId, type TabItem } from './ui/Tabs';
 import StatusBadge, { Badge } from './ui/StatusBadge';
@@ -59,7 +59,7 @@ const VISTAS: TabItem<Vista>[] = [
 ];
 
 const TODOS = '';
-const cerrada = (o: OT) => { const c = softwrenchCodeOf(o.estado); return c === 'CLOSED' || c === 'CAN'; };
+const cerrada = (o: OT) => esFinal(o.estado);
 const unicos = (xs: (string | undefined)[]) => [...new Set(xs.map(x => x?.trim()).filter((x): x is string => Boolean(x)))].sort((a, b) => a.localeCompare(b, 'es'));
 
 export default function ProgramacionPanel({
@@ -161,14 +161,14 @@ export default function ProgramacionPanel({
   // 17A: aplica cambios a una OT; si cambia el estado, pasa por la máquina de estados única.
   const withEstado = (o: OT, to: OTEstado | undefined, patch: Partial<OT>, comentario: string): OT | null => {
     if (!to || to === o.estado) return { ...o, ...patch };
-    // Fase 2: pasar a "Bloqueada" exige un motivo codificado
-    if (to === 'Bloqueada' && !patch.motivoEsperaCodigo && !o.motivoEsperaCodigo) {
+    // Fase 2 / 17G: pausar exige un motivo codificado
+    if (esPausada(to) && !implicitWaitCode(to) && !patch.motivoEsperaCodigo && !o.motivoEsperaCodigo) {
       const codes = loadCodes().espera;
-      const answer = window.prompt(`Motivo de la espera (escribe el código):\n${codes.map(c => `${c.codigo} — ${c.descripcion}`).join('\n')}`, 'OTRO');
+      const answer = window.prompt(`Motivo de la pausa (escribe el código):\n${codes.map(c => `${c.codigo} — ${c.descripcion}`).join('\n')}`, 'OTRO');
       const code = answer?.trim().toUpperCase();
       if (!code) return null;
       if (!codes.some(c => c.codigo === code)) {
-        notify(`Código de espera desconocido: ${code}`);
+        notify(`Código de pausa desconocido: ${code}`);
         return null;
       }
       patch = { ...patch, motivoEsperaCodigo: code };

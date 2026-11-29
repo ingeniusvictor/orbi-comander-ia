@@ -5,7 +5,7 @@
  *   inicia sesión → ve solo sus OTs → abre la OT preventiva generada por el plan mensual →
  *   confirma llegada → responde el checklist (valor fuera de rango y foto por pregunta) →
  *   registra sus HH → pierde la señal, saca una foto de evidencia → vuelve la señal y todo se sincroniza.
- * Jefe O&M en un PC:
+ * Jefe de terreno y supervisor en un PC (17G: flujo real de OTs):
  *   inicia sesión → ve los planes preventivos → comprueba en el servidor el trabajo del técnico.
  *
  * Las capturas de cada paso quedan en test-results/ (útiles para la presentación a gerencia).
@@ -74,7 +74,8 @@ test('1. el técnico inicia sesión y ve solo sus OTs', async () => {
 test('2. abre la OT preventiva generada por el plan y confirma su llegada', async () => {
   await tecnico.getByText(OT_PM, { exact: true }).first().click();
   await tecnico.getByRole('button', { name: 'Confirmar llegada' }).click();
-  await expect.poll(async () => (await apiOT(tecnico, OT_PM))?.estado, { timeout: 10_000 }).toBe('En terreno');
+  // 17G: confirmar la llegada inicia el trabajo
+  await expect.poll(async () => (await apiOT(tecnico, OT_PM))?.estado, { timeout: 10_000 }).toBe('En progreso');
 });
 
 test('3. responde el checklist: valor fuera de rango y foto por pregunta', async () => {
@@ -124,7 +125,7 @@ test('5. sin señal: la foto queda en el teléfono y se sincroniza sola al volve
   await shot(tecnico, '04-sincronizado');
 });
 
-test('6. el Jefe O&M ve los planes y el trabajo del técnico', async ({ browser }) => {
+test('6. el Jefe de terreno ve los planes y el trabajo del técnico', async ({ browser }) => {
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: 'es-CL' });
   const jefe = await ctx.newPage();
   await login(jefe, E2E_USERS.jefe);
@@ -134,7 +135,7 @@ test('6. el Jefe O&M ve los planes y el trabajo del técnico', async ({ browser 
   await shot(jefe, '05-jefe-planes');
 
   const ot = await apiOT(jefe, OT_PM);
-  expect(ot.estado).toBe('En terreno');
+  expect(ot.estado).toBe('En progreso');
   expect(ot.hhReales).toBe(4);
   expect(ot.lifecycleHistory.at(-1).usuario).toBe('Víctor León');
   expect(ot.evidencePack.some((e: any) => e.fileId)).toBeTruthy();
@@ -213,32 +214,34 @@ test('9. hallazgo del checklist: el técnico crea un correctivo de seguimiento v
   }, { timeout: 15_000 }).toBe(true);
 });
 
-test('10. el Jefe O&M aprueba el correctivo desde "Por aprobar" y lo asigna (17B)', async ({ browser }) => {
+test('10. el supervisor asigna el correctivo del hallazgo desde "Por asignar" (17G)', async ({ browser }) => {
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: 'es-CL' });
-  const jefe = await ctx.newPage();
-  await login(jefe, E2E_USERS.jefe);
-  await jefe.getByRole('button', { name: 'ORBI OT Center' }).click();
-  await jefe.getByRole('tab', { name: /Por aprobar/ }).click();
-  // La bandeja es una tabla: la fila muestra el origen (hallazgo) y los días de espera
-  const fila = jefe.getByRole('row').filter({ hasText: `Hallazgo en la OT ${OT_PM}` }).first();
+  const sup = await ctx.newPage();
+  await login(sup, E2E_USERS.supervisor);
+  await sup.getByRole('button', { name: 'ORBI OT Center' }).click();
+  await sup.getByRole('tab', { name: /Por asignar/ }).click();
+  // El supervisor ve primero las de sus plantas; si hace falta, todas
+  const todas = sup.getByLabel(/Ver todas las plantas/);
+  if (await todas.isVisible().catch(() => false)) await todas.check();
+  // La bandeja es una tabla: la fila muestra el origen (hallazgo) y los días esperando
+  const fila = sup.getByRole('row').filter({ hasText: `Hallazgo en la OT ${OT_PM}` }).first();
   await expect(fila).toBeVisible();
   await expect(fila.getByText(/^(Hoy|\d+ días?)$/)).toBeVisible();
-  await fila.getByRole('button', { name: 'Revisar' }).click();
-  // "Revisar" despliega las acciones bajo la fila
-  const revision = jefe.getByRole('region', { name: /Revisión de la OT/ });
-  await revision.getByLabel('Técnico responsable').selectOption({ label: 'Víctor León' });
-  await shot(jefe, '08-por-aprobar');
-  await revision.getByRole('button', { name: 'Aprobar y asignar' }).click();
+  await fila.getByRole('button', { name: 'Asignar' }).click();
+  const panel = sup.getByRole('region', { name: /Asignación de la OT/ });
+  await panel.getByLabel('Técnico responsable').selectOption({ label: 'Víctor León' });
+  await shot(sup, '08-por-asignar');
+  await panel.getByRole('button', { name: 'Asignar', exact: true }).click();
 
   await expect.poll(async () => {
-    const res = await jefe.request.get('/api/ots', { headers: { 'X-ORBI-Request': '1' } });
+    const res = await sup.request.get('/api/ots', { headers: { 'X-ORBI-Request': '1' } });
     const seg = ((await res.json()).ots as any[]).find(o => o.otOrigen === OT_PM);
-    return seg ? `${seg.estado}|${seg.responsable}|${seg.aprobadaPor}` : '';
-  }, { timeout: 15_000 }).toMatch(/^Asignada\|Víctor León\|/);
+    return seg ? `${seg.estado}|${seg.responsable}` : '';
+  }, { timeout: 15_000 }).toBe('Asignada|Víctor León');
   await ctx.close();
 });
 
-test('11. el Jefe O&M revisa el tablero de plazos (17B)', async ({ browser }) => {
+test('11. el Jefe de terreno revisa el tablero de plazos (17B)', async ({ browser }) => {
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: 'es-CL' });
   const jefe = await ctx.newPage();
   await login(jefe, E2E_USERS.jefe);
@@ -256,28 +259,56 @@ test('11. el Jefe O&M revisa el tablero de plazos (17B)', async ({ browser }) =>
   await ctx.close();
 });
 
-test('12. el Jefe O&M firma varias OTs a la vez desde la cola de cierre (17B)', async ({ browser }) => {
+/** OT simple (sin checklist, fotos ni AST) creada por el supervisor con su sesión. */
+function otSimple(codigo: string, extra: Record<string, unknown> = {}) {
+  const hoy = new Date().toISOString().slice(0, 10);
+  return {
+    codigo, plantaId: 'ORBI-PV-058', plantaNombre: 'Cantillana', activo: 'Cerco perimetral', tipo: 'Inspección', prioridad: 'Media', criticidad: 'Media',
+    responsable: 'Víctor León', tecnicoAsignado: 'Víctor León', supervisor: 'Mauricio Valdés', fechaInicio: hoy, fechaLimite: hoy, estado: 'Asignada',
+    avance: 0, hhEstimadas: 2, hhReales: 0, observaciones: 'Inspección del cerco perimetral', origen: 'Supervisor Terreno', impacto: 'Bajo',
+    riesgoDisponibilidad: 'No aplica', requiereEvidencia: false, requiereChecklist: false, requiereAST: false, ...extra,
+  };
+}
+const H = { 'X-ORBI-Request': '1' };
+
+test('12. el supervisor completa varias OTs a la vez desde "Por revisar" (17G)', async ({ browser }) => {
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: 'es-CL' });
-  const jefe = await ctx.newPage();
-  await login(jefe, E2E_USERS.jefe);
-  await expect(jefe.getByRole('button', { name: 'ORBI OT Center' })).toBeVisible();
-  const antes = ((await (await jefe.request.get('/api/ots', { headers: { 'X-ORBI-Request': '1' } })).json()).ots as any[]);
-  const enCola = (ots: any[]) => ots.filter(o => ['Finalizada', 'Lista para revisión', 'En revisión Supervisor', 'En revisión Coordinador', 'Pendiente aprobación Jefe O&M', 'En revisión'].includes(o.estado));
-  expect(enCola(antes).length).toBeGreaterThan(0);
+  const sup = await ctx.newPage();
+  await login(sup, E2E_USERS.supervisor);
+  await expect(sup.getByRole('button', { name: 'ORBI OT Center' })).toBeVisible();
+  // Dos OTs del supervisor que el técnico termina (por la API con su propia sesión)
+  const codigos = ['OT-E2E-REV-1', 'OT-E2E-REV-2'];
+  for (const c of codigos) {
+    const r = await sup.request.post('/api/ots', { headers: H, data: { ot: otSimple(c) } });
+    expect(r.status()).toBe(201);
+    let ot = await apiOT(tecnico, c);
+    let p = await tecnico.request.patch(`/api/ots/${c}`, { headers: H, data: { baseVersion: ot._version, changes: {}, transition: { to: 'En progreso' } } });
+    expect(p.ok()).toBeTruthy();
+    ot = (await p.json()).ot;
+    p = await tecnico.request.patch(`/api/ots/${c}`, { headers: H, data: {
+      baseVersion: ot._version,
+      changes: { laborLines: [{ id: `hh-${c}`, tecnico: 'Víctor León', fecha: ot.fechaInicio, horaInicio: '08:00', horaFin: '10:00', horas: 2 }] },
+      transition: { to: 'Por revisar', comentario: 'Cerco sin novedades' },
+    } });
+    expect(p.ok()).toBeTruthy();
+  }
 
-  await jefe.getByRole('button', { name: 'ORBI OT Center' }).click();
-  await jefe.getByRole('tab', { name: /Cola de cierre/ }).click();
-  await expect(jefe.getByText('Ejecutadas sin cerrar')).toBeVisible();
-  await jefe.getByLabel(/Seleccionar todas las que puedo firmar/).check();
-  await shot(jefe, '10-cola-cierre');
-  await jefe.getByRole('button', { name: /Firmar \d+ seleccionada/ }).click();
-  await expect(jefe.getByText(/Se firmaron \d+ OT/)).toBeVisible();
+  // Recargar para traer del servidor las OTs creadas y terminadas por la API
+  await sup.reload();
+  await sup.getByRole('button', { name: 'ORBI OT Center' }).click();
+  await sup.getByRole('tab', { name: /Por revisar/ }).click();
+  await expect(sup.getByRole('row').filter({ hasText: codigos[0] })).toBeVisible();
+  await expect(sup.getByRole('row').filter({ hasText: codigos[0] }).getByText('Revisión del supervisor')).toBeVisible();
+  await sup.getByLabel(/Seleccionar las que puedo completar/).check();
+  await shot(sup, '10-por-revisar');
+  await sup.getByRole('button', { name: /^Completar \d+/ }).click();
+  await expect(sup.getByText(/Se completaron \d+ OT/)).toBeVisible();
 
-  // Cada OT firmada avanzó una etapa en el servidor, con el usuario real
+  // Cada OT quedó completada en el servidor, con el usuario real
   await expect.poll(async () => {
-    const ots = (await (await jefe.request.get('/api/ots', { headers: { 'X-ORBI-Request': '1' } })).json()).ots as any[];
-    return ots.some(o => o.approvals?.some((a: any) => a.nombre === 'Jefe Prueba'));
-  }, { timeout: 15_000 }).toBe(true);
+    const ots = (await (await sup.request.get('/api/ots', { headers: H })).json()).ots as any[];
+    return codigos.map(c => { const o = ots.find(x => x.codigo === c); return `${o?.estado}|${o?.completadaPor}`; }).join(',');
+  }, { timeout: 15_000 }).toBe('Completada|Mauricio Valdés,Completada|Mauricio Valdés');
   await ctx.close();
 });
 
@@ -289,7 +320,7 @@ test('13. al programar una visita se suma el correctivo pendiente de la planta (
   await jefe.getByRole('tab', { name: 'Lista' }).click();
   await jefe.getByRole('row').filter({ hasText: OT_PM }).getByRole('button', { name: /Programar|Reprogramar/ }).click();
 
-  // El correctivo creado en el paso 9 y aprobado en el 10 aparece para resolverlo en el mismo viaje
+  // El correctivo creado en el paso 9 y asignado en el 10 aparece para resolverlo en el mismo viaje
   const pendiente = jefe.getByRole('group', { name: /Correctivos pendientes en/ });
   await expect(pendiente).toBeVisible();
   await pendiente.getByRole('checkbox').first().check();
@@ -324,4 +355,60 @@ test('14. el permiso de trabajo recibe su número del servidor al guardarlo (17E
   await jefe.waitForTimeout(700); // fin de la animación de cierre del formulario
   await shot(jefe, '12-permiso-numerado');
   await ctx.close();
+});
+
+test('15. flujo real (17G): el supervisor crea la OT asignada → el técnico la ejecuta en el teléfono → Por revisar → el supervisor la completa → el jefe de terreno la ve Completada', async ({ browser }) => {
+  const codigo = 'OT-E2E-FLUJO-17G';
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: 'es-CL' });
+  const sup = await ctx.newPage();
+  await login(sup, E2E_USERS.supervisor);
+  await expect(sup.getByRole('button', { name: 'ORBI OT Center' })).toBeVisible();
+  // El supervisor crea la OT para su técnico: nace "Asignada", sin aprobación previa
+  const creada = await sup.request.post('/api/ots', { headers: H, data: { ot: otSimple(codigo, { estado: 'Nueva', observaciones: 'Revisar portón del acceso norte' }) } });
+  expect(creada.status()).toBe(201);
+  expect((await creada.json()).ot.estado).toBe('Asignada');
+
+  // El técnico la ve en su teléfono, inicia, registra lo que hizo y termina
+  await tecnico.goto('/');
+  await tecnico.getByText(codigo, { exact: true }).first().click();
+  await expect(tecnico.getByRole('region', { name: 'Estado de la OT' })).toBeVisible();
+  await tecnico.getByRole('button', { name: 'Confirmar llegada' }).click();
+  await expect.poll(async () => (await apiOT(tecnico, codigo))?.estado, { timeout: 10_000 }).toBe('En progreso');
+  await tecnico.getByRole('button', { name: 'Recursos', exact: true }).click();
+  await tecnico.getByLabel('¿Qué encontraste?').fill('Portón con bisagra suelta');
+  await tecnico.getByLabel('¿Qué hiciste?').fill('Se apretó y lubricó la bisagra');
+  await tecnico.getByLabel('Horas trabajadas hoy').fill('2');
+  await tecnico.getByRole('button', { name: /Guardar recursos/ }).click();
+  await expect.poll(async () => (await apiOT(tecnico, codigo))?.hhReales, { timeout: 10_000 }).toBe(2);
+  await tecnico.getByRole('button', { name: 'Cierre', exact: true }).click();
+  await shot(tecnico, '13-terminar-ot');
+  await tecnico.getByRole('button', { name: 'Terminar: enviar a revisión del supervisor' }).click();
+  await expect.poll(async () => (await apiOT(tecnico, codigo))?.estado, { timeout: 15_000 }).toBe('Por revisar');
+
+  // El supervisor la completa desde la bandeja "Por revisar"
+  // Recargar para traer del servidor lo que hizo el técnico
+  await sup.reload();
+  await sup.getByRole('button', { name: 'ORBI OT Center' }).click();
+  await sup.getByRole('tab', { name: /Por revisar/ }).click();
+  const fila = sup.getByRole('row').filter({ hasText: codigo });
+  await expect(fila).toBeVisible();
+  await fila.getByRole('checkbox').check();
+  await sup.getByRole('button', { name: /^Completar 1/ }).click();
+  await expect(sup.getByText(/Se completaron 1 OT/)).toBeVisible();
+  await expect.poll(async () => {
+    const o = await apiOT(sup, codigo);
+    return `${o?.estado}|${o?.completadaPor}`;
+  }, { timeout: 15_000 }).toBe('Completada|Mauricio Valdés');
+  await ctx.close();
+
+  // El jefe de terreno la ve Completada y el flujo en el Inicio
+  const ctxJ = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: 'es-CL' });
+  const jefe = await ctxJ.newPage();
+  await login(jefe, E2E_USERS.jefe);
+  await expect(jefe.getByRole('region', { name: 'Flujo de OTs' })).toBeVisible();
+  const ot = await apiOT(jefe, codigo);
+  expect(ot.estado).toBe('Completada');
+  expect(ot.lifecycleHistory.map((h: any) => `${h.estadoNuevo}·${h.usuario}`).slice(-3)).toEqual(['En progreso·Víctor León', 'Por revisar·Víctor León', 'Completada·Mauricio Valdés']);
+  await shot(jefe, '14-jefe-flujo');
+  await ctxJ.close();
 });

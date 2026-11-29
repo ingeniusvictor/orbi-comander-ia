@@ -43,7 +43,7 @@ export function PasoEntrada(props: {
       </Seccion>
       <BarraAccion>
         <Button variant="primary" fullWidth onClick={onConfirmar}>
-          Confirmar llegada <ChevronRight className="h-4 w-4" aria-hidden="true" />
+          Confirmar llegada e iniciar <ChevronRight className="h-4 w-4" aria-hidden="true" />
         </Button>
       </BarraAccion>
     </div>
@@ -232,10 +232,11 @@ export function PasoCierre(props: {
   ot: OT; paso: number; totalPasos: number;
   requisitos: { texto: string; ok: boolean }[];
   comentario: string; onComentario: (v: string) => void;
-  onSolicitar: () => void;
+  /** 17G: terminar hacia "Por revisar" (revisión del supervisor) o "Revisión QA" (con comentario). */
+  onTerminar: (destino: 'Por revisar' | 'Revisión QA') => void;
   onBloqueo: () => void;
 }) {
-  const { ot, paso, totalPasos, requisitos, comentario, onComentario, onSolicitar, onBloqueo } = props;
+  const { ot, paso, totalPasos, requisitos, comentario, onComentario, onTerminar, onBloqueo } = props;
   const devuelta = ot.estado === 'Devuelta a ejecución';
   const pendientes = requisitos.filter(r => !r.ok).length;
   return (
@@ -244,7 +245,7 @@ export function PasoCierre(props: {
         paso={paso}
         total={totalPasos}
         titulo={devuelta ? 'Reenviar a revisión' : 'Terminar la OT'}
-        descripcion={devuelta ? 'Corrige lo pedido y vuelve a enviar.' : 'Revisa que todo esté listo y envía la OT a revisión.'}
+        descripcion={devuelta ? 'Corrige lo pedido y vuelve a enviar.' : 'Revisa que todo esté listo y elige cómo terminar.'}
       />
 
       {requisitos.length > 0 && (
@@ -263,21 +264,27 @@ export function PasoCierre(props: {
         </Seccion>
       )}
 
-      <Campo label={devuelta ? 'Qué corregiste' : 'Comentario para el supervisor (opcional)'}>
-        <textarea rows={3} value={comentario} onChange={(e) => onComentario(e.target.value)} className={areaClass} />
+      <Campo label={devuelta ? 'Qué corregiste' : 'Comentario (obligatorio si pides revisión QA)'}>
+        <textarea rows={3} value={comentario} onChange={(e) => onComentario(e.target.value)} className={areaClass}
+          placeholder="Qué hiciste o qué problema encontraste" />
       </Campo>
 
-      <Plegable titulo="¿No puedes terminar?">
-        <p className="text-sm text-ink-muted">Si falta un repuesto, hay una condición insegura o no hay acceso, registra un bloqueo. La OT queda detenida y se avisa a coordinación.</p>
+      <Plegable titulo="¿No puedes seguir ahora?">
+        <p className="text-sm text-ink-muted">Si falta un repuesto, no hay acceso o el clima no deja trabajar, pausa la OT con su motivo. Una condición insegura además se avisa a jefatura.</p>
         <Button variant="danger" fullWidth onClick={onBloqueo} icon={<AlertTriangle />}>
-          Registrar bloqueo
+          Pausar la OT
         </Button>
       </Plegable>
 
       <BarraAccion>
-        <Button variant="primary" fullWidth onClick={onSolicitar} icon={devuelta ? <CornerDownRight /> : undefined}>
-          {devuelta ? 'Reenviar a revisión de cierre' : 'Solicitar cierre de OT'}
-        </Button>
+        <div className="w-full space-y-2">
+          <Button variant="primary" fullWidth onClick={() => onTerminar('Por revisar')} icon={devuelta ? <CornerDownRight /> : <Check />}>
+            Terminar: enviar a revisión del supervisor
+          </Button>
+          <Button variant="secondary" fullWidth onClick={() => onTerminar('Revisión QA')} icon={<AlertTriangle />}>
+            Terminar: requiere revisión QA
+          </Button>
+        </div>
       </BarraAccion>
     </div>
   );

@@ -21,7 +21,8 @@ import {
   RotateCcw,
   MapPin
 } from 'lucide-react';
-import { Vehiculo, Planta, OrganigramaNode, OT, Escalation } from '../types';
+import { Vehiculo, Planta, OrganigramaNode, OT, Escalation, RoleType } from '../types';
+import { esPausada, esPorEjecutar, transitionOT } from '../domain/otStateMachine';
 import Button from './ui/Button';
 import { Badge, type Tono } from './ui/StatusBadge';
 import { Field, inputClass, selectClass, textareaClass } from './ui/FormSection';
@@ -37,6 +38,8 @@ interface FlotaLogisticaProps {
   onAddAuditLog?: (accion: string, modulo: string, otCode?: string, plantaName?: string, comentario?: string, criticidad?: 'Baja' | 'Media' | 'Alta' | 'Crítica') => void;
   escalaciones?: Escalation[];
   onUpdateEscalaciones?: (updatedEscalaciones: Escalation[]) => void;
+  /** Nombre del usuario que registra el cambio (queda en el historial de la OT). */
+  activeUserName?: string;
 }
 
 export default function FlotaLogistica({
@@ -50,7 +53,31 @@ export default function FlotaLogistica({
   onAddAuditLog,
   escalaciones = [],
   onUpdateEscalaciones,
+  activeUserName = 'Control de flota',
 }: FlotaLogisticaProps) {
+  /**
+   * 17G: refleja en la OT vinculada el estado del vehículo, siempre vía transitionOT.
+   * En ruta / en planta → "En progreso" (si estaba por ejecutar); bloqueado → "Pausada" (motivo RECURSO);
+   * disponible otra vez → "Asignada" si estaba pausada. Si la transición no procede, solo se ajusta el bloqueo.
+   */
+  const aplicarEstadoVehiculoAOt = (o: OT, estadoVehiculo: string, motivoBloqueo: string): OT => {
+    const ctx = { usuario: activeUserName, rol: userRole as RoleType, comentario: `Estado del vehículo: ${estadoVehiculo}` };
+    const intentar = (to: OT['estado'], patch: Partial<OT>): OT => {
+      const r = transitionOT(o, to, ctx, patch);
+      return r.ok ? r.ot : { ...o, ...('bloqueada' in patch ? { bloqueada: patch.bloqueada, motivoBloqueo: patch.motivoBloqueo } : {}) };
+    };
+    if (estadoVehiculo === 'En ruta' || estadoVehiculo === 'En planta') {
+      return esPorEjecutar(o.estado) ? intentar('En progreso', {}) : o;
+    }
+    if (estadoVehiculo === 'Bloqueado') {
+      const patch: Partial<OT> = { bloqueada: true, motivoBloqueo, motivoEsperaCodigo: 'RECURSO' };
+      return esPausada(o.estado) ? { ...o, bloqueada: true, motivoBloqueo } : intentar('Pausada', patch);
+    }
+    if (estadoVehiculo === 'Disponible' && esPausada(o.estado)) {
+      return intentar('Asignada', { bloqueada: false, motivoBloqueo: undefined });
+    }
+    return o;
+  };
   const [searchTerm, setSearchTerm] = useState<string>('');
   const [filterEstado, setFilterEstado] = useState<string>('Todos');
   const [filterZona, setFilterZona] = useState<string>('Todas');
@@ -139,31 +166,8 @@ export default function FlotaLogistica({
       if (editingVehiculo.otVinculada && onUpdateOts && ots) {
         const updatedOts = ots.map(o => {
           if (o.codigo === editingVehiculo.otVinculada) {
-            let newOtState = o.estado;
-            let blocked = o.bloqueada;
-            let motif = o.motivoBloqueo;
-            
-            if (editingVehiculo.estado === 'En ruta') {
-              newOtState = 'En ruta';
-            } else if (editingVehiculo.estado === 'En planta') {
-              newOtState = 'En terreno';
-            } else if (editingVehiculo.estado === 'Bloqueado') {
-              newOtState = 'Bloqueada';
-              blocked = true;
-              motif = `Bloqueo logístico en vehículo ${editingVehiculo.patente}: ${editingVehiculo.bloqueoLogistico || 'Sin detalles'}`;
-            } else if (editingVehiculo.estado === 'Disponible' && o.estado === 'Bloqueada') {
-              // released
-              blocked = false;
-              motif = undefined;
-              newOtState = 'Asignada';
-            }
-
-            return {
-              ...o,
-              estado: newOtState,
-              bloqueada: blocked,
-              motivoBloqueo: motif
-            };
+            return aplicarEstadoVehiculoAOt(o, editingVehiculo.estado,
+              `Bloqueo logístico en vehículo ${editingVehiculo.patente}: ${editingVehiculo.bloqueoLogistico || 'Sin detalles'}`);
           }
           return o;
         });
@@ -289,30 +293,7 @@ export default function FlotaLogistica({
     if (v.otVinculada && onUpdateOts && ots) {
       const updatedOts = ots.map(o => {
         if (o.codigo === v.otVinculada) {
-          let newOtState = o.estado;
-          let blocked = o.bloqueada;
-          let motif = o.motivoBloqueo;
-
-          if (newState === 'En ruta') {
-            newOtState = 'En ruta';
-          } else if (newState === 'En planta') {
-            newOtState = 'En terreno';
-          } else if (newState === 'Bloqueado') {
-            newOtState = 'Bloqueada';
-            blocked = true;
-            motif = `Bloqueo logístico simulado en vehículo ${v.patente}: ${blockText}`;
-          } else if (newState === 'Disponible' && o.estado === 'Bloqueada') {
-            blocked = false;
-            motif = undefined;
-            newOtState = 'Asignada';
-          }
-
-          return {
-            ...o,
-            estado: newOtState,
-            bloqueada: blocked,
-            motivoBloqueo: motif
-          };
+          return aplicarEstadoVehiculoAOt(o, newState, `Bloqueo logístico simulado en vehículo ${v.patente}: ${blockText}`);
         }
         return o;
       });

@@ -16,6 +16,8 @@ import {
   CloudSun,
 } from 'lucide-react';
 import { Planta, OT, OrganigramaNode } from '../types';
+import { esActiva, esTerminadaEnTerreno } from '../domain/otStateMachine';
+import { localIsoDate } from '../domain/cmms';
 import PageHeader from './ui/PageHeader';
 import Button from './ui/Button';
 import { Badge } from './ui/StatusBadge';
@@ -68,15 +70,17 @@ export default function Zonas({
 
     // OTs de plantas en esta zona
     const otsZona = ots.filter((o) => nombresPlantas.includes(o.plantaId));
+    const hoy = localIsoDate();
 
-    const otsAbiertas = otsZona.filter((o) => o.estado !== 'Cerrada' && o.estado !== 'Finalizada').length;
+    const otsAbiertas = otsZona.filter((o) => esActiva(o.estado) && !esTerminadaEnTerreno(o.estado)).length;
     const hhConsumidas = otsZona.reduce((acc, o) => acc + o.hhReales, 0);
     const preventivosAtrasados = otsZona.filter(
-      (o) => o.tipo === 'Preventiva' && o.estado === 'Nueva' && new Date(o.fechaLimite) < new Date('2026-07-06')
+      // 17G: preventivas sin ejecutar con la fecha límite ya pasada (antes solo contaba las "Nueva")
+      (o) => o.tipo === 'Preventiva' && esActiva(o.estado) && !esTerminadaEnTerreno(o.estado) && !!o.fechaLimite && o.fechaLimite < hoy
     ).length;
 
     const correctivosCriticos = otsZona.filter(
-      (o) => o.tipo === 'Correctiva' && o.prioridad === 'Crítica' && o.estado !== 'Cerrada'
+      (o) => o.tipo === 'Correctiva' && o.prioridad === 'Crítica' && esActiva(o.estado)
     ).length;
 
     // Supervisor de la zona

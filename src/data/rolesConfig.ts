@@ -25,8 +25,8 @@ export const ROLES_CONFIG: Record<string, RoleConfig> = {
   },
   JEFE_OM: {
     id: 'JEFE_OM',
-    title: 'Jefe O&M',
-    scope: 'Controla el flujo completo de O&M, prioriza actividades críticas, destraba recursos, aprueba cierres y responde a gerencia',
+    title: 'Jefe de terreno',
+    scope: 'Ve el estado de todo el flujo, delega en los supervisores, puede crear OTs y aprueba solo las OTs mayores con gasto extra',
     badgeColor: 'bg-amber-500/20 text-amber-400 border border-amber-500/30',
     suggestedView: 'Home',
     permissions: ['manage_ot', 'create_ot', 'reopen_ot', 'approve_closures', 'escalate_ot', 'view_all_kpis', 'edit_organigrama'],
@@ -34,7 +34,7 @@ export const ROLES_CONFIG: Record<string, RoleConfig> = {
   COORDINADOR_OM: {
     id: 'COORDINADOR_OM',
     title: 'Coordinador O&M',
-    scope: 'Crea OTs, asigna coordinadores/supervisores, programa actividades, coordina recursos, controla fechas y valida avance',
+    scope: 'Contacto con contratistas y mandante (cotizaciones, compras, subcontratos); crea OTs y participa en la Revisión QA',
     badgeColor: 'bg-cyan-500/20 text-cyan-400 border border-cyan-500/30',
     suggestedView: 'OTs',
     permissions: ['create_ot', 'edit_ot', 'assign_supervisor', 'schedule_ot', 'validate_closure', 'view_planification'],
@@ -42,7 +42,7 @@ export const ROLES_CONFIG: Record<string, RoleConfig> = {
   SUPERVISOR_TERRENO: {
     id: 'SUPERVISOR_TERRENO',
     title: 'Supervisor Terreno',
-    scope: 'Asigna ejecución, confirma disponibilidad, reporta avances, valida evidencias en planta, reporta bloqueos y solicita repuestos',
+    scope: 'Jefe directo del personal de terreno: crea y asigna OTs a sus técnicos, revisa lo terminado y lo deja Completada',
     badgeColor: 'bg-orange-500/20 text-orange-400 border border-orange-500/30',
     suggestedView: 'OTs',
     permissions: ['assign_technician', 'update_ot_progress', 'add_evidence', 'request_spares', 'report_blockade', 'propose_closure'],
@@ -82,7 +82,7 @@ export const ROLES_CONFIG: Record<string, RoleConfig> = {
   PLANIFICACION: {
     id: 'PLANIFICACION',
     title: 'Planificador de O&M',
-    scope: 'Creación de planes preventivos, asignación de calendarios en Workspace y control de desviaciones',
+    scope: 'Crea OTs y planes preventivos, asigna calendarios en Workspace y controla desviaciones',
     badgeColor: 'bg-fuchsia-500/20 text-fuchsia-400 border border-fuchsia-500/30',
     suggestedView: 'Planificación',
     permissions: ['manage_planification', 'create_plan', 'view_hh_reports'],
@@ -94,6 +94,22 @@ export const ROLES_CONFIG: Record<string, RoleConfig> = {
     badgeColor: 'bg-sky-500/20 text-sky-400 border border-sky-500/30',
     suggestedView: 'OTs',
     permissions: ['view_comisionamiento', 'create_comisionamiento_ot'],
+  },
+  ANALISTA_OM: {
+    id: 'ANALISTA_OM',
+    title: 'Analista O&M',
+    scope: 'Analiza producción y fallas que pueden generar multas por contrato; crea OTs para el supervisor de la planta y participa en la Revisión QA',
+    badgeColor: 'bg-blue-500/20 text-blue-400 border border-blue-500/30',
+    suggestedView: 'OTs',
+    permissions: ['create_ot', 'view_all_ots', 'review_qa', 'view_all_kpis'],
+  },
+  CENTRO_CONTROL: {
+    id: 'CENTRO_CONTROL',
+    title: 'Centro de Control',
+    scope: 'Monitoreo 24/7 de reconectadores, comunicaciones y equipos; crea OTs, incluso de emergencia asignadas directo a un técnico',
+    badgeColor: 'bg-lime-500/20 text-lime-400 border border-lime-500/30',
+    suggestedView: 'OTs',
+    permissions: ['create_ot', 'view_all_ots', 'assign_emergency'],
   },
   LECTURA_CLIENTE: {
     id: 'LECTURA_CLIENTE',

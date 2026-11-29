@@ -34,6 +34,7 @@ import DataGrid, { type GridColumn } from './ui/DataGrid';
 import StatusBadge, { Badge, type Tono } from './ui/StatusBadge';
 import { Field, inputClass, selectClass } from './ui/FormSection';
 import { Kpi } from './TableroPlazos';
+import { esActiva, esCompletada, esTerminadaEnTerreno } from '../domain/otStateMachine';
 
 interface InsightCenterProps {
   plantas: Planta[];
@@ -71,7 +72,10 @@ const TONO_FONDO: Record<Tono, string> = {
 
 /** Los nombres de cliente de ejemplo llegan con la marca "(MOCK)" desde el adaptador; no se muestra. */
 const nombreCliente = (c: string) => c.replace(/\s*\(MOCK\)\s*$/i, '');
-const esCerrada = (estado: string) => estado === 'Cerrada' || estado === 'Finalizada';
+/** Completada (o "Cerrada" de datos antiguos). */
+const esCerrada = (estado: string) => esCompletada(estado);
+/** Activa con trabajo pendiente en terreno (no terminada, completada ni cancelada). */
+const pendienteEnTerreno = (estado: string) => esActiva(estado) && !esTerminadaEnTerreno(estado);
 const tonoCumplimiento = (pct: number): Tono => (pct >= 90 ? 'ok' : pct >= 70 ? 'warn' : 'danger');
 const fmt = (n: number) => n.toLocaleString('es-CL');
 
@@ -213,11 +217,11 @@ export default function InsightCenter({
 
   // 1. Indicadores principales (con los filtros activos)
   const totalOts = filteredRecords.length;
-  const otsAbiertas = filteredRecords.filter(o => o.estado !== 'Cerrada' && o.estado !== 'Finalizada' && o.estado !== 'Cancelada').length;
-  const otsCerradas = filteredRecords.filter(o => o.estado === 'Cerrada' || o.estado === 'Finalizada').length;
+  const otsAbiertas = filteredRecords.filter(o => esActiva(o.estado)).length;
+  const otsCerradas = filteredRecords.filter(o => esCerrada(o.estado)).length;
   const otsVencidas = filteredRecords.filter(o => o.isOverdue).length;
   const otsBloqueadas = filteredRecords.filter(o => o.isBlocked).length;
-  const otsCriticas = filteredRecords.filter(o => o.prioridad === 'Crítica' && o.estado !== 'Cerrada' && o.estado !== 'Finalizada').length;
+  const otsCriticas = filteredRecords.filter(o => o.prioridad === 'Crítica' && pendienteEnTerreno(o.estado)).length;
 
   const SLACompliance = totalOts > 0 ? Math.round((otsCerradas / totalOts) * 100) : 100;
 
@@ -246,9 +250,9 @@ export default function InsightCenter({
     const regPlants = plantas.filter(p => p.zona === reg);
     const regCapacity = regPlants.reduce((acc, p) => acc + p.mwp, 0);
     const regOts = biRecords.filter(o => o.zona === reg);
-    const regClosed = regOts.filter(o => o.estado === 'Cerrada' || o.estado === 'Finalizada').length;
+    const regClosed = regOts.filter(o => esCerrada(o.estado)).length;
     const regSla = regOts.length > 0 ? Math.round((regClosed / regOts.length) * 100) : 100;
-    const regCritical = regOts.filter(o => o.prioridad === 'Crítica' && o.estado !== 'Cerrada').length;
+    const regCritical = regOts.filter(o => o.prioridad === 'Crítica' && pendienteEnTerreno(o.estado)).length;
     return { name: reg, plants: regPlants.length, capacity: regCapacity, ots: regOts.length, sla: regSla, critical: regCritical };
   });
 
@@ -261,7 +265,7 @@ export default function InsightCenter({
       clientsMap[cli] = { plants: cliPlants.length, mwp: cliMwp, ots: 0, closed: 0, sla: 100 };
     }
     clientsMap[cli].ots += 1;
-    if (rec.estado === 'Cerrada' || rec.estado === 'Finalizada') clientsMap[cli].closed += 1;
+    if (esCerrada(rec.estado)) clientsMap[cli].closed += 1;
   });
   plantas.forEach(p => {
     const cli = p.cliente;

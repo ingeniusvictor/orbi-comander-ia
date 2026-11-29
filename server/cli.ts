@@ -24,7 +24,8 @@ function usage(): never {
   npm run user -- deactivate <usuario>
   npm run user -- activate <usuario>
 
-Roles: ${Object.keys(ROLES_CONFIG).join(', ')}`);
+Roles:
+${Object.values(ROLES_CONFIG).map(r => `  ${r.id.padEnd(20)} ${r.title}`).join('\n')}`);
   process.exit(1);
 }
 

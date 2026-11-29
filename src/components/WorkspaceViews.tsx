@@ -7,7 +7,7 @@ import { AlertTriangle, CheckCircle2, ChevronRight, X } from 'lucide-react';
 import { OT, Planta, OTEstado } from '../types';
 import { correctivosPendientes } from '../domain/visitas';
 import { localIsoDate } from '../domain/cmms';
-import { softwrenchCodeOf } from '../domain/otStateMachine';
+import { esFinal, esPausada, esPorAsignar, nextEstados } from '../domain/otStateMachine';
 import Button from './ui/Button';
 import DataGrid, { type GridColumn } from './ui/DataGrid';
 import StatusBadge, { Badge, tonoEstado, type Tono } from './ui/StatusBadge';
@@ -28,7 +28,7 @@ export interface WorkspaceConflict {
 
 export const sinTecnico = (ot: OT) => !ot.responsable || ot.responsable === 'Por definir' || ot.responsable === 'Sin asignar';
 export const requierePermiso = (ot: OT) => ot.tipo === 'Correctiva' || ot.prioridad === 'Crítica' || ot.tipo === 'HSE';
-export const estaBloqueada = (ot: OT) => ot.estado === 'Bloqueada' || !!ot.bloqueada;
+export const estaBloqueada = (ot: OT) => esPausada(ot.estado) || !!ot.bloqueada;
 
 export function detectWorkspaceConflicts(ots: OT[] = [], todayStr: string = localIsoDate()): WorkspaceConflict[] {
   const conflicts: WorkspaceConflict[] = [];
@@ -341,7 +341,7 @@ export function WorkspaceDispatchList({ ots, plantas, setSelectedOt, onOpenSched
   if (isPlanner) {
     columnas.push({
       id: 'accion', header: 'Acción', value: () => '', filter: false, sortable: false, canHide: false, width: '7.5rem',
-      render: o => (['CLOSED', 'CAN'].includes(softwrenchCodeOf(o.estado) || '') ? <span className="text-ink-muted">—</span> : (
+      render: o => (esFinal(o.estado) ? <span className="text-ink-muted">—</span> : (
         <Button size="sm" variant={o.fechaInicio ? 'secondary' : 'primary'} onClick={(e) => { e.stopPropagation(); onOpenScheduleModal(o); }}>
           {o.fechaInicio ? 'Reprogramar' : 'Programar'}
         </Button>
@@ -454,6 +454,8 @@ export function WorkspaceScheduleModal(props: ScheduleModalProps) {
 }
 
 const etiqueta = 'mb-1 block text-xs font-medium text-ink-muted';
+/** Destinos que tienen sentido al programar una visita (el resto se gestiona en la ficha de la OT). */
+const ESTADOS_PROGRAMACION: OTEstado[] = ['Por asignar', 'Asignada', 'Programada', 'En progreso', 'Pausada'];
 
 function ScheduleModalBody({
   onClose,
@@ -470,7 +472,9 @@ function ScheduleModalBody({
   // Sin valores por defecto: quien programa elige técnico y supervisor
   const [supervisor, setSupervisor] = useState(ot.supervisor || '');
   const [responsable, setResponsable] = useState(ot.responsable && ot.responsable !== 'Por definir' ? ot.responsable : '');
-  const [estado, setEstado] = useState<OTEstado>(ot.estado || 'Programada');
+  // 17G: al programar una OT "Por asignar" se propone "Programada"; los destinos salen de nextEstados
+  const [estado, setEstado] = useState<OTEstado>(!ot.estado || esPorAsignar(ot.estado) ? 'Programada' : ot.estado);
+  const destinos = nextEstados(ot.estado).filter(e => ESTADOS_PROGRAMACION.includes(e));
   const [observaciones, setObservaciones] = useState(ot.observaciones || '');
   const [motivo, setMotivo] = useState('Clima / Condiciones Atmosféricas');
   const [sumar, setSumar] = useState<Set<string>>(new Set());
@@ -554,13 +558,8 @@ function ScheduleModalBody({
             <div className="sm:col-span-2">
               <label htmlFor="ws-estado" className={etiqueta}>Estado</label>
               <select id="ws-estado" value={estado} onChange={(e) => setEstado(e.target.value as OTEstado)} className={selectClass}>
-                {!['Programada', 'Asignada', 'En ejecución', 'Bloqueada'].includes(ot.estado) && (
-                  <option value={ot.estado}>{ot.estado} (estado actual)</option>
-                )}
-                <option value="Programada">Programada</option>
-                <option value="Asignada">Asignada</option>
-                <option value="En ejecución">En ejecución</option>
-                <option value="Bloqueada">Bloqueada</option>
+                <option value={ot.estado}>{ot.estado} (estado actual)</option>
+                {destinos.map(e => <option key={e} value={e}>{e}</option>)}
               </select>
             </div>
           </div>

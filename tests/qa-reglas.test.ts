@@ -9,7 +9,7 @@ import type { OT } from '../src/types';
 import { applyOTPatch, prepareNewOT, type StoredOT } from '../server/otSync';
 import { transitionOT, closureBlockers } from '../src/domain/otStateMachine';
 import { plazoDe, fechaEjecucion } from '../src/domain/plazos';
-import { colaDeCierre } from '../src/domain/cierre';
+import { colaDeRevision as colaDeCierre } from '../src/domain/cierre';
 import { reintentoTrasRechazo } from '../src/data/outboxRules';
 
 function makeOT(overrides: Partial<OT> = {}): OT {
@@ -76,49 +76,51 @@ test('checklist: el técnico sí puede responder (completar, valor, observación
 
 // ---------- Firmas de cierre: nadie avanza una etapa que no le corresponde ----------
 
-test('firmas: el técnico no puede pasar su OT directo a "Pendiente aprobación Jefe O&M" ni a "En revisión Coordinador"', () => {
-  for (const to of ['Pendiente aprobación Jefe O&M', 'En revisión Coordinador'] as const) {
-    const r = transitionOT(makeOT(), to, { usuario: 'Víctor León', rol: 'TECNICO_OM' });
-    assert.equal(r.ok, false, `técnico → ${to}`);
+test('17G revisión: el técnico no puede completar ni saltarse al supervisor moviendo la OT a un estado antiguo', () => {
+  const porRevisar = makeOT({ estado: 'Por revisar' });
+  for (const to of ['Completada', 'Cerrada', 'Pendiente aprobación Jefe O&M', 'En revisión Coordinador'] as const) {
+    assert.equal(transitionOT(porRevisar, to, { usuario: 'Víctor León', rol: 'TECNICO_OM' }).ok, false, `técnico → ${to}`);
   }
-  // Sí puede dejarla lista para revisión del supervisor
-  assert.equal(transitionOT(makeOT(), 'En revisión Supervisor', { usuario: 'Víctor León', rol: 'TECNICO_OM' }).ok, true);
+  // Sí puede terminar su trabajo (Por revisar) o pedir revisión QA con comentario
+  assert.equal(transitionOT(makeOT(), 'Por revisar', { usuario: 'Víctor León', rol: 'TECNICO_OM' }).ok, true);
+  assert.equal(transitionOT(makeOT(), 'Revisión QA', { usuario: 'Víctor León', rol: 'TECNICO_OM', comentario: 'Falla mayor en el tracker' }).ok, true);
 });
 
-test('firmas: el supervisor no puede saltarse al coordinador moviendo el estado', () => {
-  const r = transitionOT(makeOT({ estado: 'En revisión Supervisor' }), 'Pendiente aprobación Jefe O&M', { usuario: 'Mauricio Valdés', rol: 'SUPERVISOR_TERRENO' });
-  assert.equal(r.ok, false);
-  assert.equal(transitionOT(makeOT({ estado: 'En revisión Supervisor' }), 'En revisión Coordinador', { usuario: 'Mauricio Valdés', rol: 'SUPERVISOR_TERRENO' }).ok, true);
-  assert.equal(transitionOT(makeOT({ estado: 'En revisión Coordinador' }), 'Pendiente aprobación Jefe O&M', { usuario: 'Rodolfo Garcés', rol: 'COORDINADOR_OM' }).ok, true);
+test('17G revisión: coordinación no completa una OT "Por revisar" (eso es del supervisor), pero sí una en Revisión QA', () => {
+  const coord = { usuario: 'Rodolfo Garcés', rol: 'COORDINADOR_OM' as const };
+  for (const to of ['Completada', 'Cerrada', 'En revisión Coordinador'] as const) {
+    assert.equal(transitionOT(makeOT({ estado: 'Por revisar' }), to, coord).ok, false, `coordinador → ${to}`);
+  }
+  assert.equal(transitionOT(makeOT({ estado: 'Revisión QA', motivoQA: 'x' }), 'Completada', coord).ok, true);
+  assert.equal(transitionOT(makeOT({ estado: 'En revisión Supervisor' }), 'Completada', { usuario: 'Mauricio Valdés', rol: 'SUPERVISOR_TERRENO' }).ok, true);
 });
 
-// ---------- Reabrir: las firmas anteriores no sirven para el nuevo cierre ----------
+// ---------- Reabrir: la OT vuelve a pasar por revisión ----------
 
-test('reabrir: una OT crítica reabierta necesita una aprobación nueva del Jefe O&M', () => {
-  const ot = makeOT({
-    criticidad: 'Crítica', estado: 'Finalizada',
-    approvals: [{ rol: 'JefeOM', nombre: 'Felipe Soto', fecha: '2026-11-10T10:00:00.000Z' }],
-    lifecycleHistory: [
-      { estadoNuevo: 'Cerrada', fecha: '2026-11-10T10:00:00.000Z', usuario: 'Felipe Soto' },
-      { estadoAnterior: 'Cerrada', estadoNuevo: 'Reabierta', fecha: '2026-11-12T10:00:00.000Z', usuario: 'Felipe Soto' },
-      { estadoAnterior: 'Reabierta', estadoNuevo: 'Finalizada', fecha: '2026-11-13T10:00:00.000Z', usuario: 'Víctor León' },
-    ],
-  } as Partial<OT>);
-  assert.ok(closureBlockers(ot).some(e => /Jefe de O&M/.test(e)), 'la firma previa a la reapertura no cuenta');
-  const conNueva = { ...ot, approvals: [...ot.approvals!, { rol: 'JefeOM', nombre: 'Felipe Soto', fecha: '2026-11-14T10:00:00.000Z' }] };
-  assert.ok(!closureBlockers(conNueva).some(e => /Jefe de O&M/.test(e)));
+test('reabrir: una OT reabierta vuelve a terreno y al completarla de nuevo queda quién la completó', () => {
+  const completada = makeOT({ estado: 'Completada', completadaPor: 'Mauricio Valdés', criticidad: 'Crítica' });
+  const jefe = { usuario: 'Felipe Soto', rol: 'JEFE_OM' as const };
+  const reab = transitionOT(completada, 'Reabierta', jefe);
+  if (reab.ok === false) throw new Error(reab.error);
+  assert.equal(transitionOT(reab.ot, 'Completada', jefe).ok, false, 'reabierta no se completa sin volver a terminar en terreno');
+  const term = transitionOT(reab.ot, 'Por revisar', { usuario: 'Víctor León', rol: 'TECNICO_OM' });
+  if (term.ok === false) throw new Error(term.error);
+  const otra = transitionOT(term.ot, 'Completada', { usuario: 'Otro Supervisor', rol: 'SUPERVISOR_TERRENO' });
+  assert.equal(otra.ok && otra.ot.completadaPor, 'Otro Supervisor');
 });
 
-// ---------- Espera: cada espera lleva su propio motivo ----------
+// ---------- Pausa: cada pausa lleva su propio motivo ----------
 
-test('espera: al salir de espera se limpia el código, la siguiente espera exige motivo nuevo', () => {
-  const enEspera = transitionOT(makeOT(), 'Bloqueada', { usuario: 's', rol: 'SUPERVISOR_TERRENO' }, { motivoEsperaCodigo: 'CLIMA' });
+test('pausa: al reanudar se limpia el código, la siguiente pausa exige motivo nuevo', () => {
+  const enEspera = transitionOT(makeOT(), 'Pausada', { usuario: 's', rol: 'SUPERVISOR_TERRENO' }, { motivoEsperaCodigo: 'CLIMA' });
   if (enEspera.ok === false) throw new Error(enEspera.error);
   assert.match(enEspera.ot.lifecycleHistory!.at(-1)!.comentario!, /CLIMA/, 'el motivo queda en el historial');
-  const retoma = transitionOT(enEspera.ot, 'En ejecución', { usuario: 's', rol: 'SUPERVISOR_TERRENO' });
+  const retoma = transitionOT(enEspera.ot, 'En progreso', { usuario: 's', rol: 'SUPERVISOR_TERRENO' });
   if (retoma.ok === false) throw new Error(retoma.error);
   assert.equal(retoma.ot.motivoEsperaCodigo, undefined);
-  assert.equal(transitionOT(retoma.ot, 'Bloqueada', { usuario: 's', rol: 'SUPERVISOR_TERRENO' }).ok, false);
+  assert.equal(transitionOT(retoma.ot, 'Pausada', { usuario: 's', rol: 'SUPERVISOR_TERRENO' }).ok, false);
+  // Los estados de espera antiguos siguen funcionando con datos existentes
+  assert.equal(transitionOT(retoma.ot, 'Bloqueada', { usuario: 's', rol: 'SUPERVISOR_TERRENO' }, { motivoEsperaCodigo: 'OTRO' }).ok, true);
 });
 
 // ---------- Plazos: la fecha de ejecución es la de Chile, no la UTC ----------
@@ -178,15 +180,15 @@ test('inventario: nadie deja stock negativo; el técnico solo cambia stock de pl
 
 test('transición: un comentario que no es texto no rompe el servidor', () => {
   const s0 = stored(makeOT());
-  const r = applyOTPatch(s0, { baseVersion: 1, changes: { motivoEsperaCodigo: 'CLIMA' }, transition: { to: 'Bloqueada', comentario: 12345 as unknown as string } }, supervisor, noFiles);
+  const r = applyOTPatch(s0, { baseVersion: 1, changes: { motivoEsperaCodigo: 'CLIMA' }, transition: { to: 'Pausada', comentario: 12345 as unknown as string } }, supervisor, noFiles);
   if (r.ok === false) throw new Error(r.error);
   assert.equal(typeof r.stored.ot.lifecycleHistory!.at(-1)!.comentario, 'string');
 });
 
-test('cola de cierre: la fecha de cierre es el día de Chile aunque se firme de noche', async () => {
-  const { firmarEtapa } = await import('../src/domain/cierre');
-  const ot = makeOT({ estado: 'Pendiente aprobación Jefe O&M' });
-  const r = firmarEtapa(ot, { usuario: 'Felipe Soto', rol: 'JEFE_OM', ahora: new Date('2026-11-21T01:30:00Z') });
+test('Por revisar: la fecha de término es el día de Chile aunque se complete de noche', async () => {
+  const { completarOT } = await import('../src/domain/cierre');
+  const ot = makeOT({ estado: 'Por revisar' });
+  const r = completarOT(ot, { usuario: 'Mauricio Valdés', rol: 'SUPERVISOR_TERRENO', ahora: new Date('2026-11-21T01:30:00Z') });
   if (r.ok === false) throw new Error(r.error);
   assert.equal(r.ot.fechaCierre, '2026-11-20');
 });
@@ -198,9 +200,10 @@ test('cola sin señal: un choque momentáneo (409 al modificar) se reintenta, no
   assert.equal(esRechazoTransitorio({ kind: 'patch' }, 422), false);
 });
 
-test('aprobación: un técnico no puede devolver su OT a "Espera aprobación"', () => {
+test('aprobación: solo jefatura devuelve una OT a "Por aprobar" (ni el técnico ni coordinación)', () => {
   for (const estado of ['Programada', 'Asignada'] as const) {
     assert.equal(transitionOT(makeOT({ estado }), 'Nueva', { usuario: 'Víctor León', rol: 'TECNICO_OM' }).ok, false);
+    assert.equal(transitionOT(makeOT({ estado }), 'Nueva', { usuario: 'Rodolfo Garcés', rol: 'COORDINADOR_OM' }).ok, false);
   }
-  assert.equal(transitionOT(makeOT({ estado: 'Programada' }), 'Nueva', { usuario: 'Rodolfo Garcés', rol: 'COORDINADOR_OM' }).ok, true);
+  assert.equal(transitionOT(makeOT({ estado: 'Programada' }), 'Nueva', { usuario: 'Felipe Soto', rol: 'JEFE_OM' }).ok, true);
 });

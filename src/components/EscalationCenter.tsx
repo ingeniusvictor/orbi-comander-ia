@@ -18,7 +18,8 @@ import {
   Clock,
   X
 } from 'lucide-react';
-import { Escalation, OT, Planta } from '../types';
+import { Escalation, OT, OTEstado, Planta, RoleType } from '../types';
+import { esActiva, esPausada, transitionOT } from '../domain/otStateMachine';
 import PageHeader from './ui/PageHeader';
 import Button from './ui/Button';
 import { Badge, type Tono } from './ui/StatusBadge';
@@ -45,6 +46,15 @@ export default function EscalationCenter({
   onAddAuditLog,
   onUpdateOts,
 }: EscalationCenterProps) {
+  /** 17G: el escalamiento pausa (o libera) la OT vinculada vía transitionOT; si no procede, solo se ajusta el bloqueo. */
+  const cambiarEstadoOt = (o: OT, to: OTEstado, comentario: string, patch: Partial<OT>): OT => {
+    const r = transitionOT(o, to, { usuario: activeUserName, rol: userRole as RoleType, comentario }, patch);
+    if (r.ok === false) {
+      notify(r.error);
+      return { ...o, bloqueada: patch.bloqueada, motivoBloqueo: patch.motivoBloqueo };
+    }
+    return r.ot;
+  };
   const [searchTerm, setSearchTerm] = useState<string>('');
   const [filterEstado, setFilterEstado] = useState<string>('Todos');
   const [filterCriticidad, setFilterCriticidad] = useState<string>('Todas');
@@ -135,12 +145,9 @@ export default function EscalationCenter({
     if (item.otVinculada && onUpdateOts && ots) {
       const updatedOts = ots.map(o => {
         if (o.codigo === item.otVinculada) {
-          return {
-            ...o,
-            estado: 'Bloqueada' as const,
-            bloqueada: true,
-            motivoBloqueo: `Bloqueado por riesgo escalado (${item.tipo}): ${item.comentario}`
-          };
+          const motivoBloqueo = `Bloqueado por riesgo escalado (${item.tipo}): ${item.comentario}`;
+          if (esPausada(o.estado) || !esActiva(o.estado)) return { ...o, bloqueada: true, motivoBloqueo };
+          return cambiarEstadoOt(o, 'Pausada', motivoBloqueo, { bloqueada: true, motivoBloqueo, motivoEsperaCodigo: 'OTRO' });
         }
         return o;
       });
@@ -192,12 +199,8 @@ export default function EscalationCenter({
       if (newStatus === 'Solucionado' || newStatus === 'Mitigado') {
         const updatedOts = ots.map(o => {
           if (o.codigo === escItem.otVinculada) {
-            return {
-              ...o,
-              estado: 'Asignada' as const,
-              bloqueada: false,
-              motivoBloqueo: undefined
-            };
+            if (!esPausada(o.estado)) return { ...o, bloqueada: false, motivoBloqueo: undefined };
+            return cambiarEstadoOt(o, 'Asignada', `Escalamiento ${escItem.id} ${String(newStatus).toLowerCase()}`, { bloqueada: false, motivoBloqueo: undefined });
           }
           return o;
         });

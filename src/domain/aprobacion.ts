@@ -1,8 +1,8 @@
 /**
- * MÓDULO 17B — Aprobación de correctivos y OTs cobrables.
+ * MÓDULO 17B / 17G — Aprobación de OTs con gasto extra y OTs cobrables.
  *
- * En SoftWrench los correctivos nuevos quedan en "Espera aprobación" (WAPPR) y muchos pasan meses
- * ahí sin que nadie lo note (en 90 días había 483 pendientes; el más antiguo, 302 días).
+ * 17G: en el flujo real las OTs se crean sin aprobación. Solo las marcadas "Requiere aprobación
+ * de jefatura (gasto extra)" nacen "Nueva" (WAPPR) y esperan al Jefe de terreno o a Gerencia.
  * Aquí la espera se mide y se muestra, y la aprobación tiene responsable y fecha.
  * "Cobrable" la marca coordinación o jefatura cuando el cliente aprueba pagar el trabajo.
  */

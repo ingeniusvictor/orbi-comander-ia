@@ -17,7 +17,8 @@ import ModalBloqueo from './terreno/ModalBloqueo';
 import PanelEscritorio from './terreno/PanelEscritorio';
 import { Campo, Plegable, campoClass } from './terreno/ui';
 import { OT, Planta, OTEstado, OTEvidencia, OTEvidencePackItem, Escalation, Repuesto, Herramienta, OMInventoryItem, OMInventoryMovement } from '../types';
-import { transitionOT } from '../domain/otStateMachine';
+import { transitionOT, enProgreso, esPausada, esPorEjecutar, esTerminadaEnTerreno, esFinal } from '../domain/otStateMachine';
+import AccionesEstado from './terreno/AccionesEstado';
 import { uploadPhoto } from '../data/serverSync';
 import OTMaintenanceFields from './OTMaintenanceFields';
 import { isOutOfRange, localIsoDate, addDaysIso } from '../domain/cmms';
@@ -456,13 +457,13 @@ export default function VistaTerreno({
       case 'criticas':
         return ot.prioridad === 'Crítica' || ot.impactoOperacional === 'Alta' || ot.impacto === 'Alto' || ot.impacto === 'Crítico';
       case 'en_terreno':
-        return ot.estado === 'En terreno';
+        return esPorEjecutar(ot.estado);
       case 'en_ejecucion':
-        return ot.estado === 'En ejecución';
+        return enProgreso(ot.estado);
       case 'bloqueadas':
-        return Boolean(ot.bloqueada) || ot.estado === 'Bloqueada';
+        return Boolean(ot.bloqueada) || esPausada(ot.estado);
       case 'listas_revision':
-        return ot.estado === 'Lista para revisión';
+        return esTerminadaEnTerreno(ot.estado);
       case 'evidencia_pendiente':
         return Boolean(ot.requiereEvidencia) && (!ot.evidencePack || ot.evidencePack.length === 0);
       case 'ast_pendiente':
@@ -474,7 +475,7 @@ export default function VistaTerreno({
   };
   const q = searchQuery.toLowerCase();
   const myOtsBuscadas = myOts.filter(ot =>
-    ot.estado !== 'Cerrada' &&
+    !esFinal(ot.estado) &&
     (ot.codigo.toLowerCase().includes(q) || ot.activo.toLowerCase().includes(q) || ot.plantaNombre.toLowerCase().includes(q))
   );
   const filteredMyOts = myOtsBuscadas.filter(ot => coincideFiltro(ot, quickFilter));
@@ -492,8 +493,8 @@ export default function VistaTerreno({
   });
 
   // OTs listas para aprobación o propuesta de cierre
-  const closureProposalOts = supervisorOts.filter(o => o.propuestaCierreTerreno || o.estado === 'Lista para revisión');
-  const blockedOts = supervisorOts.filter(o => o.bloqueada || o.estado === 'Bloqueada');
+  const closureProposalOts = supervisorOts.filter(o => esTerminadaEnTerreno(o.estado));
+  const blockedOts = supervisorOts.filter(o => o.bloqueada || esPausada(o.estado));
   const pendingEvidenceOts = supervisorOts.filter(o => o.evidencePack && o.evidencePack.some(ev => ev.status === 'Pendiente'));
 
   // 17A: toda transición de estado pasa por la máquina de estados única
@@ -522,9 +523,10 @@ export default function VistaTerreno({
       llegadaConfirmada: true,
       horaLlegadaSimulada: tempHoraLlegada,
       observacionLlegada: tempObsLlegada,
-      estado: 'En terreno'
+      // 17G: confirmar la llegada inicia el trabajo
+      estado: enProgreso(selectedOt.estado) ? selectedOt.estado : 'En progreso'
     };
-    const updatedOT = runTransition(selectedOt, desiredOT, 'Llegada confirmada a planta');
+    const updatedOT = runTransition(selectedOt, desiredOT, 'Llegada confirmada a planta: trabajo iniciado');
     if (!updatedOT) return;
 
     const index = ots.findIndex((o) => o.codigo === selectedOt.codigo);
@@ -546,7 +548,7 @@ export default function VistaTerreno({
       'Baja'
     );
 
-    triggerSuccess('¡Arribo confirmado! El estado de la OT cambió a "En terreno".');
+    triggerSuccess('Llegada confirmada. La OT quedó "En progreso".');
     setNextVisibleStep(1);
   };
 
@@ -571,7 +573,7 @@ export default function VistaTerreno({
       riesgosDetectadosTerreno: tempRiesgos.join(', '),
       condicionInseguraTerreno: tempCondicionInsegura,
       permisoTrabajoNumero: tempPermisoTrabajoNum,
-      estado: 'En ejecución'
+      estado: enProgreso(selectedOt.estado) ? selectedOt.estado : 'En progreso'
     };
     const updatedOT = runTransition(selectedOt, desiredOT, 'AST firmada, inicio de ejecución');
     if (!updatedOT) return;
@@ -591,11 +593,11 @@ export default function VistaTerreno({
       'Terreno (móvil)',
       selectedOt.codigo,
       selectedOt.plantaNombre,
-      `AST firmado por ${tempFirmaEjecutor}. Riesgos: ${tempRiesgos.join(', ') || 'Ninguno detectado'}. Estado cambió a "En ejecución".`,
+      `AST firmado por ${tempFirmaEjecutor}. Riesgos: ${tempRiesgos.join(', ') || 'Ninguno detectado'}. La OT sigue "En progreso".`,
       'Media'
     );
 
-    triggerSuccess('¡Seguridad visada con éxito! La OT ha cambiado a "En ejecución".');
+    triggerSuccess('AST registrada. La OT sigue "En progreso".');
     setNextVisibleStep(2);
   };
 
@@ -1005,9 +1007,17 @@ export default function VistaTerreno({
     setNextVisibleStep(5);
   };
 
-  // 6. SOLICITAR PROPUESTA DE CIERRE TÉCNICO
-  const handleProposeClosure = () => {
+  // 6. TERMINAR: enviar a revisión del supervisor ("Por revisar") o pedir revisión QA (con comentario)
+  const handleProposeClosure = (destino: 'Por revisar' | 'Revisión QA' = 'Por revisar') => {
     if (!selectedOt) return;
+    if (esPausada(selectedOt.estado)) {
+      notify('La OT está pausada: reanúdala antes de terminarla.');
+      return;
+    }
+    if (destino === 'Revisión QA' && comentarioCierre.trim().length < 5) {
+      notify('Para pedir revisión QA describe el problema encontrado (al menos 5 caracteres).');
+      return;
+    }
 
     // Validar HH registradas (Regla 4)
     if (!selectedOt.hhReales || selectedOt.hhReales <= 0) {
@@ -1052,11 +1062,13 @@ export default function VistaTerreno({
       ...selectedOt,
       checklistExecution: tempChecklist,
       propuestaCierreTerreno: true,
-      comentarioPropuestaCierre: comentarioCierre || 'Checklist finalizado sin novedades. Se solicita cierre de la OT en terreno.',
-      estado: 'Lista para revisión',
-      resultadoTerreno: 'Exitoso'
+      comentarioPropuestaCierre: comentarioCierre || 'Trabajo terminado sin novedades.',
+      estado: destino,
+      resultadoTerreno: destino === 'Revisión QA' ? 'Requiere revisión QA' : 'Exitoso'
     };
-    const updatedOT = runTransition(selectedOt, desiredOT, 'Técnico propone cierre en terreno');
+    const updatedOT = runTransition(selectedOt, desiredOT, destino === 'Revisión QA'
+      ? comentarioCierre.trim()
+      : `Trabajo terminado en terreno${comentarioCierre.trim() ? `: ${comentarioCierre.trim()}` : ''}`);
     if (!updatedOT) return;
 
     const index = ots.findIndex((o) => o.codigo === selectedOt.codigo);
@@ -1071,34 +1083,38 @@ export default function VistaTerreno({
     logFieldExecution(selectedOt.codigo, 'ClosureProposal', `Cierre propuesto por el técnico: ${comentarioCierre || 'Checklist finalizado sin novedades'}`);
 
     onAddAuditLog(
-      'Propuesta de Cierre',
+      destino === 'Revisión QA' ? 'Terminada: requiere revisión QA' : 'Terminada: enviada a revisión',
       'Terreno (móvil)',
       selectedOt.codigo,
       selectedOt.plantaNombre,
-      `Técnico solicita revisión final y cierre de la OT. Comentario: ${comentarioCierre || 'N/A'}. Estado: Lista para revisión.`,
-      'Media'
+      `Técnico terminó la OT. Comentario: ${comentarioCierre || 'N/A'}. Estado: ${destino}.`,
+      destino === 'Revisión QA' ? 'Alta' : 'Media'
     );
+    setComentarioCierre('');
 
-    triggerSuccess('¡Propuesta enviada con éxito! Queda en espera de la validación del Supervisor de Terreno.');
+    triggerSuccess(destino === 'Revisión QA'
+      ? 'OT terminada y enviada a revisión QA.'
+      : 'OT terminada. Queda "Por revisar" para tu supervisor.');
   };
 
-  // 7. REGISTRAR BLOQUEO EN TERRENO
+  // 7. PAUSAR LA OT (17G: "Pausada" con su motivo; una condición insegura además bloquea y se escala)
   const handleRegisterBlocker = () => {
     if (!selectedOt) return;
     if (!blockerComment.trim()) {
-      notify('Debe justificar el motivo del bloqueo.');
+      notify('Explica por qué se pausa el trabajo.');
       return;
     }
+    const inseguro = blockerType === 'Condición insegura';
 
     const desiredOT: OT = {
       ...selectedOt,
-      bloqueada: true,
+      ...(inseguro ? { bloqueada: true } : {}),
       motivoBloqueo: `[${blockerType}] - ${blockerComment}`,
       // 17A Fase 2: motivo de espera codificado (como en SoftWrench)
       motivoEsperaCodigo: BLOCKER_TO_WAIT_CODE[blockerType] || 'OTRO',
-      estado: 'Bloqueada'
+      estado: 'Pausada'
     };
-    const updatedOT = runTransition(selectedOt, desiredOT, 'Bloqueo registrado en terreno');
+    const updatedOT = runTransition(selectedOt, desiredOT, `Pausada en terreno: ${blockerType}. ${blockerComment.trim()}`);
     if (!updatedOT) return;
 
     const index = ots.findIndex((o) => o.codigo === selectedOt.codigo);
@@ -1111,35 +1127,48 @@ export default function VistaTerreno({
     saveFieldBlockerToDB(selectedOt.codigo, blockerType, blockerComment);
     logFieldExecution(selectedOt.codigo, 'Blocker', `Bloqueo registrado: [${blockerType}] - ${blockerComment}`);
 
-    // Generar escalación automática en el panel central de escalaciones
-    const newEscalation: Escalation = {
-      id: `ESC-FLD-${Date.now().toString().substring(7)}`,
-      tipo: 'HSE',
-      estado: 'En revisión',
-      responsable: 'Alejandro Rojas',
-      comentario: `Bloqueo desde Terreno (${blockerType}): ${blockerComment}`,
-      otVinculada: selectedOt.codigo,
-      plantaVinculada: selectedOt.plantaNombre,
-      fechaHora: new Date().toISOString().replace('T', ' ').substring(0, 16),
-      criticidad: selectedOt.prioridad === 'Crítica' || selectedOt.prioridad === 'Alta' ? 'Alta' : 'Media',
-      escaladoA: 'Jefe O&M'
-    };
-
-    onUpdateEscalaciones([newEscalation, ...escalaciones]);
+    // Una condición insegura se escala a Riesgos y Escalamientos
+    if (inseguro) {
+      const newEscalation: Escalation = {
+        id: `ESC-FLD-${Date.now().toString().substring(7)}`,
+        tipo: 'HSE',
+        estado: 'En revisión',
+        responsable: 'Alejandro Rojas',
+        comentario: `Condición insegura en terreno: ${blockerComment}`,
+        otVinculada: selectedOt.codigo,
+        plantaVinculada: selectedOt.plantaNombre,
+        fechaHora: new Date().toISOString().replace('T', ' ').substring(0, 16),
+        criticidad: selectedOt.prioridad === 'Crítica' || selectedOt.prioridad === 'Alta' ? 'Alta' : 'Media',
+        escaladoA: 'Jefe O&M'
+      };
+      onUpdateEscalaciones([newEscalation, ...escalaciones]);
+    }
 
     onAddAuditLog(
-      'Bloqueo de Terreno Registrado',
+      'OT pausada en terreno',
       'Terreno (móvil)',
       selectedOt.codigo,
       selectedOt.plantaNombre,
-      `Trabajos detenidos por: ${blockerType}. Justificación: ${blockerComment}. OT marcada como Bloqueada.`,
-      'Alta'
+      `Trabajo pausado por: ${blockerType}. Justificación: ${blockerComment}.`,
+      inseguro ? 'Alta' : 'Media'
     );
 
     setShowBlockerModal(false);
     setBlockerComment('');
-    setSelectedOt(null);
-    triggerSuccess('¡Bloqueo operativo registrado y escalado al Riesgos y Escalamientos!');
+    setSelectedOt(updatedOT);
+    triggerSuccess(inseguro ? 'OT pausada y condición insegura escalada.' : 'OT pausada. Toca "Reanudar" cuando puedas seguir.');
+  };
+
+  // 7b. REANUDAR UNA OT PAUSADA
+  const handleResume = () => {
+    if (!selectedOt) return;
+    const latest = otsLatestRef.current.find(o => o.codigo === selectedOt.codigo) ?? selectedOt;
+    const updatedOT = runTransition(latest, { ...latest, estado: 'En progreso' }, 'Trabajo reanudado en terreno');
+    if (!updatedOT) return;
+    onUpdateOts(otsLatestRef.current.map(o => (o.codigo === updatedOT.codigo ? updatedOT : o)));
+    setSelectedOt(updatedOT);
+    onAddAuditLog('OT reanudada', 'Terreno (móvil)', updatedOT.codigo, updatedOT.plantaNombre, 'El técnico reanudó el trabajo.', 'Baja');
+    triggerSuccess('OT "En progreso" de nuevo.');
   };
 
   // 8. ACCIONES DE SUPERVISOR DE TERRENO
@@ -1182,23 +1211,18 @@ export default function VistaTerreno({
     const ot = ots.find(o => o.codigo === otCode);
     if (!ot) return;
 
+    if (!comments.trim()) {
+      notify('Escribe el motivo para devolver la OT a terreno.');
+      return;
+    }
     const desiredOT: OT = {
       ...ot,
       propuestaCierreTerreno: false,
-      estado: 'En ejecución',
-      observaciones: `[REBOTADO POR SUPERVISOR]: ${comments || 'Falta complementar datos o corregir checklist.'}`,
-      lifecycleHistory: [
-        ...(ot.lifecycleHistory || []),
-        {
-          estadoAnterior: ot.estado,
-          estadoNuevo: 'En ejecución',
-          fecha: new Date().toISOString().replace('T', ' ').substring(0, 16),
-          usuario: activeUserName,
-          comentario: `Devuelto a ejecución por Supervisor. Motivo: ${comments}`
-        }
-      ]
+      estado: 'Devuelta a ejecución',
+      motivoDevolucion: comments.trim(),
+      comentarioDevolucion: comments.trim(),
     };
-    const updatedOT = runTransition(ot, desiredOT, `Devuelta a ejecución por supervisor. Motivo: ${comments || 'sin comentario'}`);
+    const updatedOT = runTransition(ot, desiredOT, comments.trim());
     if (!updatedOT) return;
 
     const index = ots.findIndex((o) => o.codigo === otCode);
@@ -1227,29 +1251,10 @@ export default function VistaTerreno({
     const desiredOT: OT = {
       ...ot,
       propuestaCierreTerreno: false,
-      estado: 'Cerrada',
-      closeSummary: comments || 'Cierre final verificado y aprobado satisfactoriamente.',
-      approvals: [
-        ...(ot.approvals || []),
-        {
-          rol: 'SUPERVISOR_TERRENO',
-          nombre: activeUserName,
-          fecha: new Date().toISOString().replace('T', ' ').substring(0, 16),
-          comentario: comments || 'Todo conforme desde terreno.'
-        }
-      ],
-      lifecycleHistory: [
-        ...(ot.lifecycleHistory || []),
-        {
-          estadoAnterior: ot.estado,
-          estadoNuevo: 'Cerrada',
-          fecha: new Date().toISOString().replace('T', ' ').substring(0, 16),
-          usuario: activeUserName,
-          comentario: 'Cierre definitivo aprobado por Supervisor de Terreno.'
-        }
-      ]
+      estado: 'Completada',
+      comentarioSupervisor: comments || undefined,
     };
-    const updatedOT = runTransition(ot, desiredOT, `Cierre aprobado por supervisor de terreno. ${comments || ''}`.trim());
+    const updatedOT = runTransition(ot, desiredOT, comments.trim() || 'Revisada y completada por el supervisor de terreno.');
     if (!updatedOT) return;
 
     const index = ots.findIndex((o) => o.codigo === otCode);
@@ -1260,15 +1265,15 @@ export default function VistaTerreno({
     }
 
     onAddAuditLog(
-      'Cierre Técnico Aprobado',
+      'OT completada',
       'Terreno (supervisión)',
       otCode,
       ot.plantaNombre,
-      `Supervisor aprueba el cierre técnico formal de la OT ${otCode}.`,
+      `Supervisor revisó y completó la OT ${otCode}.`,
       'Alta'
     );
 
-    triggerSuccess('¡OT formalmente CERRADA en el sistema!');
+    triggerSuccess('OT completada.');
   };
 
   const handleSupervisorEscalate = (otCode: string, motive: string) => {
@@ -1316,6 +1321,17 @@ export default function VistaTerreno({
   };
 
   // 17A UX P1: "Modo sol" (tema claro de alto contraste), recordado en este equipo
+  // 17G: en un PC o laptop (≥1024 px) el técnico trabaja con lista a la izquierda y la OT completa a la derecha
+  const consultaEscritorio = '(min-width: 1024px)';
+  const [escritorio, setEscritorio] = useState<boolean>(() => typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia(consultaEscritorio).matches);
+  useEffect(() => {
+    if (typeof window.matchMedia !== 'function') return;
+    const mq = window.matchMedia(consultaEscritorio);
+    const cambio = () => setEscritorio(mq.matches);
+    mq.addEventListener?.('change', cambio);
+    return () => mq.removeEventListener?.('change', cambio);
+  }, []);
+
   const [modoSol, setModoSol] = useState<boolean>(() => {
     try { return localStorage.getItem('orbi_tema_sol') === '1'; } catch { return false; }
   });
@@ -1356,7 +1372,7 @@ export default function VistaTerreno({
       case 3: return tempChecklist.length > 0 && tempChecklist.every(c => c.completado || c.noAplica);
       case 4: return tempEvidenceList.length > 0;
       case 5: return Boolean(selectedOt.diagnosticoFinalTerreno);
-      case 6: return Boolean(selectedOt.propuestaCierreTerreno) || selectedOt.estado === 'Lista para revisión';
+      case 6: return Boolean(selectedOt.propuestaCierreTerreno) || esTerminadaEnTerreno(selectedOt.estado);
       default: return false;
     }
   };
@@ -1387,6 +1403,14 @@ export default function VistaTerreno({
             pasoBloqueado={pasoBloqueado}
             modoSol={botonModoSolIcono}
           />
+
+        {/* 17G: Iniciar / Pausar / Reanudar con botones grandes */}
+        <AccionesEstado
+          ot={ot}
+          onIniciar={handleConfirmArrival}
+          onPausar={() => setShowBlockerModal(true)}
+          onReanudar={handleResume}
+        />
 
         {ot.estado === 'Devuelta a ejecución' && (
           <div className="space-y-1.5 border-l-4 border-danger pl-3 text-sm">
@@ -1509,7 +1533,7 @@ export default function VistaTerreno({
             ot={ot} paso={numPaso} totalPasos={total}
             requisitos={requisitos}
             comentario={comentarioCierre} onComentario={setComentarioCierre}
-            onSolicitar={handleProposeClosure}
+            onTerminar={handleProposeClosure}
             onBloqueo={() => setShowBlockerModal(true)}
           />
         )}
@@ -1536,12 +1560,46 @@ export default function VistaTerreno({
       {/* En el PC: título de la vista. En un teléfono real se muestra solo la app de terreno, a pantalla completa */}
       <div className="mb-6 hidden items-end justify-between gap-4 border-b border-line pb-5 sm:flex">
         <div>
-          <h1 className="font-display text-2xl font-semibold tracking-tight text-ink">Vista Terreno</h1>
-          <p className="mt-1 text-sm text-ink-muted">Así ven los técnicos sus OTs en el teléfono.</p>
+          <h1 className="font-display text-2xl font-semibold tracking-tight text-ink">{escritorio && !isSupervisorRole ? "Mis órdenes de trabajo" : "Vista Terreno"}</h1>
+          <p className="mt-1 text-sm text-ink-muted">{escritorio && !isSupervisorRole ? "Tus OTs asignadas, listas para trabajar desde este equipo." : "Así ven los técnicos sus OTs en el teléfono."}</p>
         </div>
         <p className="text-sm text-ink-muted">Usuario: <span className="font-semibold text-ink">{activeUserName}</span></p>
       </div>
 
+      {escritorio && activeTab === 'ejecucion' ? (
+        /* 17G: vista de escritorio del técnico: mis OTs a la izquierda, la OT completa a la derecha */
+        <div className="space-y-4" data-vista="escritorio">
+          {isSupervisorRole && (
+            <div role="tablist" aria-label="Modo de Vista Terreno" className="flex max-w-sm gap-1 rounded-[var(--radius-control)] bg-surface-raised p-1">
+              {pestañaRol('ejecucion', 'Mi trabajo')}
+              {pestañaRol('supervisor', 'Supervisión')}
+            </div>
+          )}
+          <div className="grid grid-cols-12 items-start gap-6">
+            <aside aria-label="Mis OTs" className="col-span-4 max-h-[calc(100vh-9rem)] overflow-y-auto rounded-[var(--radius-card)] border border-line bg-surface p-4 xl:col-span-3">
+              <BandejaTerreno
+                ots={filteredMyOts}
+                conteos={conteosFiltro}
+                filtro={quickFilter}
+                onFiltro={setQuickFilter}
+                busqueda={searchQuery}
+                onBusqueda={setSearchQuery}
+                onAbrir={handleSelectOt}
+                hoy={hoyLocal}
+                botonModoSol={botonModoSol}
+              />
+            </aside>
+            <section aria-label="OT seleccionada" className="col-span-8 rounded-[var(--radius-card)] border border-line bg-surface p-4 xl:col-span-9">
+              {selectedOt ? renderOT(selectedOt) : (
+                <div className="space-y-6">
+                  <p className="text-base text-ink-muted">Elige una OT de la lista para trabajarla: checklist, fotos, horas y término, todo en esta pantalla.</p>
+                  <PanelEscritorio ots={myOts} />
+                </div>
+              )}
+            </section>
+          </div>
+        </div>
+      ) : (
       <div className="grid grid-cols-1 items-start sm:gap-8 lg:grid-cols-12">
         <div className="flex justify-center lg:col-span-5 xl:col-span-4">
           <div className="flex w-full flex-col sm:max-w-[400px] sm:overflow-hidden sm:rounded-[28px] sm:border sm:border-line sm:shadow-xl">
@@ -1588,6 +1646,7 @@ export default function VistaTerreno({
           <PanelEscritorio ots={ots} />
         </div>
       </div>
+      )}
 
       {showBlockerModal && selectedOt && (
         <ModalBloqueo

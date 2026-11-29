@@ -92,7 +92,7 @@ const MODULOS: { nombre: string; estado: EstadoModulo; descripcion: string }[] =
 
 const NOMBRE_ROL: Record<string, string> = {
   SUPER_ADMIN_ORBI: 'Administración',
-  JEFE_OM: 'Jefe O&M',
+  JEFE_OM: 'Jefe de terreno',
   SUPERVISOR_TERRENO: 'Supervisor de terreno',
   COORDINADOR_OM: 'Coordinación O&M',
   TECNICO_OM: 'Técnico O&M',
@@ -505,7 +505,7 @@ Lo que aún es simulado:
       estado: getOtStatus('26-29221'),
       titulo: 'Planta Solar Cantillana · PM anual de inversores',
       texto: 'Mantenimiento anual de 39 inversores Sungrow SG250: checklist anual, limpieza con fotos antes, durante y después, y respaldo en las carpetas de SharePoint. Sin repuestos ni trabajos correctivos.',
-      roles: 'Técnico O&M (ejecución) y luego Jefe O&M (cierre).',
+      roles: 'Técnico O&M (ejecución) y luego Supervisor de terreno (revisión y OT completada).',
       nota: 'Se mantiene separado de los consumos correctivos.',
     },
     {

@@ -35,7 +35,7 @@ async function paso(nombre: string, fn: () => Promise<void>) {
   }
 }
 
-test('PC — Jefe O&M', async ({ browser }) => {
+test('PC — Jefe de terreno', async ({ browser }) => {
   test.setTimeout(240_000);
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: 'es-CL' });
   const p = await ctx.newPage();
@@ -67,7 +67,8 @@ test('PC — Jefe O&M', async ({ browser }) => {
     await p.getByRole('button', { name: 'Volver a la lista' }).click({ timeout: 8000 });
   });
   await paso('aprobar', async () => { await pestaña(/Por aprobar/); await foto(p, 'pc-04-por-aprobar'); });
-  await paso('cierre', async () => { await pestaña(/Cola de cierre/); await foto(p, 'pc-05-cola-cierre'); });
+  await paso('asignar', async () => { await pestaña(/Por asignar/); await foto(p, 'pc-04b-por-asignar'); });
+  await paso('revisar', async () => { await pestaña(/Por revisar/); await foto(p, 'pc-05-por-revisar'); });
   await paso('plazos', async () => { await pestaña(/^Plazos/); await foto(p, 'pc-06-plazos'); });
   await paso('programacion', async () => { await pestaña(/Programación/); await foto(p, 'pc-07-programacion'); });
   await paso('permisos', async () => { await pestaña(/Permisos de trabajo/); await foto(p, 'pc-08-permisos'); });

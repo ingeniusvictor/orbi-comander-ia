@@ -83,9 +83,9 @@ export function BarraAccion({ children }: { children: React.ReactNode }) {
 
 /** Color del estado de la OT: solo para lo que pide atención; el resto en gris. */
 export function tonoEstado(estado: string): string {
-  if (/Bloqueada|Devuelta|Rechazada/i.test(estado)) return 'bg-danger/15 text-danger';
-  if (/En terreno|En ejecución|En proceso/i.test(estado)) return 'bg-info/15 text-info';
-  if (/revisión|Finalizada|Ejecutada|Cerrada|aprobación/i.test(estado)) return 'bg-ok/15 text-ok';
+  if (/Bloqueada|Devuelta|Rechazada|Revisión QA/i.test(estado)) return 'bg-danger/15 text-danger';
+  if (/En terreno|En ejecución|En proceso|En progreso/i.test(estado)) return 'bg-info/15 text-info';
+  if (/revisión|revisar|Finalizada|Ejecutada|Cerrada|Completada|aprobación/i.test(estado)) return 'bg-ok/15 text-ok';
   if (/espera|Pausada/i.test(estado)) return 'bg-warn/15 text-warn';
   return 'bg-surface-raised text-ink-muted';
 }

@@ -20,12 +20,14 @@ import ReportCenter from './ReportCenter';
 import BandejaAprobacion from './BandejaAprobacion';
 import TableroPlazos from './TableroPlazos';
 import ColaCierre from './ColaCierre';
+import BandejaPorAsignar from './BandejaPorAsignar';
 import TablaOTs, { estadoTablaInicial, type EstadoTabla } from './TablaOTs';
 import FichaOT from './FichaOT';
 import PageHeader from './ui/PageHeader';
 import Tabs, { panelId, tabId } from './ui/Tabs';
 import Button from './ui/Button';
-import { colaDeCierre } from '../domain/cierre';
+import { colaDeRevision } from '../domain/cierre';
+import { ROLES_CREACION, estadoInicial, esPorAsignar } from '../domain/otStateMachine';
 import { esperaAprobacion } from '../domain/aprobacion';
 import { plazoDe } from '../domain/plazos';
 import { localIsoDate } from '../domain/cmms';
@@ -307,10 +309,10 @@ export default function OTManager({
 }: OTManagerProps) {
   const isTechnician = ['TECNICO_OM', 'INGENIERO_OM'].includes(userRole);
 
-  type SubVista = 'ots' | 'aprobar' | 'cierre' | 'plazos' | 'vault' | 'sharepoint' | 'ptw' | 'inventory' | 'scheduler' | 'reports';
-  // El Inicio puede abrir una bandeja directamente: initialFilters.bandeja = 'aprobar' | 'cierre' | 'plazos'
+  type SubVista = 'ots' | 'asignar' | 'aprobar' | 'cierre' | 'plazos' | 'vault' | 'sharepoint' | 'ptw' | 'inventory' | 'scheduler' | 'reports';
+  // El Inicio puede abrir una bandeja directamente: initialFilters.bandeja = 'asignar' | 'aprobar' | 'cierre' | 'plazos'
   const bandejaInicial = (b: unknown): SubVista | null =>
-    !isTechnician && (b === 'aprobar' || b === 'cierre' || b === 'plazos') ? b : null;
+    !isTechnician && (b === 'asignar' || b === 'aprobar' || b === 'cierre' || b === 'plazos') ? b : null;
   const [activeSubView, setActiveSubView] = useState<SubVista>(() => bandejaInicial(initialFilters?.bandeja) ?? 'ots');
   useEffect(() => {
     const b = bandejaInicial(initialFilters?.bandeja);
@@ -383,7 +385,14 @@ export default function OTManager({
     checklist: []
   });
 
-  const canCreate = ['SUPER_ADMIN_ORBI', 'JEFE_OM', 'PLANIFICACION', 'GERENCIA'].includes(userRole);
+  // 17G: crean OTs supervisión, coordinación, planificación, analista, centro de control y jefatura
+  const canCreate = (ROLES_CREACION as string[]).includes(userRole);
+  const ORIGEN_POR_ROL: Record<string, OT['origen']> = {
+    ANALISTA_OM: 'Analista O&M',
+    CENTRO_CONTROL: 'Centro de Control',
+    SUPERVISOR_TERRENO: 'Supervisor Terreno',
+    COORDINADOR_OM: 'Coordinador O&M',
+  };
   const technicians = organigrama.filter((n) => n.role === 'TECNICO_OM' || n.role === 'INGENIERO_OM');
   const supervisors = organigrama.filter((n) => n.role === 'SUPERVISOR_TERRENO');
   const coordinators = organigrama.filter((n) => n.role === 'COORDINADOR_OM' || n.role === 'JEFE_OM');
@@ -442,7 +451,8 @@ export default function OTManager({
       tipo: 'Preventiva',
       prioridad: 'Media',
       criticidad: 'Media',
-      responsable: technicians[0]?.name || '',
+      // 17G: el analista crea la OT para el supervisor de la planta (sin técnico)
+      responsable: userRole === 'ANALISTA_OM' ? '' : technicians[0]?.name || '',
       supervisor: defaultPlanta?.supervisor || supervisors[0]?.name || '',
       fechaInicio: new Date().toISOString().split('T')[0],
       fechaLimite: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString().split('T')[0],
@@ -453,7 +463,8 @@ export default function OTManager({
       observaciones: '',
       riesgoDisponibilidad: 'No aplica',
       impacto: 'Medio' as any,
-      origen: 'Manual Jefe O&M',
+      origen: ORIGEN_POR_ROL[userRole] ?? 'Manual Jefe O&M',
+      requiereAprobacionJefatura: false,
       diagnosticoInicial: '',
       impactoOperacional: 'Medio',
       riesgoHSE: 'Medio',
@@ -462,7 +473,7 @@ export default function OTManager({
       afectaSLA: false,
       coordinadorOM: coordinators[0]?.name || 'Rodolfo Garcés',
       supervisorTerreno: defaultPlanta?.supervisor || supervisors[0]?.name || '',
-      tecnicoAsignado: technicians[0]?.name || '',
+      tecnicoAsignado: userRole === 'ANALISTA_OM' ? '' : technicians[0]?.name || '',
       areaTransversal: 'Ninguna',
       fechaProgramada: new Date().toISOString().split('T')[0],
       horaInicioEstimada: '08:30',
@@ -495,6 +506,9 @@ export default function OTManager({
     setIsCreatingWizard(true);
   };
 
+  // 17G: estado con el que nace la OT (gasto extra → Nueva; sin técnico → Por asignar; con técnico → Asignada/Programada)
+  const estadoNuevaOT = estadoInicial({ responsable: wizardOt.tecnicoAsignado || '', fechaProgramada: wizardOt.fechaProgramada, requiereAprobacionJefatura: wizardOt.requiereAprobacionJefatura });
+
   // Perform multi-module integrations on Wizard save
   const handleSaveWizard = (targetState: OTEstado) => {
     if (!wizardOt.activo || !wizardOt.observaciones) {
@@ -508,7 +522,10 @@ export default function OTManager({
       ...(wizardOt as OT),
       estado: targetState,
       plantaNombre: plantaSelected ? plantaSelected.name : wizardOt.plantaNombre || '',
-      responsable: wizardOt.tecnicoAsignado || wizardOt.responsable || '',
+      responsable: wizardOt.tecnicoAsignado || '',
+      tecnicoAsignado: wizardOt.tecnicoAsignado || undefined,
+      bloqueada: wizardOt.bloqueoPorRecurso || undefined,
+      motivoBloqueo: wizardOt.bloqueoPorRecurso ? (wizardOt.observacionLogistica || 'Bloqueo por recurso al crear la OT') : undefined,
       supervisor: wizardOt.supervisorTerreno || wizardOt.supervisor || '',
       coordinador: wizardOt.coordinadorOM || 'Rodolfo Garcés',
       evidencias: [],
@@ -626,13 +643,15 @@ export default function OTManager({
   // ── Contadores de las pestañas ──
   const hoy = localIsoDate();
   const nPorAprobar = useMemo(() => ots.filter(esperaAprobacion).length, [ots]);
-  const nCierre = useMemo(() => colaDeCierre(ots, hoy, escalaciones).length, [ots, hoy, escalaciones]);
+  const nCierre = useMemo(() => colaDeRevision(ots, hoy, escalaciones).length, [ots, hoy, escalaciones]);
+  const nPorAsignar = useMemo(() => ots.filter(o => esPorAsignar(o.estado)).length, [ots]);
   const nVencidas = useMemo(() => ots.filter(o => plazoDe(o, hoy).estado === 'vencida').length, [ots, hoy]);
 
   const pestañas = ([
     { id: 'ots', label: 'Órdenes de trabajo', show: true },
+    { id: 'asignar', label: 'Por asignar', count: nPorAsignar, alerta: true, show: !isTechnician },
+    { id: 'cierre', label: 'Por revisar', count: nCierre, alerta: true, show: !isTechnician },
     { id: 'aprobar', label: 'Por aprobar', count: nPorAprobar, alerta: true, show: !isTechnician },
-    { id: 'cierre', label: 'Cola de cierre', count: nCierre, alerta: true, show: !isTechnician },
     { id: 'plazos', label: 'Plazos', count: nVencidas, alerta: true, show: !isTechnician },
     { id: 'scheduler', label: isTechnician ? 'Mi agenda' : 'Programación', show: true },
     { id: 'vault', label: 'Evidencias', show: true },
@@ -646,6 +665,7 @@ export default function OTManager({
   const registros = activeSubView === 'ots' ? listaFiltrada.length
     : activeSubView === 'aprobar' ? nPorAprobar
     : activeSubView === 'cierre' ? nCierre
+    : activeSubView === 'asignar' ? nPorAsignar
     : undefined;
 
   return (
@@ -715,9 +735,11 @@ export default function OTManager({
             ) : activeSubView === 'inventory' ? (
               <OMInventory ots={ots} plantas={plantas} userRole={userRole} activeUserName={activeUserName} onAddAuditLog={onAddAuditLog} />
             ) : activeSubView === 'cierre' ? (
-              <ColaCierre ots={ots} userRole={userRole} activeUserName={activeUserName} escalaciones={escalaciones} onUpdate={onUpdate} onAbrir={abrirFicha} />
+              <ColaCierre ots={ots} plantas={plantas} userRole={userRole} activeUserName={activeUserName} escalaciones={escalaciones} onUpdate={onUpdate} onAbrir={abrirFicha} />
             ) : activeSubView === 'plazos' ? (
               <TableroPlazos ots={ots} plantas={plantas} onAbrir={abrirFicha} />
+            ) : activeSubView === 'asignar' ? (
+              <BandejaPorAsignar ots={ots} plantas={plantas} organigrama={organigrama} userRole={userRole} activeUserName={activeUserName} onUpdate={onUpdate} onAbrir={abrirFicha} />
             ) : activeSubView === 'aprobar' ? (
               <BandejaAprobacion ots={ots} organigrama={organigrama} userRole={userRole} activeUserName={activeUserName} onUpdate={onUpdate} onAbrir={abrirFicha} />
             ) : activeSubView === 'reports' ? (
@@ -1001,7 +1023,7 @@ export default function OTManager({
                 <div className="space-y-4">
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                     <div>
-                      <label className="text-[10px] font-mono text-slate-500 uppercase font-bold">Jefe de O&M Responsable</label>
+                      <label className="text-[10px] font-mono text-slate-500 uppercase font-bold">Jefe de terreno</label>
                       <input type="text" disabled value="Felipe Soto" className="w-full bg-slate-950 border border-slate-800/80 rounded-lg p-2.5 text-xs text-slate-400 font-mono outline-none cursor-not-allowed" />
                     </div>
 
@@ -1034,6 +1056,7 @@ export default function OTManager({
                         onChange={(e) => setWizardOt({ ...wizardOt, tecnicoAsignado: e.target.value })}
                         className="w-full bg-slate-950 border border-slate-800 rounded-lg p-2.5 text-xs text-white focus:border-emerald-500 outline-none"
                       >
+                        <option value="">Sin técnico: la asigna el supervisor de la planta</option>
                         {technicians.map(t => {
                           const pers = recursosPersonas.find(rp => rp.nombre === t.name || rp.name === t.name);
                           const load = pers ? (pers.cargaSemanal || '60%') : '60%';
@@ -1308,11 +1331,9 @@ export default function OTManager({
                     <div className="border-t border-slate-900 pt-3 space-y-2">
                       <h5 className="text-[10px] font-mono text-slate-400 uppercase font-bold">Validación de Riesgos Detectados:</h5>
                       <div className="p-3 bg-slate-900 border border-slate-850 rounded text-xs space-y-1">
-                        {wizardOt.prioridad === 'Crítica' && (
-                          <div className="text-rose-400 flex items-center gap-1">
-                            <AlertTriangle className="h-3.5 w-3.5 animate-pulse" /> ALTA PRIORIDAD: Exigirá firma formal de Jefe de O&M para cerrar.
-                          </div>
-                        )}
+                        <div className="text-slate-200 flex items-center gap-1">
+                          <Check className="h-3.5 w-3.5" /> Se creará como «{estadoNuevaOT}»{estadoNuevaOT === 'Por asignar' ? ': llega a la bandeja del supervisor de la planta.' : estadoNuevaOT === 'Nueva' ? ': espera la aprobación de jefatura en «Por aprobar».' : ` para ${wizardOt.tecnicoAsignado}.`}
+                        </div>
                         {wizardOt.vehiculoRequerido && !wizardOt.vehiculoSugerido && (
                           <div className="text-amber-400 flex items-center gap-1">
                             <AlertOctagon className="h-3.5 w-3.5" /> LOGÍSTICA: No se seleccionó vehículo específico, se asignará uno por defecto de planta.
@@ -1320,7 +1341,7 @@ export default function OTManager({
                         )}
                         {wizardOt.bloqueoPorRecurso && (
                           <div className="text-rose-400 flex items-center gap-1">
-                            <AlertTriangle className="h-3.5 w-3.5" /> BLOQUEO ACTIVO: Se creará con estado inicial 'Bloqueada'.
+                            <AlertTriangle className="h-3.5 w-3.5" /> BLOQUEO ACTIVO: la OT se creará con un bloqueo por recurso.
                           </div>
                         )}
                         <div className="text-emerald-400 flex items-center gap-1">
@@ -1328,6 +1349,19 @@ export default function OTManager({
                         </div>
                       </div>
                     </div>
+
+                    <label className="flex min-h-11 items-start gap-3 rounded-lg border border-slate-800 bg-slate-900 p-3 text-xs text-slate-200">
+                      <input
+                        type="checkbox"
+                        className="mt-0.5 h-5 w-5 accent-[var(--color-accent-strong)]"
+                        checked={Boolean(wizardOt.requiereAprobacionJefatura)}
+                        onChange={e => setWizardOt({ ...wizardOt, requiereAprobacionJefatura: e.target.checked })}
+                      />
+                      <span>
+                        <strong className="block">Requiere aprobación de jefatura (gasto extra)</strong>
+                        Márcala solo si la OT implica un gasto adicional (compras, subcontrato). Queda en «Por aprobar» hasta que el Jefe de terreno o Gerencia la apruebe.
+                      </span>
+                    </label>
                   </div>
                 </div>
               )}
@@ -1364,7 +1398,7 @@ export default function OTManager({
                     </button>
                     
                     <button
-                      onClick={() => handleSaveWizard(wizardOt.bloqueoPorRecurso ? 'Bloqueada' : 'Nueva')}
+                      onClick={() => handleSaveWizard(estadoNuevaOT)}
                       className="px-5 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-slate-950 font-black text-xs font-mono flex items-center gap-1 transition-colors"
                     >
                       <Check className="h-4 w-4" /> Crear OT

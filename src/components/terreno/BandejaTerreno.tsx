@@ -17,14 +17,14 @@ export const FILTROS_PRINCIPALES: { id: FiltroTerreno; label: string }[] = [
   { id: 'hoy', label: 'Hoy' },
   { id: 'semana', label: 'Semana' },
   { id: 'criticas', label: 'Críticas' },
-  { id: 'bloqueadas', label: 'Bloqueadas' },
+  { id: 'bloqueadas', label: 'Pausadas' },
 ];
 
 /** Filtros por avance, en una lista desplegable para no recargar la pantalla. */
 export const FILTROS_AVANCE: { id: FiltroTerreno; label: string }[] = [
-  { id: 'en_terreno', label: 'En terreno' },
-  { id: 'en_ejecucion', label: 'En ejecución' },
-  { id: 'listas_revision', label: 'Enviadas a revisión' },
+  { id: 'en_terreno', label: 'Por iniciar' },
+  { id: 'en_ejecucion', label: 'En progreso' },
+  { id: 'listas_revision', label: 'Terminadas (en revisión)' },
   { id: 'evidencia_pendiente', label: 'Fotos pendientes' },
   { id: 'ast_pendiente', label: 'AST pendiente' },
 ];

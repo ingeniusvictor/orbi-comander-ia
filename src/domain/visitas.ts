@@ -39,8 +39,8 @@ export function correctivosPendientes(ots: OT[], plantaId: string, excluir: stri
     .filter(o => !(fechaVisita && softwrenchCodeOf(o.estado) === 'DAPPR' && o.fechaInicio === fechaVisita))
     .map(o => {
       const code = softwrenchCodeOf(o.estado);
-      if (code === 'WAPPR') return { ot: o, sumable: false, motivo: 'Falta aprobarlo (pestaña Por aprobar).', antiguedad: diasEsperando(o, ahora) };
-      if (code === 'HOLD') return { ot: o, sumable: false, motivo: `En espera${o.motivoEsperaCodigo ? ` (${o.motivoEsperaCodigo})` : ''}.`, antiguedad: antiguedadDe(o, ahora) };
+      if (code === 'WAPPR') return { ot: o, sumable: false, motivo: 'Espera aprobación de jefatura por gasto extra (pestaña Por aprobar).', antiguedad: diasEsperando(o, ahora) };
+      if (code === 'HOLD') return { ot: o, sumable: false, motivo: `Pausada${o.motivoEsperaCodigo ? ` (${o.motivoEsperaCodigo})` : ''}.`, antiguedad: antiguedadDe(o, ahora) };
       return { ot: o, sumable: true, antiguedad: antiguedadDe(o, ahora) };
     })
     .sort((a, b) => Number(b.sumable) - Number(a.sumable) || b.antiguedad - a.antiguedad);

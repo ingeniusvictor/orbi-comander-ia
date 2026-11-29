@@ -125,7 +125,7 @@ export function columnasOT(plantas: Planta[], hoy: string): GridColumn<OT>[] {
     {
       id: 'estado', header: 'Estado', value: o => `${o.estado} · ${softwrenchCodeOf(o.estado) ?? ''}`, filter: 'select', filterValue: o => o.estado,
       render: o => <StatusBadge estado={o.estado} />, width: '10.5rem',
-      sortValue: o => `${['WAPPR', 'RTBSCH', 'DAPPR', 'INPROG', 'HOLD', 'FDCOMP', 'RSALOR', 'CLOSED', 'CAN'].indexOf(softwrenchCodeOf(o.estado) ?? '')}-${o.estado}`,
+      sortValue: o => `${['WAPPR', 'RTBSCH', 'DAPPR', 'INPROG', 'HOLD', 'FDCOMP', 'RSALOR', 'RQARVW', 'CLOSED', 'CAN'].indexOf(softwrenchCodeOf(o.estado) ?? '')}-${o.estado}`,
     },
     {
       id: 'responsable', header: 'Responsable', value: o => o.responsable || o.tecnicoAsignado || '', width: '7.5rem',

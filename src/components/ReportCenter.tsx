@@ -28,7 +28,7 @@ import {
   ExternalLink
 } from 'lucide-react';
 import { OT, Planta, OTEstado, OTEvidencia, OTEvidencePackItem, RoleType, Escalation } from '../types';
-import { transitionOT } from '../domain/otStateMachine';
+import { esActiva, esCompletada, esEjecutada, esPausada, esRevisionQA, esTerminadaEnTerreno, softwrenchCodeOf, transitionOT } from '../domain/otStateMachine';
 import Tabs from './ui/Tabs';
 import { buttonClass } from './ui/Button';
 import { inputClass, selectClass, textareaClass } from './ui/FormSection';
@@ -117,16 +117,18 @@ export default function ReportCenter({
         case 'field-complete':
           // Field work complete: OT has completed status from terrain but not closed/archived yet.
           return (
-            (ot.estado === 'Finalizada' || ot.estado === 'Lista para revisión' || ot.propuestaCierreTerreno) &&
-            ot.estado !== 'Cerrada' &&
+            // "Por revisar" (o heredadas Finalizada / Lista para revisión) sin revisión iniciada
+            (softwrenchCodeOf(ot.estado) === 'FDCOMP' || (ot.propuestaCierreTerreno && esActiva(ot.estado))) &&
             ot.estado !== 'Devuelta a ejecución' &&
-            !ot.estado.startsWith('En revisión')
+            softwrenchCodeOf(ot.estado) !== 'RSALOR' &&
+            !esRevisionQA(ot.estado)
           );
         case 'in-review':
           // Currently in administrative/supervisor review
           return (
-            ot.estado.startsWith('En revisión') ||
-            ot.estado === 'Pendiente aprobación Jefe O&M'
+            // Revisión QA o estados de revisión heredados (En revisión Supervisor/Coordinador/HSE/Calidad…)
+            softwrenchCodeOf(ot.estado) === 'RSALOR' ||
+            esRevisionQA(ot.estado)
           );
         case 'returned':
           // Returned to technicians for corrections
@@ -140,26 +142,25 @@ export default function ReportCenter({
           const isApprovedCalidad = !ot.requiereValidacionCalidad || ot.validacionCalidad === 'Aprobado';
           
           return (
-            (ot.estado === 'Finalizada' || ot.estado === 'Lista para revisión' || ot.estado.startsWith('En revisión') || ot.estado === 'Pendiente aprobación Jefe O&M') &&
+            esTerminadaEnTerreno(ot.estado) &&
             hasEvidence &&
             hasChecklist &&
             hasDiagnostic &&
             isApprovedHse &&
-            isApprovedCalidad &&
-            ot.estado !== 'Cerrada'
+            isApprovedCalidad
           );
         case 'closed':
           // Formally closed OTs
-          return ot.estado === 'Cerrada';
+          return esCompletada(ot.estado);
         case 'pending-sharepoint':
           // Closed or finished OTs whose SharePoint folder backup is pending
           return (
-            (ot.estado === 'Cerrada' || ot.estado === 'Finalizada') &&
+            esEjecutada(ot.estado) &&
             ot.sharepointStatus !== 'Respaldado'
           );
         case 'observations':
           // Blocked or has active rejection comments
-          return ot.estado === 'Bloqueada' || !!ot.motivoDevolucion || !!ot.comentarioDevolucion;
+          return esPausada(ot.estado) || !!ot.motivoDevolucion || !!ot.comentarioDevolucion;
         default:
           return false;
       }
@@ -283,7 +284,7 @@ export default function ReportCenter({
     if (ot.requiereChecklist && docs.checklist.status === 'amber') {
       setNotification({
         type: 'error',
-        message: 'No se puede enviar a cierre: El checklist técnico de campo no está completado.'
+        message: 'No se puede completar: El checklist técnico de campo no está completado.'
       });
       return;
     }
@@ -291,7 +292,7 @@ export default function ReportCenter({
     if (ot.requiereEvidencia && docs.evidences.status === 'amber') {
       setNotification({
         type: 'error',
-        message: 'No se puede enviar a cierre: Las evidencias fotográficas no han sido aprobadas.'
+        message: 'No se puede completar: Las evidencias fotográficas no han sido aprobadas.'
       });
       return;
     }
@@ -299,19 +300,18 @@ export default function ReportCenter({
     if (docs.diagnosis.status === 'amber') {
       setNotification({
         type: 'error',
-        message: 'No se puede enviar a cierre: Falta registrar el diagnóstico y actividades finales.'
+        message: 'No se puede completar: Falta registrar el diagnóstico y actividades finales.'
       });
       return;
     }
 
-    const closeResult = transitionOT(ot, 'Cerrada', {
+    const closeResult = transitionOT(ot, 'Completada', {
       usuario: activeUserName,
       rol: userRole as RoleType,
-      comentario: 'Aprobación del Report Pack y cierre documental',
+      comentario: 'Informe aprobado: OT completada',
       escalaciones
     }, {
       fechaCierre: new Date().toISOString().split('T')[0],
-      jefeOM: activeUserName,
       estadoCierre: 'Cerrado Total',
       sharepointStatus: ot.sharepointStatus === 'Paquete preparado' ? 'Respaldado' : ot.sharepointStatus
     });
@@ -325,13 +325,13 @@ export default function ReportCenter({
       'Report Center',
       ot.codigo,
       ot.plantaNombre,
-      `Aprobación formal del Report Pack y cierre definitivo de la OT ${ot.codigo} por ${activeUserName}.`,
+      `Informe aprobado y OT ${ot.codigo} completada por ${activeUserName}.`,
       'Alta'
     );
 
     setNotification({
       type: 'success',
-      message: `¡OT ${ot.codigo} cerrada oficialmente! Estado actualizado a Cerrada.`
+      message: `OT ${ot.codigo} completada.`
     });
   };
 
@@ -435,7 +435,7 @@ export default function ReportCenter({
           { id: 'returned', label: 'Devueltas', alerta: true },
           { id: 'observations', label: 'Con observaciones', alerta: true },
           { id: 'pending-sharepoint', label: 'Pendientes de SharePoint' },
-          { id: 'closed', label: 'Cerradas' },
+          { id: 'closed', label: 'Completadas' },
         ] as { id: TrayType; label: string; alerta?: boolean }[]).map(t => ({ ...t, count: getTrayCount(t.id) }))}
       />
 
@@ -638,10 +638,10 @@ export default function ReportCenter({
 
                   <button
                     onClick={() => handleSendToClose(activeOt)}
-                    disabled={activeOt.estado === 'Cerrada'}
+                    disabled={!esTerminadaEnTerreno(activeOt.estado)}
                     className={buttonClass('primary')}
                   >
-                    <CheckCircle className="h-4 w-4" aria-hidden="true" /> Enviar a cierre
+                    <CheckCircle className="h-4 w-4" aria-hidden="true" /> Completar OT
                   </button>
                 </div>
 
@@ -652,7 +652,7 @@ export default function ReportCenter({
                   
                   <button
                     onClick={() => openDevolutionModal(activeOt)}
-                    disabled={activeOt.estado === 'Cerrada' || activeOt.estado === 'Devuelta a ejecución'}
+                    disabled={!esTerminadaEnTerreno(activeOt.estado)}
                     className={buttonClass('danger', 'sm', 'shrink-0')}
                   >
                     <ArrowLeftRight className="h-4 w-4" aria-hidden="true" /> Devolver a terreno
@@ -861,11 +861,11 @@ export default function ReportCenter({
                     </div>
 
                     <div className="border-t border-slate-300 pt-3">
-                      {activeOt.estado === 'Cerrada' ? (
+                      {esCompletada(activeOt.estado) ? (
                         <>
                           <strong className="text-slate-950 block text-xs italic">Firma de Cierre Digital</strong>
                           <span className="text-emerald-700 block uppercase font-bold text-[8px] mt-0.5">Supervisor Autorizado</span>
-                          <span className="text-slate-900 block font-bold font-sans">{activeOt.jefeOM || activeUserName}</span>
+                          <span className="text-slate-900 block font-bold font-sans">{activeOt.completadaPor || activeOt.jefeOM || activeUserName}</span>
                           <span className="text-slate-400 block text-[7px]">Sello de Seguridad ORBI SECURE</span>
                         </>
                       ) : (
@@ -873,7 +873,7 @@ export default function ReportCenter({
                           <span className="border border-dashed border-slate-300 px-3 py-1.5 rounded bg-slate-50 text-[8px] uppercase font-bold tracking-wider">
                             Firma Pendiente
                           </span>
-                          <span className="text-[8px] text-slate-400 mt-1 block">Requiere "Enviar a Cierre"</span>
+                          <span className="text-[8px] text-slate-400 mt-1 block">Requiere "Completar OT"</span>
                         </div>
                       )}
                     </div>

@@ -1,6 +1,6 @@
 /**
  * Distintivos de estado (un solo estilo para toda la app).
- *  - StatusBadge: estado de una OT con su código SoftWrench ("Agendada · DAPPR").
+ *  - StatusBadge: estado de una OT con su código SoftWrench ("Programada · DAPPR").
  *  - Badge: distintivo genérico por tono (plazos, días de espera, prioridad).
  * Color solo por tokens (ok, warn, danger, info, accent) para que funcione en claro y oscuro.
  */
@@ -27,13 +27,15 @@ export const TONO_CODIGO: Record<SoftwrenchCode, Tono> = {
   INPROG: 'accent',
   HOLD: 'warn',
   FDCOMP: 'info',
+  RQARVW: 'danger',
   RSALOR: 'info',
-  CLOSED: 'neutral',
+  CLOSED: 'ok',
   CAN: 'neutral',
 };
 
 export function tonoEstado(estado: OTEstado | string): Tono {
   if (estado === 'Bloqueada' || estado === 'Devuelta a ejecución') return 'danger';
+  if (estado === 'Por asignar') return 'warn';
   const c = softwrenchCodeOf(estado);
   return c ? TONO_CODIGO[c] : 'neutral';
 }

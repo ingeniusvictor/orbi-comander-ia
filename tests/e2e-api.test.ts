@@ -1,12 +1,13 @@
 /**
  * MÓDULO 17A — Fase 4: prueba de punta a punta del piloto contra el servidor real (API + SQLite).
  *
- * Recorre los dos casos de referencia de Cantillana con cuatro usuarios reales:
+ * Recorre los dos casos de referencia de Cantillana con usuarios reales:
  *   1. Preventivo: el plan anual de inversores genera la OT → el técnico la ejecuta (llegada, AST,
- *      checklist con valores y fotos por pregunta, HH, evidencia) → Supervisor → Coordinador → Jefe O&M cierra.
- *   2. Correctivo: el supervisor crea la OT sobre el inversor C2 → el técnico la deja en espera de repuesto,
- *      consume el fusible de potencia desde el inventario de la planta y repara → el cierre exige la
- *      codificación de falla → se cierra.
+ *      checklist con valores y fotos por pregunta, HH, evidencia) → "Por revisar" → el supervisor la completa.
+ *   2. Correctivo: el supervisor crea la OT sobre el inversor C2 → el técnico la pausa por repuesto,
+ *      consume el fusible de potencia desde el inventario de la planta y repara → completar exige la
+ *      codificación de falla → se completa.
+ *   17G: flujo real (Por asignar, Pausada, Por revisar, Revisión QA, gasto extra, analista y centro de control).
  * Además comprueba que las reglas no se puedan saltar (un técnico no cierra, no toca OTs ajenas, etc.).
  *
  * Ejecutar: npx tsx --test tests/e2e-api.test.ts  (incluido en `npm test`)
@@ -38,6 +39,9 @@ const USERS = {
   supervisor: { username: 'mvaldes', role: 'SUPERVISOR_TERRENO', displayName: 'Mauricio Valdés', password: 'e2e-supervisor-1' },
   coordinador: { username: 'rgarces', role: 'COORDINADOR_OM', displayName: 'Rodolfo Garcés', password: 'e2e-coordinador-1' },
   jefe: { username: 'fsoto', role: 'JEFE_OM', displayName: 'Felipe Soto', password: 'e2e-jefe-12345' },
+  // 17G: roles nuevos
+  analista: { username: 'analista', role: 'ANALISTA_OM', displayName: 'Andrea Analista', password: 'e2e-analista-1' },
+  centro: { username: 'ccontrol', role: 'CENTRO_CONTROL', displayName: 'Carlos Centro', password: 'e2e-centro-123' },
 } as const;
 for (const u of Object.values(USERS)) createUser(db, u);
 db.exec('UPDATE users SET must_change_password = 0');
@@ -92,6 +96,8 @@ const tecnico = await login(USERS.tecnico);
 const supervisor = await login(USERS.supervisor);
 const coordinador = await login(USERS.coordinador);
 const jefe = await login(USERS.jefe);
+const analista = await login(USERS.analista);
+const centro = await login(USERS.centro);
 
 function ok(r: { status: number; body: any }, paso: string) {
   assert.equal(r.status, 200, `${paso}: ${r.body?.error ?? ''}`);
@@ -100,7 +106,7 @@ function ok(r: { status: number; body: any }, paso: string) {
 
 // ---------------- 1. Preventivo: MP anual de inversores ----------------
 
-test('Preventivo Cantillana: del plan anual a la OT cerrada', async (t) => {
+test('Preventivo Cantillana: del plan anual a la OT completada', async (t) => {
   let codigo = '';
 
   await t.test('el plan anual genera la OT 30 días antes de su fecha (una sola vez)', () => {
@@ -120,20 +126,21 @@ test('Preventivo Cantillana: del plan anual a la OT cerrada', async (t) => {
     assert.ok(ot.checklistExecution?.every(c => c.templateId === 'TPL-INV-A1'));
   });
 
-  await t.test('un técnico no puede cerrar ni saltarse la ejecución', async () => {
+  await t.test('un técnico no puede completar ni saltarse la ejecución', async () => {
     const ot = await tecnico.ot(codigo);
-    const r = await tecnico.patch(ot, {}, { to: 'Cerrada' });
-    assert.notEqual(r.status, 200);
+    for (const to of ['Completada', 'Cerrada', 'Por revisar'] as const) {
+      assert.notEqual((await tecnico.patch(ot, {}, { to })).status, 200, to);
+    }
   });
 
-  await t.test('llegada a planta, AST y comienzo de ejecución', async () => {
-    let ot = ok(await tecnico.patch(await tecnico.ot(codigo), { llegadaConfirmada: true, horaLlegadaSimulada: '08:10' }, { to: 'En terreno', comentario: 'Llegada a Cantillana' }), 'llegada');
-    ot = ok(await tecnico.patch(ot, { astFirmado: true, firmaEjecutorSimulada: 'Víctor León' }, { to: 'En ejecución', comentario: 'AST firmada' }), 'AST');
-    assert.equal(ot.estado, 'En ejecución');
+  await t.test('llegada a planta (inicia: En progreso) y AST', async () => {
+    let ot = ok(await tecnico.patch(await tecnico.ot(codigo), { llegadaConfirmada: true, horaLlegadaSimulada: '08:10' }, { to: 'En progreso', comentario: 'Llegada a Cantillana' }), 'llegada');
+    ot = ok(await tecnico.patch(ot, { astFirmado: true, firmaEjecutorSimulada: 'Víctor León' }), 'AST');
+    assert.equal(ot.estado, 'En progreso');
   });
 
-  await t.test('no puede marcarse ejecutada con el checklist incompleto', async () => {
-    const r = await tecnico.patch(await tecnico.ot(codigo), { hhReales: 2 }, { to: 'Finalizada' });
+  await t.test('no puede terminarse con el checklist incompleto', async () => {
+    const r = await tecnico.patch(await tecnico.ot(codigo), { hhReales: 2 }, { to: 'Por revisar' });
     assert.equal(r.status, 422);
     assert.match(r.body.error, /checklist/i);
   });
@@ -164,33 +171,28 @@ test('Preventivo Cantillana: del plan anual a la OT cerrada', async (t) => {
     assert.equal(updated.hhReales, 8, 'el servidor suma las HH');
   });
 
-  await t.test('ejecutada en terreno (FDCOMP) y revisión en cadena hasta el cierre', async () => {
-    let ot = ok(await tecnico.patch(await tecnico.ot(codigo), { propuestaCierreTerreno: true }, { to: 'Finalizada', comentario: 'Trabajo terminado' }), 'ejecutada');
+  await t.test('17G: terminada en terreno ("Por revisar") y el supervisor la completa en un paso', async () => {
+    let ot = ok(await tecnico.patch(await tecnico.ot(codigo), { propuestaCierreTerreno: true }, { to: 'Por revisar', comentario: 'Trabajo terminado' }), 'terminada');
     assert.equal(ot.avance, 100);
 
-    // El técnico no puede firmar como supervisor
+    // El técnico no puede firmar como supervisor ni completar
     const falsa = await tecnico.patch(ot, { approvals: [{ rol: 'Supervisor', nombre: 'x', fecha: 'x' }] });
     assert.equal(falsa.status, 403);
+    assert.equal((await tecnico.patch(ot, {}, { to: 'Completada' })).status, 422);
+    // Coordinación no completa lo que está en revisión del supervisor
+    assert.equal((await coordinador.patch(await coordinador.ot(codigo), {}, { to: 'Completada' })).status, 422);
 
-    ot = await supervisor.ot(codigo);
-    ot = ok(await supervisor.patch(ot, { approvals: [{ rol: 'Supervisor', nombre: '', fecha: '' }] }, { to: 'En revisión Coordinador', comentario: 'Revisado en terreno' }), 'supervisor');
-    ot = ok(await coordinador.patch(ot, { approvals: [...ot.approvals!, { rol: 'Coordinador', nombre: '', fecha: '' }] }, { to: 'Pendiente aprobación Jefe O&M', comentario: 'Documentación conforme' }), 'coordinador');
-    ot = ok(await jefe.patch(ot, { approvals: [...ot.approvals!, { rol: 'JefeOM', nombre: '', fecha: '' }] }, { to: 'Cerrada', comentario: 'Cierre final' }), 'jefe');
-
-    assert.equal(ot.estado, 'Cerrada');
-    assert.deepEqual(ot.approvals!.map(a => a.nombre), ['Mauricio Valdés', 'Rodolfo Garcés', 'Felipe Soto'], 'firmas con el usuario real');
+    ot = ok(await supervisor.patch(await supervisor.ot(codigo), { completadaPor: 'Otro' } as Partial<OT>, { to: 'Completada', comentario: 'Revisado en terreno' }), 'supervisor');
+    assert.equal(ot.estado, 'Completada');
+    assert.equal(ot.completadaPor, 'Mauricio Valdés', 'lo fija el servidor con el usuario real');
+    assert.deepEqual(ot.approvals!.map(a => `${a.rol}:${a.nombre}`), ['Supervisor:Mauricio Valdés']);
     const pasos = ot.lifecycleHistory!.map(h => `${h.estadoNuevo} · ${h.usuario}`);
-    assert.deepEqual(pasos.slice(-6), [
-      'En terreno · Víctor León',
-      'En ejecución · Víctor León',
-      'Finalizada · Víctor León',
-      'En revisión Coordinador · Mauricio Valdés',
-      'Pendiente aprobación Jefe O&M · Rodolfo Garcés',
-      'Cerrada · Felipe Soto',
-    ]);
+    assert.deepEqual(pasos.slice(-3), ['En progreso · Víctor León', 'Por revisar · Víctor León', 'Completada · Mauricio Valdés']);
+    // El jefe de terreno la ve completada
+    assert.equal((await jefe.ot(codigo)).estado, 'Completada');
   });
 
-  await t.test('una OT cerrada solo la reabre el Jefe O&M', async () => {
+  await t.test('una OT completada solo la reabre el Jefe de terreno', async () => {
     const ot = await supervisor.ot(codigo);
     assert.notEqual((await supervisor.patch(ot, {}, { to: 'Reabierta' })).status, 200);
   });
@@ -198,7 +200,7 @@ test('Preventivo Cantillana: del plan anual a la OT cerrada', async (t) => {
 
 // ---------------- 2. Correctivo: tarjeta de control del inversor central C2 ----------------
 
-test('Correctivo Cantillana: falla del inversor C2, repuesto y cierre codificado', async (t) => {
+test('Correctivo Cantillana: falla del inversor C2, repuesto y término codificado', async (t) => {
   const codigo = 'OT-E2E-C2-001';
 
   await t.test('el técnico no puede crear OTs; el supervisor sí', async () => {
@@ -213,12 +215,14 @@ test('Correctivo Cantillana: falla del inversor C2, repuesto y cierre codificado
     const r = await supervisor.send('/ots', 'POST', { ot: nueva });
     assert.equal(r.status, 201);
     assert.equal(r.body.ot.lifecycleHistory[0].usuario, 'Mauricio Valdés');
+    // 17G: con técnico y sin fecha programada nace "Asignada" (sin aprobación previa)
+    assert.equal(r.body.ot.estado, 'Asignada');
   });
 
-  await t.test('en terreno se detecta que falta el repuesto: espera con motivo codificado', async () => {
-    let ot = ok(await tecnico.patch(await tecnico.ot(codigo), { llegadaConfirmada: true }, { to: 'En terreno' }), 'llegada');
-    assert.notEqual((await tecnico.patch(ot, {}, { to: 'Bloqueada' })).status, 200, 'sin motivo no entra en espera');
-    ot = ok(await tecnico.patch(ot, {}, { to: 'En espera de repuesto', comentario: 'Tarjeta no está en el vehículo' }), 'espera');
+  await t.test('en terreno se detecta que falta el repuesto: pausa con motivo codificado', async () => {
+    let ot = ok(await tecnico.patch(await tecnico.ot(codigo), { llegadaConfirmada: true }, { to: 'En progreso' }), 'llegada');
+    assert.notEqual((await tecnico.patch(ot, {}, { to: 'Pausada' })).status, 200, 'sin motivo no se pausa');
+    ot = ok(await tecnico.patch(ot, { motivoEsperaCodigo: 'REPUESTO' }, { to: 'Pausada', comentario: 'Tarjeta no está en el vehículo' }), 'pausa');
     assert.equal(ot.motivoEsperaCodigo, 'REPUESTO');
   });
 
@@ -247,8 +251,8 @@ test('Correctivo Cantillana: falla del inversor C2, repuesto y cierre codificado
     assert.equal(visto.stockActual, antes - 1);
   });
 
-  await t.test('reparación, evidencia y HH; el cierre exige la codificación de falla', async () => {
-    let ot = ok(await tecnico.patch(await tecnico.ot(codigo), { repuestos: ['Fusible de Inversor Central 250A 1000V'] }, { to: 'En ejecución', comentario: 'Llegó el repuesto' }), 'reanudar');
+  await t.test('reparación, evidencia y HH; completar exige la codificación de falla', async () => {
+    let ot = ok(await tecnico.patch(await tecnico.ot(codigo), { repuestos: ['Fusible de Inversor Central 250A 1000V'] }, { to: 'En progreso', comentario: 'Llegó el repuesto' }), 'reanudar');
     const antes = await tecnico.photo(codigo);
     const despues = await tecnico.photo(codigo);
     ot = ok(await tecnico.patch(ot, {
@@ -258,15 +262,15 @@ test('Correctivo Cantillana: falla del inversor C2, repuesto y cierre codificado
       ],
       laborLines: [{ id: 'c-hh', tecnico: 'Víctor León', fecha: '2027-10-05', horaInicio: '09:00', horaFin: '12:00', horas: 3 }],
       diagnosticoFinalTerreno: 'Fusible de potencia 250A quemado. Reemplazado; inversor operando.',
-    }, { to: 'Finalizada', comentario: 'Inversor C2 en servicio' }), 'ejecutada');
+    }, { to: 'Por revisar', comentario: 'Inversor C2 en servicio' }), 'terminada');
 
-    const sinCodigo = await supervisor.patch(await supervisor.ot(codigo), {}, { to: 'Cerrada' });
+    const sinCodigo = await supervisor.patch(await supervisor.ot(codigo), {}, { to: 'Completada' });
     assert.equal(sinCodigo.status, 422);
     assert.match(sinCodigo.body.error, /codificación de falla/);
 
     ot = ok(await tecnico.patch(await tecnico.ot(codigo), { codigoFalla: { problema: 'INV-OFF', causa: 'FUSIBLE', accion: 'REEMPLAZO' } }), 'codificación');
-    ot = ok(await supervisor.patch(await supervisor.ot(codigo), {}, { to: 'Cerrada', comentario: 'Correctivo cerrado' }), 'cierre');
-    assert.equal(ot.estado, 'Cerrada');
+    ot = ok(await supervisor.patch(await supervisor.ot(codigo), {}, { to: 'Completada', comentario: 'Correctivo completado' }), 'completar');
+    assert.equal(ot.estado, 'Completada');
     assert.equal(ot.hhReales, 3);
     assert.deepEqual(ot.codigoFalla, { problema: 'INV-OFF', causa: 'FUSIBLE', accion: 'REEMPLAZO' });
   });
@@ -304,7 +308,9 @@ test('17B: el técnico crea un correctivo de seguimiento desde un hallazgo y que
   assert.equal(creada.status, 201, creada.body?.error);
   const seg = creada.body.ot as OT;
   assert.equal(seg.tipo, 'Correctiva');
-  assert.equal(seg.estado, 'Nueva');
+  // 17G: llega "Por asignar" al supervisor de la planta (sin aprobación previa)
+  assert.equal(seg.estado, 'Por asignar');
+  assert.ok(seg.supervisor, 'con el supervisor de la planta');
   assert.equal(seg.otOrigen, origen.codigo);
   assert.equal(seg.plantaId, origen.plantaId);
   assert.equal(seg.responsable, '');
@@ -325,9 +331,10 @@ test('17B: el técnico crea un correctivo de seguimiento desde un hallazgo y que
   assert.equal(intento.status, 200);
   assert.ok((await tecnico.ot(origen.codigo)).otsSeguimiento?.includes(seg.codigo));
 
-  // Coordinación lo ve y puede asignarlo
-  const paraCoord = await coordinador.ot(seg.codigo);
-  ok(await coordinador.patch(paraCoord, { responsable: 'Víctor León' }), 'asignar correctivo');
+  // El supervisor lo asigna desde "Por asignar"
+  const paraSup = await supervisor.ot(seg.codigo);
+  const asignada = ok(await supervisor.patch(paraSup, { responsable: 'Víctor León', tecnicoAsignado: 'Víctor León' }, { to: 'Asignada', comentario: 'Asignada a Víctor' }), 'asignar correctivo');
+  assert.equal(asignada.estado, 'Asignada');
 });
 
 test('17B: reglas del correctivo de seguimiento', async () => {
@@ -349,63 +356,125 @@ test('17B: reglas del correctivo de seguimiento', async () => {
   assert.equal((await tecnico.send('/ots', 'POST', { ot: { ...ajenaSeg, codigo: newFollowUpCode(), otOrigen: 'NO-EXISTE' } })).status, 404);
 });
 
-test('17B: aprobación del correctivo y marca de cobrable con autor', async () => {
-  const seg = ((await coordinador.get('/ots')).ots as OT[]).find(o => o.otOrigen === '26-29221' && o.estado === 'Nueva')
-    ?? (() => { throw new Error('falta un correctivo por aprobar'); })();
-  // El supervisor no aprueba; el técnico no marca cobrable
-  assert.equal((await supervisor.patch(seg, { responsable: 'Víctor León' }, { to: 'Asignada' })).status, 422);
-  const segTec = await tecnico.ot(seg.codigo);
-  assert.equal((await tecnico.patch(segTec, { cobrable: true })).status, 403);
+// ---------------- 17G: flujo real de OTs ----------------
+
+/** OT nueva mínima (sin checklist, fotos ni AST) para recorrer el flujo. */
+function otNueva(codigo: string, extra: Partial<OT> = {}): OT {
+  return {
+    codigo, plantaId: 'ORBI-PV-058', plantaNombre: 'Cantillana', activo: 'Cerco perimetral', tipo: 'Inspección', prioridad: 'Media', criticidad: 'Media',
+    responsable: 'Víctor León', fechaInicio: '2027-10-01', fechaLimite: '2027-10-10', estado: 'Nueva',
+    avance: 0, hhEstimadas: 2, hhReales: 0, observaciones: 'Inspección de cerco', origen: 'Supervisor Terreno', impacto: 'Bajo',
+    riesgoDisponibilidad: 'No aplica', requiereEvidencia: false, requiereChecklist: false, requiereAST: false,
+    ...extra,
+  } as unknown as OT;
+}
+const horas = (id: string) => ({ laborLines: [{ id, tecnico: 'Víctor León', fecha: '2027-10-02', horaInicio: '08:00', horaFin: '10:00', horas: 2 }] });
+
+test('17G: supervisor crea con técnico → el técnico la ve → En progreso ↔ Pausada → Por revisar → supervisor Completada', async () => {
+  const codigo = 'OT-17G-FLUJO-01';
+  const creada = await supervisor.send('/ots', 'POST', { ot: otNueva(codigo, { estado: 'Nueva' }) });
+  assert.equal(creada.status, 201, creada.body?.error);
+  assert.equal(creada.body.ot.estado, 'Asignada', 'nace asignada aunque el cliente pida "Nueva"');
+
+  let ot = await tecnico.ot(codigo);
+  assert.ok(ot, 'el técnico ve su OT');
+  ot = ok(await tecnico.patch(ot, {}, { to: 'En progreso', comentario: 'Inicio' }), 'en progreso');
+  const sinMotivo = await tecnico.patch(ot, {}, { to: 'Pausada' });
+  assert.equal(sinMotivo.status, 422, 'pausar sin motivo falla');
+  ot = ok(await tecnico.patch(ot, { motivoEsperaCodigo: 'CLIMA' }, { to: 'Pausada', comentario: 'Viento fuerte' }), 'pausada');
+  ot = ok(await tecnico.patch(ot, {}, { to: 'En progreso', comentario: 'Reanuda' }), 'reanuda');
+  assert.equal(ot.motivoEsperaCodigo, undefined);
+  ot = ok(await tecnico.patch(ot, horas('hh-17g-1'), { to: 'Por revisar', comentario: 'Terminado' }), 'por revisar');
+  assert.equal((await tecnico.patch(ot, {}, { to: 'Completada' })).status, 422, 'el técnico no completa');
+
+  ot = ok(await supervisor.patch(await supervisor.ot(codigo), {}, { to: 'Completada' }), 'completada');
+  assert.equal(ot.completadaPor, 'Mauricio Valdés');
+  assert.equal((await jefe.ot(codigo)).estado, 'Completada', 'el jefe de terreno la ve completada');
+});
+
+test('17G: camino QA — el técnico termina en Revisión QA con comentario; coordinación devuelve; el analista completa', async () => {
+  const codigo = 'OT-17G-QA-01';
+  assert.equal((await supervisor.send('/ots', 'POST', { ot: otNueva(codigo) })).status, 201);
+  let ot = ok(await tecnico.patch(await tecnico.ot(codigo), horas('hh-qa-1'), { to: 'En progreso' }), 'en progreso');
+  assert.equal((await tecnico.patch(ot, {}, { to: 'Revisión QA' })).status, 422, 'sin comentario no pasa a QA');
+  ot = ok(await tecnico.patch(ot, { motivoQA: 'texto del cliente' } as Partial<OT>, { to: 'Revisión QA', comentario: 'Poste del cerco con corrosión estructural' }), 'QA');
+  assert.equal(ot.motivoQA, 'Poste del cerco con corrosión estructural', 'el motivo viene del comentario de la transición');
+
+  // Centro de control no resuelve QA; coordinación la devuelve con motivo
+  assert.equal((await centro.patch(await centro.ot(codigo), {}, { to: 'Completada' })).status, 422);
+  assert.equal((await coordinador.patch(await coordinador.ot(codigo), {}, { to: 'Devuelta a ejecución' })).status, 422, 'devolver exige motivo');
+  ot = ok(await coordinador.patch(await coordinador.ot(codigo), {}, { to: 'Devuelta a ejecución', comentario: 'Medir espesor del poste' }), 'devuelta');
+  assert.equal(ot.motivoDevolucion, 'Medir espesor del poste');
+
+  ot = ok(await tecnico.patch(await tecnico.ot(codigo), {}, { to: 'Revisión QA', comentario: 'Espesor 2 mm; requiere reemplazo' }), 'QA otra vez');
+  ot = ok(await analista.patch(await analista.ot(codigo), {}, { to: 'Completada', comentario: 'Se crea correctivo aparte' }), 'analista completa');
+  assert.equal(ot.estado, 'Completada');
+  assert.equal(ot.approvals!.at(-1)?.rol, 'Revisión QA');
+  assert.equal(ot.approvals!.at(-1)?.nombre, 'Andrea Analista');
+  assert.equal(ot.lifecycleHistory!.at(-1)?.usuario, 'Andrea Analista');
+});
+
+test('17G: gasto extra — nace "Nueva" y solo jefatura la aprueba; cobrable con autor', async () => {
+  const codigo = 'OT-17G-GASTO-01';
+  const creada = await coordinador.send('/ots', 'POST', { ot: otNueva(codigo, { responsable: '', requiereAprobacionJefatura: true }) });
+  assert.equal(creada.status, 201);
+  assert.equal(creada.body.ot.estado, 'Nueva');
+  let ot = creada.body.ot as OT;
+  // Ni coordinación ni supervisión aprueban; el técnico no marca cobrable
+  assert.equal((await coordinador.patch(await coordinador.ot(codigo), { responsable: 'Víctor León' }, { to: 'Asignada' })).status, 422);
+  assert.equal((await supervisor.patch(await supervisor.ot(codigo), { responsable: 'Víctor León' }, { to: 'Asignada' })).status, 422);
   // Coordinación marca cobrable: el servidor registra quién y cuándo (aunque el cliente intente otro autor)
-  let ot = ok(await coordinador.patch(await coordinador.ot(seg.codigo),
+  ot = ok(await coordinador.patch(await coordinador.ot(codigo),
     { cobrable: true, cobrableReferencia: 'OC 4500123', cobrableDetalle: { por: 'Otro', fecha: '2000-01-01' } } as Partial<OT>), 'cobrable');
-  assert.equal(ot.cobrable, true);
   assert.equal(ot.cobrableDetalle?.por, 'Rodolfo Garcés');
   assert.ok(ot.historialCambios?.some(h => h.accion === 'Cobro' && /OC 4500123/.test(h.detalle)));
-  // Aprobar sin técnico: rechazado; con técnico: aprobado con autor
-  assert.equal((await coordinador.patch(ot, { responsable: '', tecnicoAsignado: '' }, { to: 'Asignada' })).status, 422);
-  ot = ok(await coordinador.patch(ot, { responsable: 'Víctor León', tecnicoAsignado: 'Víctor León' }, { to: 'Asignada' }), 'aprobar');
-  assert.equal(ot.aprobadaPor, 'Rodolfo Garcés');
+  // El jefe de terreno aprueba (sin técnico queda "Por asignar")
+  ot = ok(await jefe.patch(ot, {}, { to: 'Por asignar', comentario: 'Gasto aprobado' }), 'aprobar');
+  assert.equal(ot.aprobadaPor, 'Felipe Soto');
   assert.ok(ot.fechaAprobacion);
 });
 
-test('17B: cola de cierre — firmas por etapa hechas con firmarEtapa y validadas por el servidor', async () => {
-  const { firmarEtapa, colaDeCierre } = await import('../src/domain/cierre');
-  const codigo = 'OT-E2E-CIERRE-01';
-  const nueva = {
-    codigo, plantaId: 'ORBI-PV-058', plantaNombre: 'Cantillana', activo: 'Cerco perimetral', tipo: 'Inspección', prioridad: 'Media', criticidad: 'Media',
-    responsable: 'Víctor León', supervisor: 'Mauricio Valdés', fechaInicio: '2027-10-01', fechaLimite: '2027-10-10', estado: 'Programada',
-    avance: 0, hhEstimadas: 2, hhReales: 0, observaciones: 'Inspección de cerco', origen: 'Supervisor Terreno', impacto: 'Bajo',
-    riesgoDisponibilidad: 'No aplica', requiereEvidencia: false, requiereChecklist: false, requiereAST: false,
-  } as unknown as OT;
-  assert.equal((await supervisor.send('/ots', 'POST', { ot: nueva })).status, 201);
-  let ot = ok(await tecnico.patch(await tecnico.ot(codigo), {}, { to: 'En ejecución' }), 'en ejecución');
-  ot = ok(await tecnico.patch(ot, { laborLines: [{ id: 'hh-c1', tecnico: 'Víctor León', fecha: '2027-10-02', horaInicio: '08:00', horaFin: '10:00', horas: 2 }] }), 'HH');
-  ot = ok(await tecnico.patch(ot, {}, { to: 'Finalizada' }), 'ejecutada');
+test('17G: el analista crea sin técnico → "Por asignar" con el supervisor de la planta → el supervisor asigna', async () => {
+  const codigo = 'OT-17G-ANALISTA-01';
+  const planta = ((await analista.get('/collections')).collections['orbi_om_db_plantas']?.data as { id: string; supervisor?: string }[] | undefined)
+    ?.find(p => p.id === 'ORBI-PV-058');
+  const creada = await analista.send('/ots', 'POST', { ot: otNueva(codigo, { responsable: '', supervisor: '', tipo: 'Correctiva', origen: 'Analista O&M', observaciones: 'Caída de producción en el inversor 12 (riesgo de multa)' }) });
+  assert.equal(creada.status, 201, creada.body?.error);
+  assert.equal(creada.body.ot.estado, 'Por asignar');
+  if (planta?.supervisor) assert.equal(creada.body.ot.supervisor, planta.supervisor);
+  // El analista lee todas las OTs; no asigna ni ejecuta
+  assert.ok(((await analista.get('/ots')).ots as OT[]).length > 5);
+  assert.equal((await analista.patch(await analista.ot(codigo), { responsable: 'Víctor León' }, { to: 'En progreso' })).status, 422);
+  const ot = ok(await supervisor.patch(await supervisor.ot(codigo), { responsable: 'Víctor León', tecnicoAsignado: 'Víctor León', fechaProgramada: '2027-10-08' }, { to: 'Programada', comentario: 'Asignada a Víctor' }), 'asignar');
+  assert.equal(ot.estado, 'Programada');
+  assert.ok(await tecnico.ot(codigo), 'el técnico la ve al quedar asignada');
+});
 
-  const enCola = (ots: OT[]) => colaDeCierre(ots, '2027-10-05').find(f => f.ot.codigo === codigo);
-  assert.equal(enCola([ot])?.etapa, 'Supervisor');
+test('17G: centro de control crea una emergencia asignada al técnico, pero no la completa ni aprueba gastos', async () => {
+  const codigo = 'OT-17G-CC-01';
+  const creada = await centro.send('/ots', 'POST', { ot: otNueva(codigo, { tipo: 'Emergencia', prioridad: 'Crítica', origen: 'Centro de Control', observaciones: 'Reconectador abierto (sábado 03:10)' }) });
+  assert.equal(creada.status, 201, creada.body?.error);
+  assert.equal(creada.body.ot.estado, 'Asignada');
+  let ot = ok(await tecnico.patch(await tecnico.ot(codigo), {}, { to: 'En progreso' }), 'en progreso');
+  ot = ok(await tecnico.patch(ot, { ...horas('hh-cc-1'), diagnosticoFinalTerreno: 'Rayo en línea; se repuso el reconectador', codigoFalla: { problema: 'RED', causa: 'EXTERNA', accion: 'REINICIO' } }, { to: 'Por revisar' }), 'por revisar');
+  assert.equal((await centro.patch(await centro.ot(codigo), {}, { to: 'Completada' })).status, 422, 'centro de control no completa');
+  assert.equal((await centro.patch(await centro.ot(codigo), {}, { to: 'Por revisar' })).status, 200, 'sin cambio de estado no falla');
+  const gasto = await centro.send('/ots', 'POST', { ot: otNueva('OT-17G-CC-02', { requiereAprobacionJefatura: true }) });
+  assert.equal(gasto.body.ot.estado, 'Nueva');
+  assert.equal((await centro.patch(gasto.body.ot, {}, { to: 'Asignada' })).status, 422, 'centro de control no aprueba');
+  // Centro de control no ejecuta: no puede marcar terminada una OT
+  const otra = await centro.send('/ots', 'POST', { ot: otNueva('OT-17G-CC-03') });
+  const enProg = ok(await tecnico.patch(await tecnico.ot('OT-17G-CC-03'), horas('hh-cc-3'), { to: 'En progreso' }), 'en progreso 2');
+  assert.equal(otra.status, 201);
+  assert.equal((await centro.patch(await centro.ot(enProg.codigo), {}, { to: 'Por revisar' })).status, 422);
+});
 
-  const firmar = async (c: Client, rol: Parameters<typeof firmarEtapa>[1]['rol'], nombre: string) => {
-    const actual = await c.ot(codigo);
-    const r = firmarEtapa(actual, { usuario: nombre, rol });
-    if (r.ok === false) throw new Error(r.error);
-    const { approvals, historialCambios, comentarioSupervisor, comentarioCoordinador, comentarioJefeOM, fechaCierre } = r.ot;
-    return ok(await c.patch(actual, { approvals, historialCambios, comentarioSupervisor, comentarioCoordinador, comentarioJefeOM, fechaCierre },
-      { to: r.ot.estado }), `firma ${rol}`);
-  };
-  // El coordinador no puede saltarse al supervisor firmando como Jefe
-  assert.equal(firmarEtapa(await jefe.ot(codigo), { usuario: 'x', rol: 'SUPERVISOR_TERRENO' }).ok, true);
-  assert.equal(firmarEtapa({ ...(await jefe.ot(codigo)), estado: 'Pendiente aprobación Jefe O&M' }, { usuario: 'x', rol: 'COORDINADOR_OM' }).ok, false);
-
-  ot = await firmar(supervisor, 'SUPERVISOR_TERRENO', 'Mauricio Valdés');
-  assert.equal(ot.estado, 'En revisión Coordinador');
-  ot = await firmar(coordinador, 'COORDINADOR_OM', 'Rodolfo Garcés');
-  assert.equal(ot.estado, 'Pendiente aprobación Jefe O&M');
-  ot = await firmar(jefe, 'JEFE_OM', 'Felipe Soto');
-  assert.equal(ot.estado, 'Cerrada');
-  assert.deepEqual(ot.approvals!.map(a => `${a.rol}:${a.nombre}`), ['Supervisor:Mauricio Valdés', 'Coordinador:Rodolfo Garcés', 'JefeOM:Felipe Soto']);
-  assert.ok(ot.fechaCierre);
+test('17G: el técnico no completa, no aprueba ni crea OTs', async () => {
+  const codigo = 'OT-17G-TEC-01';
+  assert.equal((await tecnico.send('/ots', 'POST', { ot: otNueva('OT-17G-TEC-X') })).status, 403);
+  assert.equal((await jefe.send('/ots', 'POST', { ot: otNueva(codigo, { requiereAprobacionJefatura: true }) })).status, 201);
+  const ot = await tecnico.ot(codigo);
+  assert.equal((await tecnico.patch(ot, {}, { to: 'Asignada' })).status, 422, 'no aprueba gasto extra');
 });
 
 test('17E: número de PT desde el servidor (sin portal: numeración local, nunca repetida)', async () => {

@@ -14,7 +14,7 @@ import { notify } from './Toaster';
 import { Printer, X, Copy } from 'lucide-react';
 import { Planta, OT, HSEFinding, PlanPreventivo } from '../types';
 import { getBIWorkOrderRecords, BIWorkOrderRecord } from '../data/biDataBridge';
-import { softwrenchCodeOf } from '../domain/otStateMachine';
+import { esCompletada, esTerminadaEnTerreno, softwrenchCodeOf } from '../domain/otStateMachine';
 import Button from './ui/Button';
 import StatusBadge, { Badge, type Tono } from './ui/StatusBadge';
 
@@ -181,8 +181,8 @@ export default function InsightReportPrintView({
   const totalWO = filteredRecords.length;
   // Agrupación por códigos SoftWrench
   const swCode = (r: BIWorkOrderRecord) => softwrenchCodeOf(r.estado);
-  const countCerradas = filteredRecords.filter(r => swCode(r) === 'CLOSED').length;
-  const countEjecutadas = filteredRecords.filter(r => swCode(r) === 'FDCOMP' || swCode(r) === 'RSALOR').length;
+  const countCerradas = filteredRecords.filter(r => esCompletada(r.estado)).length;
+  const countEjecutadas = filteredRecords.filter(r => esTerminadaEnTerreno(r.estado)).length;
   const countEnCampo = filteredRecords.filter(r => ['RTBSCH', 'DAPPR', 'INPROG', 'HOLD'].includes(swCode(r) || '')).length;
   const countDevueltas = filteredRecords.filter(r => r.estado === 'Devuelta a ejecución' || r.estado === 'Reabierta').length;
   const pct = (n: number) => (filteredRecords.length > 0 ? Math.round((n / filteredRecords.length) * 100) : 0);
@@ -563,7 +563,7 @@ INDICADORES PRINCIPALES
 
         {/* Firmas (en blanco: se firman sobre el documento impreso) */}
         <div className="no-break-inside mt-12 grid grid-cols-1 gap-8 border-t border-line pt-10 text-center text-sm sm:grid-cols-3 print:grid-cols-3">
-          {['Técnico responsable', 'Supervisor', 'Jefe O&M'].map(cargo => (
+          {['Técnico responsable', 'Supervisor', 'Jefe de terreno'].map(cargo => (
             <div key={cargo} className="space-y-2">
               <div className="mx-auto h-12 w-44 border-b border-ink-subtle" />
               <p className="font-medium text-ink">{cargo}</p>
