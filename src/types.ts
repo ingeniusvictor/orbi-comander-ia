@@ -243,7 +243,7 @@ export interface OT {
   /** 17D: alarmas de VCOM que originaron este correctivo (o que se le agregaron por ser del mismo equipo). */
   alarmasOrigen?: { id: string; systemKey: string; severidad: 'normal' | 'high' | 'critical'; titulo: string; inicio: string; equipo?: string }[];
   /** 17C: OT importada desde SoftWrench (número, estado de origen y enlace para consultarla allá). */
-  softwrench?: { wonum: string; workorderid?: number; estado: string; enlace?: string; importadoEl: string };
+  softwrench?: { wonum: string; workorderid?: number; estado: string; enlace?: string; importadoEl: string; /** Fecha programada en SoftWrench en la última extracción. */ programada?: string };
   /** 17B: fecha objetivo del contrato (preventivos) y último día en que aún se cumple (objetivo + margen). */
   fechaObjetivo?: string;
   fechaObjetivoLimite?: string;

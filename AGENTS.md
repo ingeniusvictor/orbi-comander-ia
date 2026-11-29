@@ -570,6 +570,17 @@ Before approving any subsequent build or turn, verify the following 12 test path
 - **Pendiente (operación/TI):** acrónimo oficial de cada planta y confirmar el formato del código con un PT real.
 - **Regla nueva para agentes:** no reintroducir datos de demo que se escriban solos al abrir un módulo, ni valores inventados para firmas, aprobaciones o evidencias.
 
+### MÓDULO 17F — REDISEÑO TIPO SOFTWRENCH Y REVISIÓN DE CALIDAD (HECHO)
+- **Decisión:** el personal viene de SoftWrench: misma estructura (lista en tabla con filtros por columna, ficha "Editar OT" con pestañas), mejorada. Guía: `docs/DISENO_SOFTWRENCH.md`.
+- **Tema claro por defecto**, oscuro con `ThemeToggle` (clase `tema-oscuro` en `<html>`, clave `orbi_tema`). Menú lateral agrupado (Trabajo, Seguimiento, Recursos, Más), plegable (`orbi_menu_plegado`) y con desplazamiento propio.
+- **Componentes compartidos** en `src/components/ui/`: `PageHeader`, `Button`, `DataGrid` (filtros, orden, columnas, selección, CSV), `Tabs`, `FormSection`/`Field` (`inputClass`, `selectClass`), `StatusBadge`/`Badge` (estado + código SoftWrench). Indicadores con `Kpi` de `TableroPlazos.tsx`.
+- **OT Center:** `TablaOTs.tsx` (vistas guardadas `orbi_ot_vistas_v1`) y `FichaOT.tsx` (Detalle, Checklist, Horas, Bitácora, Evidencias, Permisos, Repuestos, Relacionadas; Anterior/Siguiente; estado solo por `transitionOT`). `initialFilters.bandeja` abre Por aprobar / Cola de cierre / Plazos desde Inicio.
+- **Programación:** `ProgramacionPanel.tsx` (Mes/Semana/Día/Lista con fechas reales; sin técnico ni supervisor por defecto). **Indicadores:** `InsightCenter.tsx` (vencidas contra la fecha de hoy; sin reporte inventado si no hay IA). **Vista Terreno** dividida en `src/components/terreno/`.
+- **Capturas:** `npm run capturas` (compila) o `npm run capturas:dev` (`CAPTURAS_PORT`, `CAPTURAS_DIR`, `CAPTURAS_TEMA=oscuro`); recorrido completo en `tests/capturas/pantallas.spec.ts`. Copias reducidas en el repositorio: `docs/auditoria-ux/r2/` (antes, claro, oscuro); las carpetas `r2-*` de trabajo no se suben.
+- **Calidad y seguridad (QA):** reglas de PTW por rol en el servidor (`validarEscrituraPtw`), técnico sin lectura de personal/planificación/flota/planes, bloqueo solo lo levanta supervisión, cuotas de fotos, límites en numeración PT y auditoría, CSP y HSTS en producción, portal mal configurado no emite números locales, alarmas por planta con aviso, cola sin señal que rebasa versiones (`rebasarSiguientes`) y no pierde fotos. Pruebas: `tests/qa-*.test.ts`, `tests/sincronizacion.test.ts`, `tests/seguridad.test.ts`.
+- **Pendiente:** clientes con acceso solo a sus OTs (`LECTURA_CLIENTE`), conflictos de inventario por lista completa, aviso al cerrar sesión con cambios pendientes, "Carga de técnicos" con estilo antiguo, diálogos con `confirm()`/`window.prompt` (Organigrama, Flota, motivo de espera en Programación), datos demo que se escriben solos en SharePoint/HSE/Inventario.
+- **Regla para agentes:** pantallas nuevas con `PageHeader` + componentes de `ui/` y tokens; revisar en ambos temas con `capturas:dev` antes de terminar.
+
 ## 6. DEVELOPMENT RULES (FOR ALL AGENTS)
 
 1. **Keep it Local & Safe:** Continue using robust LocalStorage-backed state synchronization. DO NOT implement real database calls or actual OAuth modules unless explicitly requested.

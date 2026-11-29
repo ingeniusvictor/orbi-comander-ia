@@ -5,8 +5,21 @@
 
 import React, { useState, useEffect } from 'react';
 import { notify } from './Toaster';
+import Button, { buttonClass } from './ui/Button';
+import { Badge, type Tono } from './ui/StatusBadge';
+import { inputClass, selectClass, textareaClass } from './ui/FormSection';
+
+const TONO_PTW: Record<string, Tono> = {
+  'Pendiente apertura': 'info',
+  'Apertura firmada': 'info',
+  'En ejecución': 'warn',
+  'En revisión supervisor': 'accent',
+  Aprobado: 'ok',
+  'Rechazado / corregir': 'danger',
+};
 import { api, isNetworkError } from '../data/serverSync';
 import {
+  CheckCircle2,
   FileText,
   Search,
   Plus,
@@ -497,114 +510,78 @@ export default function PTWCenter({
 
   return (
     <div className="space-y-6">
-      
-      {/* TÍTULO PRINCIPAL DE LA VISTA */}
-      <div className="bg-slate-900/40 border border-slate-800 p-5 rounded-2xl flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
-        <div>
-          <h2 className="text-xl font-bold text-white mt-1 flex items-center gap-2">
-            <ShieldAlert className="h-5.5 w-5.5 text-emerald-400" /> PTW Center — Permisos de Trabajo Seguro
-          </h2>
-          <p className="text-xs text-slate-400 mt-1">
-            Gestión digital integrada de permisos (PTS) y análisis de riesgo AST vinculados directamente a las órdenes de trabajo.
+
+      {/* ENCABEZADO DE SECCIÓN (la página ya tiene título: Órdenes de trabajo) */}
+      <div className="flex flex-col items-start justify-between gap-4 md:flex-row md:items-end">
+        <div className="min-w-0">
+          <h2 className="text-lg font-semibold text-ink">Permisos de trabajo (PT/AST)</h2>
+          <p className="mt-1 max-w-3xl text-sm text-ink-muted">
+            Permisos de trabajo y análisis de seguridad (AST) ligados a las órdenes de trabajo, con firmas de apertura y cierre.
           </p>
         </div>
 
         {isSupervisor && (
-          <button
-            onClick={() => setIsCreating(true)}
-            className="px-4 py-2 bg-emerald-500 hover:bg-emerald-600 text-slate-950 font-bold font-mono text-xs rounded-xl flex items-center gap-1.5 transition-all shadow-lg"
-          >
-            <PlusCircle className="h-4 w-4" /> Crear permiso de trabajo
-          </button>
+          <Button variant="primary" icon={<PlusCircle />} onClick={() => setIsCreating(true)}>
+            Crear permiso de trabajo
+          </Button>
         )}
       </div>
 
-      {/* DASHBOARD CARD STATS */}
+      {/* RESUMEN */}
       {!isTechnician && (
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 animate-fade-in">
-          <div className="bg-slate-950 p-4 rounded-xl border border-slate-900 flex items-center justify-between">
-            <div>
-              <span className="text-[10px] font-mono text-slate-500 uppercase">Total Permisos</span>
-              <h3 className="text-xl font-black text-white mt-0.5">{totalPtws}</h3>
+        <dl className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+          {[
+            { label: 'Permisos', valor: totalPtws, tono: 'text-ink', icono: <FileText className="h-5 w-5" /> },
+            { label: 'En ejecución', valor: enEjecucionCount, tono: 'text-warn', icono: <Activity className="h-5 w-5" /> },
+            { label: 'En revisión del supervisor', valor: pendientesAprobacionCount, tono: 'text-info', icono: <Clock className="h-5 w-5" /> },
+            { label: 'Aprobados', valor: aprobadosCount, tono: 'text-ok', icono: <FileCheck className="h-5 w-5" /> },
+          ].map(k => (
+            <div key={k.label} className="flex items-center justify-between rounded-[var(--radius-card)] border border-line bg-surface p-4">
+              <div>
+                <dt className="text-sm text-ink-muted">{k.label}</dt>
+                <dd className={`mt-1 font-display text-2xl font-semibold tabular-nums ${k.tono}`}>{k.valor}</dd>
+              </div>
+              <span aria-hidden="true" className="text-ink-muted">{k.icono}</span>
             </div>
-            <div className="h-9 w-9 rounded-lg bg-slate-900 flex items-center justify-center border border-slate-800">
-              <FileText className="h-5 w-5 text-slate-400" />
-            </div>
-          </div>
-
-          <div className="bg-slate-950 p-4 rounded-xl border border-slate-900 flex items-center justify-between">
-            <div>
-              <span className="text-[10px] font-mono text-amber-400 uppercase">En Ejecución</span>
-              <h3 className="text-xl font-black text-amber-400 mt-0.5">{enEjecucionCount}</h3>
-            </div>
-            <div className="h-9 w-9 rounded-lg bg-amber-500/10 flex items-center justify-center border border-amber-500/20">
-              <Activity className="h-5 w-5 text-amber-400" />
-            </div>
-          </div>
-
-          <div className="bg-slate-950 p-4 rounded-xl border border-slate-900 flex items-center justify-between">
-            <div>
-              <span className="text-[10px] font-mono text-indigo-400 uppercase">Revisión Supervisor</span>
-              <h3 className="text-xl font-black text-indigo-400 mt-0.5">{pendientesAprobacionCount}</h3>
-            </div>
-            <div className="h-9 w-9 rounded-lg bg-indigo-500/10 flex items-center justify-center border border-indigo-500/20">
-              <Clock className="h-5 w-5 text-indigo-400" />
-            </div>
-          </div>
-
-          <div className="bg-slate-950 p-4 rounded-xl border border-slate-900 flex items-center justify-between">
-            <div>
-              <span className="text-[10px] font-mono text-emerald-400 uppercase">Aprobados / Listos SP</span>
-              <h3 className="text-xl font-black text-emerald-400 mt-0.5">{aprobadosCount}</h3>
-            </div>
-            <div className="h-9 w-9 rounded-lg bg-emerald-500/10 flex items-center justify-center border border-emerald-500/20">
-              <FileCheck className="h-5 w-5 text-emerald-400" />
-            </div>
-          </div>
-        </div>
+          ))}
+        </dl>
       )}
 
       {/* CONTENIDO PRINCIPAL: LISTADO & VISUALIZADOR */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        
-        {/* COLUMNA IZQUIERDA: BUSCADOR Y LISTA DE PERMISOS */}
-        <div className="lg:col-span-5 space-y-4">
-          
-          {/* BARRA DE FILTROS */}
-          <div className="bg-slate-950 p-4 rounded-xl border border-slate-900 space-y-3">
-            <div className="relative">
-              <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-500" />
-              <input
-                type="text"
-                placeholder="Buscar por código, técnica, OT, planta..."
-                value={searchTerm}
-                onChange={e => setSearchTerm(e.target.value)}
-                className="w-full bg-slate-900 border border-slate-800 rounded-lg py-2 pl-9 pr-4 text-xs text-white focus:border-emerald-500/50 outline-none placeholder:text-slate-600"
-              />
-            </div>
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
 
-            <div className="grid grid-cols-2 gap-2">
-              <div>
-                <label className="text-[9px] font-mono text-slate-500 block mb-1">PLANTA / PARQUE</label>
-                <select
-                  value={selectedPlanta}
-                  onChange={e => setSelectedPlanta(e.target.value)}
-                  className="w-full bg-slate-900 border border-slate-800 text-[11px] text-white rounded-lg p-1.5 focus:border-emerald-500/50 outline-none"
-                >
+        {/* COLUMNA IZQUIERDA: BUSCADOR Y LISTA DE PERMISOS */}
+        <div className="space-y-4 lg:col-span-5">
+
+          <div className="space-y-3 rounded-[var(--radius-card)] border border-line bg-surface p-4">
+            <label className="block">
+              <span className="mb-1 block text-xs font-medium text-ink-muted">Buscar</span>
+              <span className="relative block">
+                <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-muted" aria-hidden="true" />
+                <input
+                  type="search"
+                  placeholder="Código, técnico, OT o planta"
+                  value={searchTerm}
+                  onChange={e => setSearchTerm(e.target.value)}
+                  className={`${inputClass} pl-9`}
+                />
+              </span>
+            </label>
+
+            <div className="grid grid-cols-2 gap-3">
+              <label className="block">
+                <span className="mb-1 block text-xs font-medium text-ink-muted">Planta</span>
+                <select value={selectedPlanta} onChange={e => setSelectedPlanta(e.target.value)} className={selectClass}>
                   <option value="Todas">Todas</option>
                   {plantas.map(p => (
                     <option key={p.id} value={p.id}>{p.name}</option>
                   ))}
                 </select>
-              </div>
+              </label>
 
-              <div>
-                <label className="text-[9px] font-mono text-slate-500 block mb-1">ESTADO DEL PTS</label>
-                <select
-                  value={selectedEstado}
-                  onChange={e => setSelectedEstado(e.target.value)}
-                  className="w-full bg-slate-900 border border-slate-800 text-[11px] text-white rounded-lg p-1.5 focus:border-emerald-500/50 outline-none"
-                >
+              <label className="block">
+                <span className="mb-1 block text-xs font-medium text-ink-muted">Estado</span>
+                <select value={selectedEstado} onChange={e => setSelectedEstado(e.target.value)} className={selectClass}>
                   <option value="Todos">Todos</option>
                   <option value="Pendiente apertura">Pendiente apertura</option>
                   <option value="Apertura firmada">Apertura firmada</option>
@@ -613,91 +590,79 @@ export default function PTWCenter({
                   <option value="Aprobado">Aprobado</option>
                   <option value="Rechazado / corregir">Rechazado</option>
                 </select>
-              </div>
+              </label>
             </div>
           </div>
 
-          {/* LISTA DE PERMISOS */}
-          <div className="bg-slate-950 rounded-xl border border-slate-900 overflow-hidden divide-y divide-slate-900 max-h-[600px] overflow-y-auto custom-scrollbar">
-            <div className="px-4 py-3 bg-slate-900/40 flex justify-between items-center">
-              <span className="text-[10px] font-mono font-bold text-slate-400">PTS REGISTRADOS ({filteredPtws.length})</span>
-              <span className="text-[9px] font-mono text-slate-500">Filtrado activo</span>
+          <section aria-labelledby="ptw-lista" className="max-h-[640px] overflow-hidden overflow-y-auto rounded-[var(--radius-card)] border border-line bg-surface">
+            <div className="flex items-center justify-between border-b border-line px-4 py-3">
+              <h3 id="ptw-lista" className="text-sm font-semibold text-ink">Permisos registrados</h3>
+              <span className="text-sm text-ink-muted tabular-nums">{filteredPtws.length}</span>
             </div>
 
             {filteredPtws.length === 0 ? (
-              <div className="p-8 text-center space-y-2">
-                <AlertCircle className="h-8 w-8 text-slate-600 mx-auto" />
-                <p className="text-xs text-slate-500 font-mono">No se encontraron permisos de trabajo con los filtros aplicados.</p>
+              <div className="space-y-2 p-8 text-center">
+                <AlertCircle className="mx-auto h-8 w-8 text-ink-muted" aria-hidden="true" />
+                <p className="text-sm text-ink-muted">Ningún permiso de trabajo coincide con los filtros.</p>
               </div>
             ) : (
-              filteredPtws.map(ptw => {
-                const isSelected = selectedPtw?.id === ptw.id;
-                
-                // Color badges por estado
-                let badgeClass = 'bg-slate-900 text-slate-400 border border-slate-850';
-                if (ptw.estado === 'En ejecución') badgeClass = 'bg-amber-500/10 text-amber-400 border border-amber-500/20';
-                else if (ptw.estado === 'Aprobado') badgeClass = 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20';
-                else if (ptw.estado === 'En revisión supervisor') badgeClass = 'bg-indigo-500/10 text-indigo-400 border border-indigo-500/20';
-                else if (ptw.estado === 'Rechazado / corregir') badgeClass = 'bg-rose-500/10 text-rose-400 border border-rose-500/20';
-                else if (ptw.estado === 'Pendiente apertura') badgeClass = 'bg-blue-500/10 text-blue-400 border border-blue-500/20';
-
-                return (
-                  <div
-                    key={ptw.id}
-                    onClick={() => setSelectedPtw(ptw)}
-                    className={`p-4 cursor-pointer hover:bg-slate-900/60 transition-all space-y-2.5 ${
-                      isSelected ? 'bg-slate-900 border-l-2 border-emerald-500' : ''
-                    }`}
-                  >
-                    <div className="flex justify-between items-start">
-                      <div>
-                        <div className="flex items-center gap-1.5">
-                          <span className="text-xs font-bold text-white font-mono">{ptw.codigo}</span>
-                          <span className={`text-[9px] font-mono px-1.5 py-0.5 rounded ${badgeClass}`}>{ptw.estado}</span>
+              <ul className="divide-y divide-line">
+                {filteredPtws.map(ptw => {
+                  const isSelected = selectedPtw?.id === ptw.id;
+                  return (
+                    <li key={ptw.id}>
+                      <button
+                        type="button"
+                        onClick={() => setSelectedPtw(ptw)}
+                        aria-pressed={isSelected}
+                        className={`relative block w-full space-y-2 px-4 py-4 text-left transition-colors hover:bg-surface-raised ${isSelected ? 'bg-accent/5' : ''}`}
+                      >
+                        {isSelected && <span aria-hidden="true" className="absolute inset-y-0 left-0 w-[3px] bg-accent" />}
+                        <div className="flex items-start justify-between gap-3">
+                          <div className="min-w-0">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="font-mono text-sm font-semibold text-ink">{ptw.codigo}</span>
+                              <Badge tono={TONO_PTW[ptw.estado] || 'neutral'} punto>{ptw.estado}</Badge>
+                            </div>
+                            <div className="mt-1 flex items-center gap-1 text-sm text-ink-muted">
+                              <MapPin className="h-3.5 w-3.5" aria-hidden="true" />
+                              <span>{ptw.plantaNombre}</span>
+                            </div>
+                          </div>
+                          <span className="shrink-0 text-xs text-ink-muted tabular-nums">{ptw.fechaInicio.split(' ')[0]}</span>
                         </div>
-                        <div className="flex items-center gap-1 text-[10px] text-slate-500 mt-1">
-                          <MapPin className="h-3 w-3" />
-                          <span>{ptw.plantaNombre}</span>
+                        <div className="truncate text-sm font-medium text-ink">{ptw.tipoTrabajo}</div>
+                        <div className="space-y-0.5 text-xs text-ink-muted">
+                          <div className="truncate">OT: <span className="">{ptw.otCodigos.join(', ')}</span></div>
+                          <div className="truncate">Técnicos: {ptw.tecnicos.join(', ')}</div>
                         </div>
-                      </div>
-                      <span className="text-[9px] font-mono text-slate-600">{ptw.fechaInicio.split(' ')[0]}</span>
-                    </div>
-
-                    <div className="space-y-1">
-                      <div className="text-[11px] text-slate-300 font-medium truncate">{ptw.tipoTrabajo}</div>
-                      <div className="text-[10px] text-slate-500 font-mono truncate">
-                        OTs: {ptw.otCodigos.join(', ')}
-                      </div>
-                      <div className="text-[10px] text-slate-500 font-mono truncate">
-                        Técnicos: {ptw.tecnicos.join(', ')}
-                      </div>
-                    </div>
-
-                    <div className="flex justify-between items-center text-[10px] border-t border-slate-900/80 pt-2 text-slate-500 font-mono">
-                      <span>Inició: {ptw.fechaInicio}</span>
-                      <div className="flex items-center gap-1.5">
-                        {ptw.firmaAperturaTecnico && <span className="text-[9px] text-emerald-500">✓ Apertura</span>}
-                        {ptw.firmaCierreTecnico && <span className="text-[9px] text-indigo-400">✓ Cierre</span>}
-                      </div>
-                    </div>
-                  </div>
-                );
-              })
+                        <div className="flex items-center justify-between border-t border-line pt-2 text-xs text-ink-muted">
+                          <span>Inicio: {ptw.fechaInicio}</span>
+                          <span className="flex items-center gap-2">
+                            {ptw.firmaAperturaTecnico && <span className="inline-flex items-center gap-1 text-ok"><CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />Apertura</span>}
+                            {ptw.firmaCierreTecnico && <span className="inline-flex items-center gap-1 text-info"><CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />Cierre</span>}
+                          </span>
+                        </div>
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
             )}
-          </div>
+          </section>
         </div>
 
         {/* COLUMNA DERECHA: DOCUMENT VIEW & SIGNATURE FLOWS */}
         <div className="lg:col-span-7">
           
           {!selectedPtw ? (
-            <div className="bg-slate-950 p-12 rounded-xl border border-slate-900 text-center h-full flex flex-col justify-center items-center space-y-4">
-              <div className="h-14 w-14 rounded-full bg-slate-900 flex items-center justify-center border border-slate-800 text-slate-500">
+            <div className="bg-surface-raised p-12 rounded-[var(--radius-control)] border border-line text-center h-full flex flex-col justify-center items-center space-y-4">
+              <div className="h-14 w-14 rounded-full bg-surface flex items-center justify-center border border-line text-ink-muted">
                 <FileText className="h-7 w-7" />
               </div>
               <div>
-                <h3 className="text-sm font-bold text-slate-300">Visualizador de Documentos PTS</h3>
-                <p className="text-xs text-slate-500 mt-1 max-w-sm mx-auto font-mono">
+                <h3 className="text-sm font-bold text-ink">Detalle del permiso</h3>
+                <p className="text-xs text-ink-muted mt-1 max-w-sm mx-auto">
                   Seleccione un permiso de trabajo de la lista de la izquierda para revisar firmas, alcance, requerimientos AST e historial.
                 </p>
               </div>
@@ -707,20 +672,20 @@ export default function PTWCenter({
               
               {/* CONTROLES DE ESTADOS RÁPIDOS PARA TÉCNICO EN TERRENO */}
               {isTechnician && (
-                <div className="bg-gradient-to-r from-emerald-950/40 to-slate-950 border border-emerald-500/20 p-4 rounded-xl space-y-3">
+                <div className="bg-surface border border-ok/20 p-4 rounded-[var(--radius-control)] space-y-3">
                   <div className="flex items-center gap-2">
-                    <Smartphone className="h-5 w-5 text-emerald-400" />
+                    <Smartphone className="h-5 w-5 text-ok" />
                     <div>
-                      <h4 className="text-xs font-bold text-white">Panel de Firma Terreno (Simplificado)</h4>
-                      <p className="text-[10px] text-slate-400 font-mono">Técnico activo: {activeUserName}</p>
+                      <h4 className="text-sm font-semibold text-ink">Firmas en terreno</h4>
+                      <p className="text-xs text-ink-muted">Técnico activo: {activeUserName}</p>
                     </div>
                   </div>
 
                   {selectedPtw.estado === 'Pendiente apertura' && (
-                    <div className="space-y-3 bg-slate-950/60 p-3 rounded-lg border border-slate-850">
-                      <span className="text-[10px] font-mono text-emerald-400 block font-bold">1. VERIFICACIONES DE SEGURIDAD PRE-APERTURA:</span>
+                    <div className="space-y-3 bg-surface-raised p-3 rounded-lg border border-line">
+                      <span className="text-sm font-semibold text-ink block">1. Verificaciones de seguridad antes de abrir</span>
                       
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[10px] font-mono text-slate-300">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs text-ink">
                         <div className="flex items-center gap-2">
                           <CheckCircle className="h-3.5 w-3.5 text-emerald-500 shrink-0" />
                           <span>EPP completo y en buen estado</span>
@@ -739,17 +704,17 @@ export default function PTWCenter({
                         </div>
                       </div>
 
-                      <div className="border-t border-slate-900 pt-3 flex gap-2">
+                      <div className="border-t border-line pt-3 flex gap-2">
                         <input
                           type="text"
                           placeholder="Nombre para firma de apertura"
                           value={techSignatureName}
                           onChange={e => setTechSignatureName(e.target.value)}
-                          className="bg-slate-900 border border-slate-800 text-[11px] text-white px-3 py-1.5 rounded-lg outline-none flex-1 focus:border-emerald-500/50 placeholder:text-slate-600"
+                          className="bg-surface border border-line text-xs text-ink px-3 py-1.5 rounded-lg outline-none flex-1 focus:border-ok/50 placeholder:text-ink-muted"
                         />
                         <button
                           onClick={() => handleSignOpeningTech(selectedPtw)}
-                          className="bg-emerald-500 text-slate-950 font-bold font-mono text-[10px] px-3.5 py-1.5 rounded-lg hover:bg-emerald-400 transition-colors"
+                          className={buttonClass('primary', 'sm')}
                         >
                           Firmar Apertura
                         </button>
@@ -758,10 +723,10 @@ export default function PTWCenter({
                   )}
 
                   {selectedPtw.estado === 'En ejecución' && (
-                    <div className="space-y-3 bg-slate-950/60 p-3 rounded-lg border border-slate-850">
-                      <span className="text-[10px] font-mono text-amber-400 block font-bold">2. FINALIZACIÓN Y CIERRE DE TRABAJO:</span>
+                    <div className="space-y-3 bg-surface-raised p-3 rounded-lg border border-line">
+                      <span className="text-sm font-semibold text-ink block">2. Término y cierre del trabajo</span>
                       
-                      <div className="text-[10px] text-slate-400 font-mono leading-relaxed">
+                      <div className="text-xs text-ink-muted leading-relaxed">
                         Confirme que el área quedó limpia, sin herramientas sueltas, y los disyuntores de seguridad se re-establecieron adecuadamente.
                       </div>
 
@@ -770,7 +735,7 @@ export default function PTWCenter({
                           placeholder="Comentarios finales de terreno (ej. Todo operando sin alarmas)"
                           value={finalComments}
                           onChange={e => setFinalComments(e.target.value)}
-                          className="w-full bg-slate-900 border border-slate-800 text-[11px] text-white p-2 rounded-lg outline-none focus:border-emerald-500/50 placeholder:text-slate-600 h-16 resize-none font-mono"
+                          className={textareaClass}
                         />
                         <div className="flex gap-2">
                           <input
@@ -778,11 +743,11 @@ export default function PTWCenter({
                             placeholder="Nombre para firma de cierre"
                             value={techSignatureName}
                             onChange={e => setTechSignatureName(e.target.value)}
-                            className="bg-slate-900 border border-slate-800 text-[11px] text-white px-3 py-1.5 rounded-lg outline-none flex-1 focus:border-emerald-500/50 placeholder:text-slate-600"
+                            className="bg-surface border border-line text-xs text-ink px-3 py-1.5 rounded-lg outline-none flex-1 focus:border-ok/50 placeholder:text-ink-muted"
                           />
                           <button
                             onClick={() => handleSignClosingTech(selectedPtw)}
-                            className="bg-indigo-500 text-white font-bold font-mono text-[10px] px-3.5 py-1.5 rounded-lg hover:bg-indigo-400 transition-colors"
+                            className={buttonClass('primary', 'sm')}
                           >
                             Firmar Cierre
                           </button>
@@ -792,13 +757,13 @@ export default function PTWCenter({
                   )}
 
                   {selectedPtw.estado === 'En revisión supervisor' && (
-                    <div className="p-3 bg-slate-950/40 rounded-lg border border-slate-850 text-[11px] text-slate-400 font-mono text-center">
+                    <div className="p-3 bg-surface-raised rounded-lg border border-line text-xs text-ink-muted text-center">
                       ⏳ Trabajo finalizado y firmado por terreno. Esperando revisión y firmas de supervisor.
                     </div>
                   )}
 
                   {selectedPtw.estado === 'Aprobado' && (
-                    <div className="p-3 bg-emerald-500/10 rounded-lg border border-emerald-500/20 text-[11px] text-emerald-400 font-mono text-center flex items-center justify-center gap-1.5">
+                    <div className="p-3 bg-ok/10 rounded-lg border border-ok/20 text-xs text-ok text-center flex items-center justify-center gap-1.5">
                       <CheckCircle className="h-4 w-4" /> Permiso Aprobado. Documento listo para archivo SharePoint.
                     </div>
                   )}
@@ -807,29 +772,29 @@ export default function PTWCenter({
 
               {/* CONTROLES DE ESTADOS PARA SUPERVISOR / HSE */}
               {isSupervisor && (
-                <div className="bg-gradient-to-r from-indigo-950/40 to-slate-950 border border-indigo-500/20 p-4 rounded-xl space-y-3">
+                <div className="bg-surface border border-line p-4 rounded-[var(--radius-control)] space-y-3">
                   <div className="flex items-center gap-2">
-                    <UserCheck className="h-5 w-5 text-indigo-400" />
+                    <UserCheck className="h-5 w-5 text-info" />
                     <div>
-                      <h4 className="text-xs font-bold text-white">Panel de Revisión y Control (Supervisor)</h4>
-                      <p className="text-[10px] text-slate-400 font-mono">Rol activo: {userRole} ({activeUserName})</p>
+                      <h4 className="text-sm font-semibold text-ink">Revisión del supervisor</h4>
+                      <p className="text-xs text-ink-muted">Revisa: {activeUserName}</p>
                     </div>
                   </div>
 
                   <div className="flex flex-wrap gap-2">
                     {/* Firma de Apertura por Supervisor si está pendiente */}
                     {selectedPtw.estado === 'Pendiente apertura' && !selectedPtw.firmaAperturaSupervisor && (
-                      <div className="flex gap-2 w-full bg-slate-950/60 p-2.5 rounded-lg border border-slate-850">
+                      <div className="flex gap-2 w-full bg-surface-raised p-2.5 rounded-lg border border-line">
                         <input
                           type="text"
                           placeholder="Nombre supervisor para autorizar apertura"
                           value={supSignatureName}
                           onChange={e => setSupSignatureName(e.target.value)}
-                          className="bg-slate-900 border border-slate-800 text-[11px] text-white px-3 py-1.5 rounded-lg outline-none flex-1 focus:border-indigo-500/50 placeholder:text-slate-600"
+                          className="bg-surface border border-line text-xs text-ink px-3 py-1.5 rounded-lg outline-none flex-1 focus:border-info/50 placeholder:text-ink-muted"
                         />
                         <button
                           onClick={() => handleSignOpeningSupervisor(selectedPtw)}
-                          className="bg-indigo-500 text-white font-bold font-mono text-[10px] px-3.5 py-1.5 rounded-lg hover:bg-indigo-400 transition-colors"
+                          className={buttonClass('primary', 'sm')}
                         >
                           Firmar Apertura
                         </button>
@@ -838,23 +803,23 @@ export default function PTWCenter({
 
                     {/* Acciones para revisión del cierre de terreno */}
                     {selectedPtw.estado === 'En revisión supervisor' && (
-                      <div className="w-full space-y-3 bg-slate-950/60 p-3 rounded-lg border border-slate-850">
-                        <span className="text-[10px] font-mono text-indigo-400 block font-bold">REVISIÓN DE DOCUMENTOS Y CIERRE TÉCNICO:</span>
+                      <div className="w-full space-y-3 bg-surface-raised p-3 rounded-lg border border-line">
+                        <span className="text-sm font-semibold text-ink block">Revisión de documentos y cierre técnico</span>
                         
-                        <div className="text-[10px] text-slate-400 font-mono leading-relaxed">
+                        <div className="text-xs text-ink-muted leading-relaxed">
                           Técnico firmó el término del permiso. Revise el alcance abajo, verifique las firmas de terreno, y apruebe el ruteo a SharePoint Router.
                         </div>
 
                         <div className="flex gap-2 pt-1">
                           <button
                             onClick={() => handleApprovePtw(selectedPtw)}
-                            className="flex-1 bg-emerald-500 text-slate-950 font-bold font-mono text-[10px] py-2 rounded-lg hover:bg-emerald-400 transition-colors flex items-center justify-center gap-1.5 shadow"
+                            className={buttonClass('primary', 'md', 'flex-1')}
                           >
                             <Check className="h-3.5 w-3.5" /> Aprobar PTS y Enviar a SharePoint
                           </button>
                           <button
                             onClick={() => handleRejectPtw(selectedPtw)}
-                            className="flex-1 bg-rose-500/20 hover:bg-rose-500 text-rose-400 hover:text-slate-950 font-bold font-mono text-[10px] py-2 rounded-lg transition-colors flex items-center justify-center gap-1.5"
+                            className={buttonClass('danger', 'md', 'flex-1')}
                           >
                             <X className="h-3.5 w-3.5" /> Devolver / Corregir
                           </button>
@@ -863,19 +828,19 @@ export default function PTWCenter({
                     )}
 
                     {selectedPtw.estado === 'Aprobado' && (
-                      <div className="p-3 bg-emerald-500/10 rounded-lg border border-emerald-500/20 text-[10px] text-emerald-400 font-mono w-full flex items-center justify-between">
+                      <div className="p-3 bg-ok/10 rounded-lg border border-ok/20 text-xs text-ok w-full flex items-center justify-between">
                         <span className="flex items-center gap-1.5">
-                          <CheckCircle className="h-4 w-4" /> APROBADO: Documento indexado para SharePoint carpeta '04 - Permisos de Trabajo'.
+                          <CheckCircle className="h-4 w-4" /> Aprobado: queda listo para la carpeta «04 - Permisos de Trabajo».
                         </span>
-                        <span className="bg-slate-900 border border-slate-800 text-slate-400 px-2 py-0.5 rounded text-[8px]">
-                          VIRTUAL COMPLETED
+                        <span className="bg-surface border border-line text-ink-muted px-2 py-0.5 rounded text-xs">
+                          Respaldo simulado
                         </span>
                       </div>
                     )}
 
                     {selectedPtw.estado === 'Rechazado / corregir' && (
-                      <div className="p-3 bg-rose-500/10 rounded-lg border border-rose-500/20 text-[10px] text-rose-400 font-mono w-full">
-                        ⚠️ DEVUELTO A TERRENO: Esperando que el técnico corrija y vuelva a firmar.
+                      <div className="p-3 bg-danger/10 rounded-lg border border-danger/20 text-xs text-danger w-full">
+                        Devuelto a terreno: Esperando que el técnico corrija y vuelva a firmar.
                       </div>
                     )}
                   </div>
@@ -1089,9 +1054,9 @@ export default function PTWCenter({
                 </div>
 
                 {/* PIE DE PÁGINA MOCK */}
-                <div className="mt-6 border-t border-slate-200 pt-3 flex justify-between items-center text-[8px] font-mono text-slate-400 leading-none">
-                  <span>ORBI OT Center - Permisos de Trabajo Módulo 5</span>
-                  <span>PREVIEW DIGITAL MOCK - NO ES UN DOCUMENTO LEGAL</span>
+                <div className="mt-6 border-t border-slate-200 pt-3 flex justify-between items-center text-[10px] text-slate-500 leading-none">
+                  <span>ORBI O&amp;M Work Center · Permiso de trabajo</span>
+                  <span>Vista previa: el documento válido es el firmado</span>
                 </div>
               </div>
             </div>
@@ -1102,31 +1067,31 @@ export default function PTWCenter({
       {/* MODAL CREAR PERMISO */}
       <AnimatePresence>
         {isCreating && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-sm">
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50">
             <motion.div
               initial={{ scale: 0.95, opacity: 0 }}
               animate={{ scale: 1, opacity: 1 }}
               exit={{ scale: 0.95, opacity: 0 }}
-              className="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-2xl overflow-hidden shadow-2xl flex flex-col max-h-[90vh]"
+              className="bg-surface border border-line rounded-[var(--radius-card)] w-full max-w-2xl overflow-hidden shadow-2xl flex flex-col max-h-[90vh]"
             >
-              <div className="p-4 border-b border-slate-800 flex justify-between items-center bg-slate-950/40">
-                <h3 className="text-sm font-bold text-white flex items-center gap-1.5">
-                  <Plus className="h-4 w-4 text-emerald-400" /> Crear nuevo permiso de trabajo (PTS)
+              <div className="p-4 border-b border-line flex justify-between items-center bg-surface-raised">
+                <h3 className="text-sm font-bold text-ink flex items-center gap-1.5">
+                  <Plus className="h-4 w-4 text-ok" /> Nuevo permiso de trabajo
                 </h3>
                 <button
                   onClick={() => setIsCreating(false)}
-                  className="p-1 rounded-lg hover:bg-slate-800 text-slate-400 hover:text-white"
+                  className="p-1 rounded-lg hover:bg-surface-raised text-ink-muted hover:text-ink"
                 >
                   <X className="h-4 w-4" />
                 </button>
               </div>
 
-              <div className="p-6 overflow-y-auto space-y-4 font-mono text-xs custom-scrollbar">
+              <div className="p-6 overflow-y-auto space-y-5 text-sm custom-scrollbar">
                 
                 {/* PLANTA & OT PRIMARIA */}
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <div>
-                    <label className="text-[10px] text-slate-500 block mb-1">PLANTA DE TRABAJO *</label>
+                    <label className="text-xs text-ink-muted block mb-1">Planta *</label>
                     <select
                       value={newPtw.plantaId || ''}
                       onChange={e => {
@@ -1134,7 +1099,7 @@ export default function PTWCenter({
                         setNewPtw(prev => ({ ...prev, plantaId: pid, otCodigos: [] }));
                         setSelectedOtsInForm([]);
                       }}
-                      className="w-full bg-slate-950 border border-slate-800 rounded-lg p-2 text-white outline-none focus:border-emerald-500/50"
+                      className={selectClass}
                     >
                       <option value="">-- Seleccione Planta --</option>
                       {plantas.map(p => (
@@ -1144,11 +1109,11 @@ export default function PTWCenter({
                   </div>
 
                   <div>
-                    <label className="text-[10px] text-slate-500 block mb-1">OT PRIMARIA * (AUTO-RELLENAR)</label>
+                    <label className="text-xs text-ink-muted block mb-1">OT principal * (completa los datos)</label>
                     <select
                       disabled={!newPtw.plantaId}
                       onChange={e => handleSelectPrimaryOtInForm(e.target.value)}
-                      className="w-full bg-slate-950 border border-slate-800 rounded-lg p-2 text-white outline-none focus:border-emerald-500/50 disabled:opacity-50"
+                      className={selectClass}
                     >
                       <option value="">-- Seleccione OT Primaria --</option>
                       {availableOtsForPlanta.map(ot => (
@@ -1165,17 +1130,17 @@ export default function PTWCenter({
                     {/* CÓDIGO & TIPO */}
                     <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                       <div className="col-span-2">
-                        <label className="text-[10px] text-slate-500 block mb-1">DESCRIPCIÓN TRABAJO (TIPO) *</label>
+                        <label className="text-xs text-ink-muted block mb-1">Tipo de trabajo *</label>
                         <input
                           type="text"
                           value={newPtw.tipoTrabajo || ''}
                           onChange={e => setNewPtw(prev => ({ ...prev, tipoTrabajo: e.target.value }))}
-                          className="w-full bg-slate-950 border border-slate-800 rounded-lg p-2 text-white outline-none focus:border-emerald-500/50"
+                          className={inputClass}
                         />
                       </div>
                       <div>
-                        <span className="text-[10px] text-slate-500 block mb-1">NÚMERO DEL PERMISO</span>
-                        <p className="w-full bg-slate-950 border border-slate-800 rounded-lg p-2 text-sm text-slate-300">
+                        <span className="text-xs text-ink-muted block mb-1">Número del permiso</span>
+                        <p className="w-full bg-surface-raised border border-line rounded-lg p-2 text-sm text-ink">
                           Se asigna al guardar, con la numeración oficial (o la del servidor si el portal O&M aún no está conectado).
                         </p>
                       </div>
@@ -1183,12 +1148,12 @@ export default function PTWCenter({
 
                     {/* VINCULACIÓN MULTI-OT */}
                     <div className="space-y-1.5">
-                      <label className="text-[10px] text-slate-500 block">VINCULAR OTRAS OTS DEL MISMO PARQUE/DÍA</label>
-                      <div className="bg-slate-950 p-3 rounded-lg border border-slate-800 max-h-32 overflow-y-auto space-y-1.5 custom-scrollbar">
+                      <label className="text-xs text-ink-muted block">Vincular otras OTs de la misma planta y día</label>
+                      <div className="bg-surface-raised p-3 rounded-lg border border-line max-h-32 overflow-y-auto space-y-1.5 custom-scrollbar">
                         {availableOtsForPlanta.map(ot => {
                           const isChecked = selectedOtsInForm.includes(ot.codigo);
                           return (
-                            <label key={ot.codigo} className="flex items-center gap-2 cursor-pointer text-[11px] text-slate-300 hover:text-white">
+                            <label key={ot.codigo} className="flex items-center gap-2 cursor-pointer text-xs text-ink hover:text-ink">
                               <input
                                 type="checkbox"
                                 checked={isChecked}
@@ -1211,71 +1176,71 @@ export default function PTWCenter({
                     {/* FECHAS & LUGAR */}
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                       <div>
-                        <label className="text-[10px] text-slate-500 block mb-1">FECHA/HORA INICIO *</label>
+                        <label className="text-xs text-ink-muted block mb-1">Inicio (fecha y hora) *</label>
                         <input
                           type="text"
                           value={newPtw.fechaInicio || ''}
                           onChange={e => setNewPtw(prev => ({ ...prev, fechaInicio: e.target.value }))}
-                          className="w-full bg-slate-950 border border-slate-800 rounded-lg p-2 text-white outline-none focus:border-emerald-500/50"
+                          className={inputClass}
                         />
                       </div>
 
                       <div>
-                        <label className="text-[10px] text-slate-500 block mb-1">FECHA/HORA TÉRMINO *</label>
+                        <label className="text-xs text-ink-muted block mb-1">Término (fecha y hora) *</label>
                         <input
                           type="text"
                           value={newPtw.fechaFin || ''}
                           onChange={e => setNewPtw(prev => ({ ...prev, fechaFin: e.target.value }))}
-                          className="w-full bg-slate-950 border border-slate-800 rounded-lg p-2 text-white outline-none focus:border-emerald-500/50"
+                          className={inputClass}
                         />
                       </div>
 
                       <div>
-                        <label className="text-[10px] text-slate-500 block mb-1">LUGAR / COMPARTIMIENTO *</label>
+                        <label className="text-xs text-ink-muted block mb-1">Lugar o sector *</label>
                         <input
                           type="text"
                           value={newPtw.lugar || ''}
                           onChange={e => setNewPtw(prev => ({ ...prev, lugar: e.target.value }))}
-                          className="w-full bg-slate-950 border border-slate-800 rounded-lg p-2 text-white outline-none focus:border-emerald-500/50"
+                          className={inputClass}
                         />
                       </div>
 
                       <div>
-                        <label className="text-[10px] text-slate-500 block mb-1">EQUIPO A INTERVENIR *</label>
+                        <label className="text-xs text-ink-muted block mb-1">Equipo a intervenir *</label>
                         <input
                           type="text"
                           value={newPtw.equipoIntervenir || ''}
                           onChange={e => setNewPtw(prev => ({ ...prev, equipoIntervenir: e.target.value }))}
-                          className="w-full bg-slate-950 border border-slate-800 rounded-lg p-2 text-white outline-none focus:border-emerald-500/50"
+                          className={inputClass}
                         />
                       </div>
                     </div>
 
                     {/* ALCANCE */}
                     <div>
-                      <label className="text-[10px] text-slate-500 block mb-1">ALCANCE DETALLADO DE TRABAJOS *</label>
+                      <label className="text-xs text-ink-muted block mb-1">Alcance del trabajo *</label>
                       <textarea
                         value={newPtw.alcance || ''}
                         onChange={e => setNewPtw(prev => ({ ...prev, alcance: e.target.value }))}
-                        className="w-full bg-slate-950 border border-slate-800 rounded-lg p-2 text-white outline-none focus:border-emerald-500/50 h-20 resize-none"
+                        className={textareaClass}
                       />
                     </div>
 
                     {/* GESTIÓN DE CUADRILLA */}
                     <div className="space-y-1.5">
-                      <label className="text-[10px] text-slate-500 block">CUADRILLA DE TERRENO (MÁX 3)</label>
+                      <label className="text-xs text-ink-muted block">Cuadrilla en terreno (máx. 3)</label>
                       <div className="flex gap-2">
                         <input
                           type="text"
                           placeholder="Nombre técnico (Ej: Rodrigo Cisterna)"
                           value={newTechnicianInput}
                           onChange={e => setNewTechnicianInput(e.target.value)}
-                          className="bg-slate-950 border border-slate-800 text-xs text-white p-2 rounded-lg outline-none flex-1 focus:border-emerald-500/50 placeholder:text-slate-700"
+                          className="bg-surface-raised border border-line text-xs text-ink p-2 rounded-lg outline-none flex-1 focus:border-ok/50 placeholder:text-ink-muted"
                         />
                         <button
                           type="button"
                           onClick={handleAddTechnician}
-                          className="bg-slate-800 text-white px-4 rounded-lg hover:bg-slate-700 transition-colors"
+                          className="bg-slate-800 text-ink px-4 rounded-lg hover:bg-slate-700 transition-colors"
                         >
                           + Agregar
                         </button>
@@ -1283,9 +1248,9 @@ export default function PTWCenter({
 
                       <div className="flex flex-wrap gap-1.5 pt-1">
                         {newPtw.tecnicos?.map(tech => (
-                          <span key={tech} className="bg-slate-950 text-slate-300 border border-slate-800 px-2 py-1 rounded text-[11px] font-mono flex items-center gap-1">
+                          <span key={tech} className="bg-surface-raised text-ink border border-line px-2 py-1 rounded text-xs flex items-center gap-1">
                             {tech}
-                            <button type="button" onClick={() => handleRemoveTechnician(tech)} className="text-rose-500 hover:text-rose-400 font-bold ml-1">×</button>
+                            <button type="button" onClick={() => handleRemoveTechnician(tech)} className="text-rose-500 hover:text-danger font-bold ml-1">×</button>
                           </span>
                         ))}
                       </div>
@@ -1293,7 +1258,7 @@ export default function PTWCenter({
 
                     {/* AST & LOTO */}
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                      <div className="flex items-center gap-2 bg-slate-950 p-2 rounded-lg border border-slate-800">
+                      <div className="flex items-center gap-2 bg-surface-raised p-2 rounded-lg border border-line">
                         <input
                           type="checkbox"
                           id="form-ast-req"
@@ -1301,7 +1266,7 @@ export default function PTWCenter({
                           onChange={e => setNewPtw(prev => ({ ...prev, requiereAST: e.target.checked }))}
                           className="accent-emerald-500"
                         />
-                        <label htmlFor="form-ast-req" className="text-[10px] text-slate-300 font-mono cursor-pointer select-none">
+                        <label htmlFor="form-ast-req" className="text-xs text-ink cursor-pointer select-none">
                           Requiere AST Asociado obligatorio
                         </label>
                       </div>
@@ -1313,19 +1278,19 @@ export default function PTWCenter({
                             placeholder="AST Código (Ej: AST-CANT-2026-089)"
                             value={newPtw.astAsociadoId || ''}
                             onChange={e => setNewPtw(prev => ({ ...prev, astAsociadoId: e.target.value }))}
-                            className="w-full bg-slate-950 border border-slate-800 rounded-lg p-2 text-white outline-none focus:border-emerald-500/50 placeholder:text-slate-700 font-bold"
+                            className={inputClass}
                           />
                         </div>
                       )}
 
                       <div className="col-span-2">
-                        <label className="text-[10px] text-slate-500 block mb-1">RECOMENDACIONES GENERALES / LOTO ESPECIAL</label>
+                        <label className="text-xs text-ink-muted block mb-1">Recomendaciones generales y bloqueo (LOTO)</label>
                         <input
                           type="text"
                           placeholder="Ej: Bloqueo obligatorio de disyuntores de media tensión, candado rojo LOTO"
                           value={newPtw.observaciones || ''}
                           onChange={e => setNewPtw(prev => ({ ...prev, observaciones: e.target.value }))}
-                          className="w-full bg-slate-950 border border-slate-800 rounded-lg p-2 text-white outline-none focus:border-emerald-500/50 placeholder:text-slate-700"
+                          className={inputClass}
                         />
                       </div>
                     </div>
@@ -1333,17 +1298,17 @@ export default function PTWCenter({
                 )}
               </div>
 
-              <div className="p-4 border-t border-slate-800 flex justify-end gap-2 bg-slate-950/40">
+              <div className="p-4 border-t border-line flex justify-end gap-2 bg-surface-raised">
                 <button
                   onClick={() => setIsCreating(false)}
-                  className="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-mono rounded-lg transition-colors"
+                  className={buttonClass('secondary')}
                 >
                   Cancelar
                 </button>
                 <button
                   disabled={guardandoPtw || !newPtw.plantaId || selectedOtsInForm.length === 0}
                   onClick={() => { void handleSavePtw(); }}
-                  className="px-4 py-2 bg-emerald-500 hover:bg-emerald-600 disabled:opacity-40 text-slate-950 font-bold font-mono text-xs rounded-lg transition-all"
+                  className={buttonClass('primary')}
                 >
                   {guardandoPtw ? 'Obteniendo número…' : 'Crear permiso y enviar a terreno'}
                 </button>

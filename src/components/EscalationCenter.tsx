@@ -8,7 +8,6 @@ import { notify } from './Toaster';
 import {
   AlertTriangle,
   Search,
-  Filter,
   ArrowUpRight,
   User,
   PlusCircle,
@@ -17,11 +16,13 @@ import {
   Tag,
   MapPin,
   Clock,
-  Shield,
-  HelpCircle,
   X
 } from 'lucide-react';
 import { Escalation, OT, Planta } from '../types';
+import PageHeader from './ui/PageHeader';
+import Button from './ui/Button';
+import { Badge, type Tono } from './ui/StatusBadge';
+import { Field, inputClass, selectClass, textareaClass } from './ui/FormSection';
 
 interface EscalationCenterProps {
   escalaciones: Escalation[];
@@ -244,405 +245,354 @@ export default function EscalationCenter({
     setCommentInput('');
   };
 
-  const getStatusColor = (estado: string) => {
-    switch (estado) {
-      case 'Cerrado':
-      case 'Resuelto':
-        return 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20';
-      case 'Escalado':
-        return 'bg-rose-500/10 text-rose-400 border border-rose-500/20 animate-pulse';
-      case 'En gestión':
-        return 'bg-orange-500/10 text-orange-400 border border-orange-500/20';
-      case 'En revisión':
-        return 'bg-cyan-500/10 text-cyan-400 border border-cyan-500/20';
-      default:
-        return 'bg-slate-900 text-slate-400 border border-slate-800';
-    }
+
+  const TONO_ESTADO: Record<string, Tono> = {
+    'Cerrado': 'neutral',
+    'Resuelto': 'ok',
+    'Escalado': 'danger',
+    'En gestión': 'warn',
+    'En revisión': 'info',
+    'Detectado': 'info',
   };
 
-  const getCriticidadColor = (criticidad: string) => {
-    switch (criticidad) {
-      case 'Crítica':
-        return 'text-red-400 font-bold';
-      case 'Alta':
-        return 'text-orange-400 font-bold';
-      case 'Media':
-        return 'text-yellow-400';
-      default:
-        return 'text-slate-400';
-    }
+  const TONO_CRITICIDAD: Record<string, Tono> = {
+    'Crítica': 'danger',
+    'Alta': 'warn',
+    'Media': 'info',
+    'Baja': 'neutral',
   };
+
+  const filtroControl = 'flex flex-col gap-1';
+  const filtroLabel = 'text-xs font-medium text-ink-muted';
 
   return (
     <div className="space-y-6">
-      {/* CABECERA */}
-      <div className="bg-slate-900/40 border border-slate-800 p-5 rounded-2xl flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
-        <div>
-          <h2 className="text-lg font-bold text-white flex items-center gap-2">
-            <AlertTriangle className="h-5.5 w-5.5 text-rose-400" /> Riesgos y Escalamientos
-          </h2>
-          <p className="text-xs text-slate-500 mt-1">
-            Gestión centralizada de desviaciones críticas, bloqueos de ejecución, sobrecargas de personal y riesgos operativos O&M.
-          </p>
-        </div>
-        {canManage && (
-          <button
-            onClick={() => setIsCreating(true)}
-            className="bg-rose-500 hover:bg-rose-600 text-slate-950 font-bold text-xs font-mono px-3.5 py-2 rounded-lg flex items-center gap-1.5 shadow transition-all hover:scale-102"
-          >
-            <PlusCircle className="h-4 w-4" /> Registrar Riesgo / Escalamiento
-          </button>
-        )}
-      </div>
+      <PageHeader
+        titulo="Riesgos y Escalamientos"
+        migas={['Inicio', 'Riesgos y Escalamientos']}
+        registros={filtered.length}
+        acciones={
+          canManage ? (
+            <Button variant="primary" icon={<PlusCircle />} onClick={() => setIsCreating(true)}>
+              Registrar riesgo
+            </Button>
+          ) : undefined
+        }
+      >
+        <p className="text-sm text-ink-muted">
+          Desviaciones críticas, bloqueos de ejecución, sobrecargas de personal y riesgos operativos.
+        </p>
+      </PageHeader>
 
       {/* FILTROS */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 bg-slate-950/40 border border-slate-900 p-4 rounded-xl">
-        <div className="relative">
-          <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-500" />
-          <input
-            type="text"
-            placeholder="Buscar por tipo, planta, OT, responsable..."
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-            className="w-full bg-slate-900 border border-slate-800 rounded-lg py-2 pl-9 pr-4 text-xs text-white focus:border-rose-500/50 outline-none"
-          />
+      <div className="grid grid-cols-1 gap-4 rounded-[var(--radius-card)] border border-line bg-surface p-4 sm:grid-cols-2 lg:grid-cols-4">
+        <div className={filtroControl}>
+          <label htmlFor="esc-buscar" className={filtroLabel}>Buscar</label>
+          <div className="relative">
+            <Search aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-subtle" />
+            <input
+              id="esc-buscar"
+              type="text"
+              placeholder="Tipo, planta, OT, responsable…"
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+              className={`${inputClass} pl-9`}
+            />
+          </div>
         </div>
 
-        <div className="flex items-center gap-2 bg-slate-900 border border-slate-800 px-3 py-1.5 rounded-lg">
-          <Filter className="h-4 w-4 text-slate-500" />
-          <select
-            value={filterEstado}
-            onChange={(e) => setFilterEstado(e.target.value)}
-            className="bg-transparent text-xs text-slate-300 font-mono outline-none border-none cursor-pointer flex-1"
-          >
-            <option value="Todos" className="bg-slate-950 text-white">Todos los Estados</option>
-            <option value="Detectado" className="bg-slate-950 text-white">Detectado</option>
-            <option value="En revisión" className="bg-slate-950 text-white">En revisión</option>
-            <option value="Escalado" className="bg-slate-950 text-white">Escalado</option>
-            <option value="En gestión" className="bg-slate-950 text-white">En gestión</option>
-            <option value="Resuelto" className="bg-slate-950 text-white">Resuelto</option>
-            <option value="Cerrado" className="bg-slate-950 text-white">Cerrado</option>
+        <div className={filtroControl}>
+          <label htmlFor="esc-estado" className={filtroLabel}>Estado</label>
+          <select id="esc-estado" value={filterEstado} onChange={(e) => setFilterEstado(e.target.value)} className={selectClass}>
+            <option value="Todos">Todos los estados</option>
+            <option value="Detectado">Detectado</option>
+            <option value="En revisión">En revisión</option>
+            <option value="Escalado">Escalado</option>
+            <option value="En gestión">En gestión</option>
+            <option value="Resuelto">Resuelto</option>
+            <option value="Cerrado">Cerrado</option>
           </select>
         </div>
 
-        <div className="flex items-center gap-2 bg-slate-900 border border-slate-800 px-3 py-1.5 rounded-lg">
-          <Filter className="h-4 w-4 text-slate-500" />
-          <select
-            value={filterCriticidad}
-            onChange={(e) => setFilterCriticidad(e.target.value)}
-            className="bg-transparent text-xs text-slate-300 font-mono outline-none border-none cursor-pointer flex-1"
-          >
-            <option value="Todas" className="bg-slate-950 text-white">Todas las Criticidades</option>
-            <option value="Baja" className="bg-slate-950 text-white">Baja</option>
-            <option value="Media" className="bg-slate-950 text-white">Media</option>
-            <option value="Alta" className="bg-slate-950 text-white">Alta</option>
-            <option value="Crítica" className="bg-slate-950 text-white">Crítica</option>
+        <div className={filtroControl}>
+          <label htmlFor="esc-criticidad" className={filtroLabel}>Criticidad</label>
+          <select id="esc-criticidad" value={filterCriticidad} onChange={(e) => setFilterCriticidad(e.target.value)} className={selectClass}>
+            <option value="Todas">Todas las criticidades</option>
+            <option value="Baja">Baja</option>
+            <option value="Media">Media</option>
+            <option value="Alta">Alta</option>
+            <option value="Crítica">Crítica</option>
           </select>
         </div>
 
-        <div className="flex items-center gap-2 bg-slate-900 border border-slate-800 px-3 py-1.5 rounded-lg">
-          <Filter className="h-4 w-4 text-slate-500" />
-          <select
-            value={filterEscaladoA}
-            onChange={(e) => setFilterEscaladoA(e.target.value)}
-            className="bg-transparent text-xs text-slate-300 font-mono outline-none border-none cursor-pointer flex-1"
-          >
-            <option value="Todos" className="bg-slate-950 text-white">Todos los Destinatarios</option>
+        <div className={filtroControl}>
+          <label htmlFor="esc-destino" className={filtroLabel}>Escalado a</label>
+          <select id="esc-destino" value={filterEscaladoA} onChange={(e) => setFilterEscaladoA(e.target.value)} className={selectClass}>
+            <option value="Todos">Todos los destinatarios</option>
             {ESCALADO_DESTINOS.map((d) => (
-              <option key={d} value={d} className="bg-slate-950 text-white">{d}</option>
+              <option key={d} value={d}>{d}</option>
             ))}
           </select>
         </div>
       </div>
 
-      {/* REJILLA DE RIESGOS / ESCALAMIENTOS */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        <div className="lg:col-span-2 space-y-4">
+      {/* LISTA Y DETALLE */}
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
+        <div className="space-y-3 lg:col-span-2">
           {filtered.length === 0 ? (
-            <div className="bg-slate-900/10 border border-slate-900 p-10 rounded-xl text-center text-slate-500 font-mono text-xs">
-              No se registran situaciones de riesgo o escalamientos activos para los filtros aplicados.
+            <div className="rounded-[var(--radius-card)] border border-line bg-surface p-10 text-center text-sm text-ink-muted">
+              No hay riesgos ni escalamientos con estos filtros.
             </div>
           ) : (
-            filtered.map((e) => (
-              <div
-                key={e.id}
-                onClick={() => setSelectedEscalation(e)}
-                className={`bg-slate-900/30 hover:bg-slate-900/50 border rounded-xl p-5 cursor-pointer transition-all ${
-                  selectedEscalation && selectedEscalation.id === e.id
-                    ? 'border-rose-500 bg-slate-900/60'
-                    : 'border-slate-900 hover:border-slate-800'
-                }`}
-              >
-                <div className="flex justify-between items-start gap-4">
-                  <div className="space-y-1.5 flex-1">
-                    <div className="flex items-center gap-2">
-                      <span className="bg-rose-500/10 text-rose-400 font-mono text-[9px] px-1.5 py-0.5 rounded border border-rose-500/20">
-                        {e.id}
-                      </span>
-                      <span className={`text-[10px] font-mono px-2 py-0.5 rounded ${getStatusColor(e.estado)}`}>
-                        {e.estado}
-                      </span>
-                      <span className="text-slate-500 text-[10px] font-mono flex items-center gap-1">
-                        <Clock className="h-3 w-3" /> {e.fechaHora}
-                      </span>
-                    </div>
-                    <h3 className="text-sm font-bold text-white leading-snug">{e.tipo}</h3>
-                    <p className="text-xs text-slate-400 leading-relaxed font-mono line-clamp-2">{e.comentario}</p>
-                    
-                    <div className="flex flex-wrap items-center gap-3 pt-2 text-[10px] text-slate-500 font-mono">
-                      {e.otVinculada && (
-                        <span className="inline-flex items-center gap-1 font-bold text-emerald-400 bg-emerald-500/5 px-1.5 py-0.5 rounded">
-                          <Tag className="h-3 w-3" /> {e.otVinculada}
+            filtered.map((e) => {
+              const activo = selectedEscalation?.id === e.id;
+              return (
+                <button
+                  type="button"
+                  key={e.id}
+                  onClick={() => setSelectedEscalation(e)}
+                  aria-pressed={activo}
+                  className={`block w-full rounded-[var(--radius-card)] border bg-surface p-5 text-left transition-colors hover:bg-surface-raised ${
+                    activo ? 'border-accent' : 'border-line'
+                  }`}
+                >
+                  <div className="flex items-start justify-between gap-4">
+                    <div className="min-w-0 flex-1 space-y-2">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-mono text-xs text-ink-muted">{e.id}</span>
+                        <Badge tono={TONO_ESTADO[e.estado] ?? 'neutral'} punto>{e.estado}</Badge>
+                        <span className="flex items-center gap-1 text-xs text-ink-muted">
+                          <Clock aria-hidden="true" className="h-3.5 w-3.5" /> {e.fechaHora}
                         </span>
-                      )}
-                      {e.plantaVinculada && (
-                        <span className="inline-flex items-center gap-1 text-sky-400 bg-sky-500/5 px-1.5 py-0.5 rounded">
-                          <MapPin className="h-3 w-3" /> {e.plantaVinculada}
-                        </span>
-                      )}
-                      <span className="flex items-center gap-1">
-                        <User className="h-3 w-3" /> Reporta: {e.responsable}
-                      </span>
-                    </div>
-                  </div>
+                      </div>
+                      <h3 className="text-sm font-semibold leading-snug text-ink">{e.tipo}</h3>
+                      <p className="line-clamp-2 text-sm leading-relaxed text-ink-muted">{e.comentario}</p>
 
-                  <div className="text-right space-y-2">
-                    <div className="text-[10px] font-mono text-slate-500">Escalado A:</div>
-                    <div className="bg-slate-950 px-2 py-1.5 rounded-lg border border-slate-900 text-xs font-bold text-white font-mono flex items-center gap-1 justify-end">
-                      <ArrowUpRight className="h-3 w-3 text-rose-400" /> {e.escaladoA}
+                      <div className="flex flex-wrap items-center gap-3 pt-1 text-xs text-ink-muted">
+                        {e.otVinculada && (
+                          <span className="inline-flex items-center gap-1 font-mono text-ink">
+                            <Tag aria-hidden="true" className="h-3.5 w-3.5 text-ink-subtle" /> {e.otVinculada}
+                          </span>
+                        )}
+                        {e.plantaVinculada && (
+                          <span className="inline-flex items-center gap-1">
+                            <MapPin aria-hidden="true" className="h-3.5 w-3.5 text-ink-subtle" /> {e.plantaVinculada}
+                          </span>
+                        )}
+                        <span className="inline-flex items-center gap-1">
+                          <User aria-hidden="true" className="h-3.5 w-3.5 text-ink-subtle" /> Reporta: {e.responsable}
+                        </span>
+                      </div>
                     </div>
-                    <div className="text-[10px] font-mono">
-                      Criticidad: <span className={getCriticidadColor(e.criticidad)}>{e.criticidad}</span>
+
+                    <div className="shrink-0 space-y-2 text-right">
+                      <div className="text-xs text-ink-muted">Escalado a</div>
+                      <div className="inline-flex items-center gap-1 text-sm font-semibold text-ink">
+                        <ArrowUpRight aria-hidden="true" className="h-4 w-4 text-danger" /> {e.escaladoA}
+                      </div>
+                      <div>
+                        <Badge tono={TONO_CRITICIDAD[e.criticidad] ?? 'neutral'}>{e.criticidad}</Badge>
+                      </div>
                     </div>
                   </div>
-                </div>
-              </div>
-            ))
+                </button>
+              );
+            })
           )}
         </div>
 
-        {/* DETALLE LATERAL O EDITOR */}
-        <div className="bg-slate-900/20 border border-slate-900 p-5 rounded-xl space-y-6 self-start">
+        {/* DETALLE LATERAL */}
+        <aside aria-label="Detalle del escalamiento" className="self-start rounded-[var(--radius-card)] border border-line bg-surface p-5">
           {selectedEscalation ? (
             <div className="space-y-5">
-              <div className="flex justify-between items-start border-b border-slate-900 pb-3">
+              <div className="flex items-start justify-between gap-3 border-b border-line pb-3">
+                <div className="min-w-0">
+                  <span className="font-mono text-xs text-ink-muted">{selectedEscalation.id}</span>
+                  <h3 className="mt-1 text-base font-semibold text-ink">{selectedEscalation.tipo}</h3>
+                </div>
+                <Button variant="ghost" size="sm" aria-label="Cerrar detalle" onClick={() => setSelectedEscalation(null)}>
+                  <X aria-hidden="true" className="h-4 w-4" />
+                </Button>
+              </div>
+
+              <dl className="grid grid-cols-2 gap-4 rounded-[var(--radius-control)] border border-line bg-surface-raised p-3 text-sm">
                 <div>
-                  <span className="bg-rose-500/10 text-rose-400 font-mono text-[9px] px-2 py-0.5 rounded border border-rose-500/20">
-                    {selectedEscalation.id}
-                  </span>
-                  <h3 className="text-sm font-bold text-white mt-1.5">{selectedEscalation.tipo}</h3>
+                  <dt className="text-xs text-ink-muted">Fecha de reporte</dt>
+                  <dd className="mt-0.5 font-medium text-ink">{selectedEscalation.fechaHora}</dd>
                 </div>
-                <button
-                  onClick={() => setSelectedEscalation(null)}
-                  className="text-slate-500 hover:text-white text-xs font-mono"
-                >
-                  <X className="h-4 w-4" />
-                </button>
+                <div>
+                  <dt className="text-xs text-ink-muted">Escalado a</dt>
+                  <dd className="mt-0.5 font-medium text-ink">{selectedEscalation.escaladoA}</dd>
+                </div>
+                <div>
+                  <dt className="text-xs text-ink-muted">Criticidad</dt>
+                  <dd className="mt-1">
+                    <Badge tono={TONO_CRITICIDAD[selectedEscalation.criticidad] ?? 'neutral'}>{selectedEscalation.criticidad}</Badge>
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-xs text-ink-muted">Estado</dt>
+                  <dd className="mt-1">
+                    <Badge tono={TONO_ESTADO[selectedEscalation.estado] ?? 'neutral'} punto>{selectedEscalation.estado}</Badge>
+                  </dd>
+                </div>
+              </dl>
+
+              <div className="space-y-1">
+                <div className="text-xs font-medium text-ink-muted">Bitácora de comentarios</div>
+                <div className="max-h-[220px] overflow-y-auto whitespace-pre-wrap rounded-[var(--radius-control)] border border-line bg-surface-raised p-3 text-sm leading-relaxed text-ink">
+                  {selectedEscalation.comentario}
+                </div>
               </div>
 
-              <div className="space-y-4 text-xs">
-                <div className="grid grid-cols-2 gap-4 bg-slate-950 p-3 rounded-lg border border-slate-900 font-mono text-[10px]">
-                  <div>
-                    <span className="text-slate-500 uppercase block">Fecha reporte</span>
-                    <span className="text-slate-300 font-bold block mt-0.5">{selectedEscalation.fechaHora}</span>
+              {canManage && (
+                <div className="space-y-4">
+                  <div className="flex gap-2">
+                    <label htmlFor="esc-comentario" className="sr-only">Agregar comentario a la bitácora</label>
+                    <input
+                      id="esc-comentario"
+                      type="text"
+                      placeholder="Agregar comentario a la bitácora…"
+                      value={commentInput}
+                      onChange={(e) => setCommentInput(e.target.value)}
+                      className={`${inputClass} flex-1`}
+                      onKeyDown={(e) => e.key === 'Enter' && handleAddComment()}
+                    />
+                    <Button variant="secondary" icon={<MessageSquare />} onClick={handleAddComment} aria-label="Agregar comentario" />
                   </div>
-                  <div>
-                    <span className="text-slate-500 uppercase block">Canalizado A</span>
-                    <span className="text-rose-400 font-bold block mt-0.5">{selectedEscalation.escaladoA}</span>
-                  </div>
-                  <div className="mt-2">
-                    <span className="text-slate-500 uppercase block">Criticidad</span>
-                    <span className={`font-bold block mt-0.5 ${getCriticidadColor(selectedEscalation.criticidad)}`}>
-                      {selectedEscalation.criticidad}
-                    </span>
-                  </div>
-                  <div className="mt-2">
-                    <span className="text-slate-500 uppercase block">Estado</span>
-                    <span className="text-slate-300 font-bold block mt-0.5">{selectedEscalation.estado}</span>
+
+                  <div className="flex flex-wrap gap-2 border-t border-line pt-4">
+                    {selectedEscalation.estado !== 'En gestión' && (
+                      <Button variant="secondary" size="sm" onClick={() => handleUpdateStatus(selectedEscalation.id, 'En gestión')}>
+                        Tomar en gestión
+                      </Button>
+                    )}
+                    {selectedEscalation.estado !== 'Resuelto' && (
+                      <Button variant="secondary" size="sm" icon={<CheckCircle />} onClick={() => handleUpdateStatus(selectedEscalation.id, 'Resuelto')}>
+                        Marcar resuelto
+                      </Button>
+                    )}
+                    {selectedEscalation.estado !== 'Cerrado' && (
+                      <Button variant="ghost" size="sm" onClick={() => handleUpdateStatus(selectedEscalation.id, 'Cerrado')}>
+                        Cerrar ficha
+                      </Button>
+                    )}
                   </div>
                 </div>
-
-                <div className="space-y-1">
-                  <label className="text-[10px] font-mono text-slate-500 uppercase">Bitácora / Historial de comentarios</label>
-                  <div className="bg-slate-950 p-3 rounded-lg border border-slate-900 font-mono text-[11px] text-slate-300 leading-relaxed whitespace-pre-wrap max-h-[180px] overflow-y-auto">
-                    {selectedEscalation.comentario}
-                  </div>
-                </div>
-
-                {canManage && (
-                  <div className="space-y-3 pt-2">
-                    <div className="flex gap-2">
-                      <input
-                        type="text"
-                        placeholder="Agregar comentario a la bitácora..."
-                        value={commentInput}
-                        onChange={(e) => setCommentInput(e.target.value)}
-                        className="flex-1 bg-slate-950 border border-slate-800 rounded-lg p-2 text-white text-xs outline-none focus:border-rose-500/50 font-mono"
-                        onKeyDown={(e) => e.key === 'Enter' && handleAddComment()}
-                      />
-                      <button
-                        onClick={handleAddComment}
-                        className="px-3 bg-slate-900 hover:bg-slate-850 text-slate-300 border border-slate-800 rounded-lg flex items-center justify-center transition-colors"
-                      >
-                        <MessageSquare className="h-4 w-4" />
-                      </button>
-                    </div>
-
-                    <div className="border-t border-slate-900 pt-3 flex flex-wrap gap-2">
-                      {selectedEscalation.estado !== 'En gestión' && (
-                        <button
-                          onClick={() => handleUpdateStatus(selectedEscalation.id, 'En gestión')}
-                          className="px-2.5 py-1.5 bg-orange-500/10 hover:bg-orange-500/20 text-orange-400 border border-orange-500/20 text-[10px] font-mono rounded"
-                        >
-                          Tomar en Gestión
-                        </button>
-                      )}
-                      {selectedEscalation.estado !== 'Resuelto' && (
-                        <button
-                          onClick={() => handleUpdateStatus(selectedEscalation.id, 'Resuelto')}
-                          className="px-2.5 py-1.5 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-400 border border-emerald-500/20 text-[10px] font-mono rounded flex items-center gap-1"
-                        >
-                          <CheckCircle className="h-3 w-3" /> Marcar Resuelto
-                        </button>
-                      )}
-                      {selectedEscalation.estado !== 'Cerrado' && (
-                        <button
-                          onClick={() => handleUpdateStatus(selectedEscalation.id, 'Cerrado')}
-                          className="px-2.5 py-1.5 bg-slate-800 hover:bg-slate-750 text-slate-300 border border-slate-700 text-[10px] font-mono rounded"
-                        >
-                          Cerrar Ficha
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                )}
-              </div>
+              )}
             </div>
           ) : (
-            <div className="text-center py-8 text-slate-500 font-mono text-xs">
-              Seleccione una ficha de riesgo de la lista para ver la bitácora, agregar comentarios de seguimiento o cambiar su estado operacional.
-            </div>
+            <p className="py-8 text-center text-sm text-ink-muted">
+              Seleccione un riesgo de la lista para ver la bitácora, agregar comentarios o cambiar su estado.
+            </p>
           )}
-        </div>
+        </aside>
       </div>
 
-      {/* REGISTRO / MODAL DE NUEVO ESCALAMIENTO */}
+      {/* NUEVO ESCALAMIENTO */}
       {isCreating && (
-        <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-lg overflow-hidden shadow-2xl">
-            <div className="px-6 py-4 border-b border-slate-800 flex justify-between items-center bg-slate-950/40">
-              <h3 className="text-sm font-bold text-white flex items-center gap-2">
-                <AlertTriangle className="h-4.5 w-4.5 text-rose-400" /> Registrar Desviación / Escalamiento
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 p-4 backdrop-blur-sm">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="esc-nuevo-titulo"
+            className="w-full max-w-lg overflow-hidden rounded-[var(--radius-card)] border border-line bg-surface shadow-2xl"
+          >
+            <div className="flex items-center justify-between border-b border-line px-6 py-4">
+              <h3 id="esc-nuevo-titulo" className="flex items-center gap-2 text-base font-semibold text-ink">
+                <AlertTriangle aria-hidden="true" className="h-5 w-5 text-danger" /> Registrar riesgo o escalamiento
               </h3>
-              <button onClick={() => setIsCreating(false)} className="text-slate-400 hover:text-white">
-                <X className="h-5 w-5" />
-              </button>
+              <Button variant="ghost" size="sm" aria-label="Cerrar" onClick={() => setIsCreating(false)}>
+                <X aria-hidden="true" className="h-5 w-5" />
+              </Button>
             </div>
 
-            <div className="p-6 space-y-4 text-xs">
-              <div>
-                <label className="text-[10px] font-mono text-slate-500 uppercase block mb-1">Tipo de Riesgo o Desviación</label>
-                <select
-                  value={newEsc.tipo}
-                  onChange={(e) => setNewEsc({ ...newEsc, tipo: e.target.value })}
-                  className="w-full bg-slate-950 border border-slate-800 rounded-lg p-2.5 text-white outline-none focus:border-rose-500/50"
-                >
-                  {TIPOS_RIESGO.map((t) => (
-                    <option key={t} value={t}>{t}</option>
-                  ))}
-                </select>
-              </div>
-
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <label className="text-[10px] font-mono text-slate-500 uppercase block mb-1">Canalizar / Escalar A</label>
-                  <select
-                    value={newEsc.escaladoA}
-                    onChange={(e) => setNewEsc({ ...newEsc, escaladoA: e.target.value as any })}
-                    className="w-full bg-slate-950 border border-slate-800 rounded-lg p-2.5 text-white outline-none focus:border-rose-500/50"
-                  >
-                    {ESCALADO_DESTINOS.map((d) => (
-                      <option key={d} value={d}>{d}</option>
+            <div className="space-y-4 p-6">
+              <Field label="Tipo de riesgo o desviación">
+                {(id) => (
+                  <select id={id} value={newEsc.tipo} onChange={(e) => setNewEsc({ ...newEsc, tipo: e.target.value })} className={selectClass}>
+                    {TIPOS_RIESGO.map((t) => (
+                      <option key={t} value={t}>{t}</option>
                     ))}
                   </select>
-                </div>
+                )}
+              </Field>
 
-                <div>
-                  <label className="text-[10px] font-mono text-slate-500 uppercase block mb-1">Nivel Criticidad</label>
-                  <select
-                    value={newEsc.criticidad}
-                    onChange={(e) => setNewEsc({ ...newEsc, criticidad: e.target.value as any })}
-                    className="w-full bg-slate-950 border border-slate-800 rounded-lg p-2.5 text-white outline-none focus:border-rose-500/50"
-                  >
-                    <option value="Baja">Baja</option>
-                    <option value="Media">Media</option>
-                    <option value="Alta">Alta</option>
-                    <option value="Crítica">Crítica</option>
-                  </select>
-                </div>
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <Field label="Escalar a">
+                  {(id) => (
+                    <select id={id} value={newEsc.escaladoA} onChange={(e) => setNewEsc({ ...newEsc, escaladoA: e.target.value as any })} className={selectClass}>
+                      {ESCALADO_DESTINOS.map((d) => (
+                        <option key={d} value={d}>{d}</option>
+                      ))}
+                    </select>
+                  )}
+                </Field>
+
+                <Field label="Criticidad">
+                  {(id) => (
+                    <select id={id} value={newEsc.criticidad} onChange={(e) => setNewEsc({ ...newEsc, criticidad: e.target.value as any })} className={selectClass}>
+                      <option value="Baja">Baja</option>
+                      <option value="Media">Media</option>
+                      <option value="Alta">Alta</option>
+                      <option value="Crítica">Crítica</option>
+                    </select>
+                  )}
+                </Field>
               </div>
 
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <label className="text-[10px] font-mono text-slate-500 uppercase block mb-1">OT Vinculada (Opcional)</label>
-                  <select
-                    value={newEsc.otVinculada}
-                    onChange={(e) => {
-                      const ot = ots.find(o => o.codigo === e.target.value);
-                      setNewEsc({
-                        ...newEsc,
-                        otVinculada: e.target.value,
-                        plantaVinculada: ot ? ot.plantaNombre : ''
-                      });
-                    }}
-                    className="w-full bg-slate-950 border border-slate-800 rounded-lg p-2.5 text-white outline-none focus:border-rose-500/50 font-mono"
-                  >
-                    <option value="">Ninguna</option>
-                    {ots.map((o) => (
-                      <option key={o.codigo} value={o.codigo}>{o.codigo} - {o.plantaNombre}</option>
-                    ))}
-                  </select>
-                </div>
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <Field label="OT vinculada (opcional)">
+                  {(id) => (
+                    <select
+                      id={id}
+                      value={newEsc.otVinculada}
+                      onChange={(e) => {
+                        const ot = ots.find(o => o.codigo === e.target.value);
+                        setNewEsc({
+                          ...newEsc,
+                          otVinculada: e.target.value,
+                          plantaVinculada: ot ? ot.plantaNombre : ''
+                        });
+                      }}
+                      className={selectClass}
+                    >
+                      <option value="">Ninguna</option>
+                      {ots.map((o) => (
+                        <option key={o.codigo} value={o.codigo}>{o.codigo} - {o.plantaNombre}</option>
+                      ))}
+                    </select>
+                  )}
+                </Field>
 
-                <div>
-                  <label className="text-[10px] font-mono text-slate-500 uppercase block mb-1">Planta Vinculada (Opcional)</label>
-                  <select
-                    value={newEsc.plantaVinculada}
-                    onChange={(e) => setNewEsc({ ...newEsc, plantaVinculada: e.target.value })}
-                    className="w-full bg-slate-950 border border-slate-800 rounded-lg p-2.5 text-white outline-none focus:border-rose-500/50"
-                  >
-                    <option value="">Ninguna</option>
-                    {plantas.map((p) => (
-                      <option key={p.id} value={p.name}>{p.name}</option>
-                    ))}
-                  </select>
-                </div>
+                <Field label="Planta vinculada (opcional)">
+                  {(id) => (
+                    <select id={id} value={newEsc.plantaVinculada} onChange={(e) => setNewEsc({ ...newEsc, plantaVinculada: e.target.value })} className={selectClass}>
+                      <option value="">Ninguna</option>
+                      {plantas.map((p) => (
+                        <option key={p.id} value={p.name}>{p.name}</option>
+                      ))}
+                    </select>
+                  )}
+                </Field>
               </div>
 
-              <div>
-                <label className="text-[10px] font-mono text-slate-500 uppercase block mb-1">Descripción de la Situación y Acciones Propuestas</label>
-                <textarea
-                  rows={4}
-                  placeholder="Detallar la desviación observada, impactos estimados y qué soporte se requiere del departamento escalado..."
-                  value={newEsc.comentario}
-                  onChange={(e) => setNewEsc({ ...newEsc, comentario: e.target.value })}
-                  className="w-full bg-slate-950 border border-slate-800 rounded-lg p-2.5 text-white outline-none focus:border-rose-500/50 font-mono leading-relaxed"
-                />
-              </div>
+              <Field label="Descripción de la situación y acciones propuestas">
+                {(id) => (
+                  <textarea
+                    id={id}
+                    rows={4}
+                    placeholder="Desviación observada, impacto estimado y qué apoyo se requiere del área escalada…"
+                    value={newEsc.comentario}
+                    onChange={(e) => setNewEsc({ ...newEsc, comentario: e.target.value })}
+                    className={textareaClass}
+                  />
+                )}
+              </Field>
 
-              <div className="flex justify-end gap-3 border-t border-slate-800 pt-4 mt-6">
-                <button
-                  onClick={() => setIsCreating(false)}
-                  className="px-4 py-2 bg-slate-950 border border-slate-800 hover:bg-slate-900 text-slate-400 rounded-lg font-mono"
-                >
-                  Cancelar
-                </button>
-                <button
-                  onClick={handleCreate}
-                  className="px-4 py-2 bg-rose-500 hover:bg-rose-600 text-slate-950 font-bold font-mono rounded-lg"
-                >
-                  Confirmar Escalamiento
-                </button>
+              <div className="mt-6 flex justify-end gap-3 border-t border-line pt-4">
+                <Button variant="secondary" onClick={() => setIsCreating(false)}>Cancelar</Button>
+                <Button variant="primary" onClick={handleCreate}>Confirmar escalamiento</Button>
               </div>
             </div>
           </div>

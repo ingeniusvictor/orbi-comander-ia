@@ -62,6 +62,9 @@ const TECH_EDITABLE = new Set([
   'laborLines', 'motivoEsperaCodigo', 'codigoFalla',
 ]);
 
+/** Campos que definen una pregunta de plantilla en el checklist (el técnico solo responde). */
+const CHECKLIST_DEFINICION = ['item', 'templateId', 'templateVersion', 'itemId', 'tipo', 'unidad', 'min', 'max', 'evidenciaRequerida'];
+
 /** Roles que revisan evidencias (pueden aprobar/rechazar o borrar evidencias aprobadas). */
 const EVIDENCE_REVIEWERS: RoleType[] = ['SUPERVISOR_TERRENO', 'COORDINADOR_OM', 'JEFE_OM', 'SUPER_ADMIN_ORBI', 'HSE', 'CALIDAD'];
 
@@ -175,8 +178,24 @@ function mergeAppendOnly(
     else delete out.historialCambios;
   }
 
+  if ('checklistExecution' in changes && actor.role === 'TECNICO_OM') {
+    // El técnico responde el checklist, pero no quita ni redefine las preguntas de la plantilla
+    // (si no, podría borrar una pregunta con foto obligatoria para marcar la OT ejecutada).
+    const next = (changes.checklistExecution || []) as Record<string, unknown>[];
+    const claveDe = (c: Record<string, unknown>) => `${c.templateId}|${c.itemId ?? c.item}`;
+    const nextByKey = new Map(next.filter(c => c && c.templateId).map(c => [claveDe(c), c]));
+    for (const prev of (current.checklistExecution || []) as unknown as Record<string, unknown>[]) {
+      if (!prev?.templateId) continue;
+      const nuevo = nextByKey.get(claveDe(prev));
+      if (!nuevo) return { ok: false, error: 'No se pueden quitar preguntas del checklist de la plantilla.' };
+      if (CHECKLIST_DEFINICION.some(k => !sameValue(prev[k], nuevo[k]))) {
+        return { ok: false, error: 'Las preguntas del checklist de la plantilla no se pueden modificar, solo responder.' };
+      }
+    }
+  }
+
   if ('checklistExecution' in changes) {
-    const known = new Set((current.checklistExecution || []).flatMap(c => (c.fotos || []).map(f => f.fileId)));
+    const known =new Set((current.checklistExecution || []).flatMap(c => (c.fotos || []).map(f => f.fileId)));
     for (const item of changes.checklistExecution || []) {
       for (const f of item.fotos || []) {
         if (!known.has(f.fileId) && !fileExists(f.fileId)) {
@@ -276,6 +295,9 @@ export function applyOTPatch(
     } else if (actor.role === 'TECNICO_OM' && !TECH_EDITABLE.has(key)
       && !sameValue(value, (stored.ot as unknown as Record<string, unknown>)[key])) {
       return { ok: false, status: 403, error: `Un técnico no puede modificar el campo "${key}".` };
+    } else if (actor.role === 'TECNICO_OM' && key === 'bloqueada' && stored.ot.bloqueada === true && value !== true) {
+      // El técnico puede reportar un bloqueo desde terreno, pero levantarlo corresponde a supervisión
+      return { ok: false, status: 403, error: 'Solo supervisión puede levantar un bloqueo.' };
     } else if ((key === 'cobrable' || key === 'cobrableReferencia') && !ROLES_COBRO.includes(actor.role)
       && !sameValue(value, (stored.ot as unknown as Record<string, unknown>)[key])) {
       return { ok: false, status: 403, error: 'Solo coordinación o jefatura pueden marcar una OT como cobrable.' };
@@ -333,7 +355,7 @@ export function applyOTPatch(
     const result = transitionOT(stored.ot, req.transition.to, {
       usuario: actor.displayName,
       rol: actor.role,
-      comentario: req.transition.comentario,
+      comentario: typeof req.transition.comentario === 'string' ? req.transition.comentario.slice(0, 2000) : undefined,
       escalaciones: opts.escalaciones,
       ahora: opts.now,
     }, accepted);
@@ -369,10 +391,22 @@ export function prepareNewOT(input: OT, actor: Actor, now?: Date): { ok: true; o
     return { ok: false, status: 400, error: 'Una OT nueva debe crearse como Borrador, Nueva, Asignada o Programada.' };
   }
   const fecha = nowIso(now);
+  // Lo que pertenece al servidor (aprobación, vínculos, origen importado…) no se acepta al crear,
+  // igual que en una modificación; tampoco validaciones ni marca de cobro de roles que no las firman.
+  const limpio: Record<string, unknown> = { ...input };
+  for (const key of SERVER_OWNED) if (key !== 'codigo' && key !== 'estado') delete limpio[key];
+  delete limpio._version;
+  for (const [field, role] of [['validacionHSE', 'hse'], ['validacionCalidad', 'calidad']] as const) {
+    if (limpio[field] != null && limpio[field] !== 'Pendiente' && !APPROVAL_SIGNERS[role].includes(actor.role)) delete limpio[field];
+  }
+  if (!ROLES_COBRO.includes(actor.role)) {
+    delete limpio.cobrable;
+    delete limpio.cobrableReferencia;
+  }
   return {
     ok: true,
     ot: {
-      ...input,
+      ...(limpio as unknown as OT),
       approvals: [],
       evidencePack: [],
       lifecycleHistory: [{ estadoNuevo: input.estado, fecha, usuario: actor.displayName, comentario: 'OT creada' }],

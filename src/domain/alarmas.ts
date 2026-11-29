@@ -12,6 +12,7 @@
 import type { OT, OTPrioridad } from '../types';
 import { softwrenchCodeOf } from './otStateMachine';
 import type { Asset } from './cmms';
+import { diaOperacion } from './plazos';
 
 export type SeveridadAlarma = 'normal' | 'high' | 'critical';
 
@@ -125,7 +126,7 @@ export function correctivoDesdeAlarma(
 ): OT {
   const a = todas.reduce((m, x) => (x.severidad === 'critical' && m.severidad !== 'critical' ? x : m), todas[0]);
   const activo = a.equipo ? assets.find(x => x.plantaId === planta.plantaId && mismoEquipo(x.codigo, a.equipo)) : undefined;
-  const hoy = ahora.toISOString().slice(0, 10);
+  const hoy = diaOperacion(ahora.toISOString());
   const prioridad = regla.prioridad[a.severidad];
   const fecha = ahora.toISOString();
   return {

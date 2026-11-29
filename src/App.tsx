@@ -15,12 +15,7 @@ import {
   Settings,
   Menu,
   X,
-  UserCheck,
-  Zap,
   RefreshCw,
-  Cpu,
-  Power,
-  Clock,
   LogOut,
   ChevronDown,
   Award,
@@ -30,7 +25,15 @@ import {
   AlertTriangle,
   ClipboardList,
   Brain,
-  Briefcase
+  Briefcase,
+  Home,
+  Package,
+  Presentation,
+  ListChecks,
+  Cloud,
+  CloudOff,
+  PanelLeftClose,
+  PanelLeftOpen,
 } from 'lucide-react';
 
 import {
@@ -83,6 +86,9 @@ import {
 import { STORAGE_ERROR_EVENT } from './data/storage';
 import ErrorBoundary from './components/ErrorBoundary';
 import LoginScreen from './components/LoginScreen';
+import Button from './components/ui/Button';
+import PageHeader from './components/ui/PageHeader';
+import ThemeToggle from './components/ui/ThemeToggle';
 import {
   getSession, logout, bootstrapCollections, pollCollections, fetchOTs, fetchAudit, postAudit, initOutbox, processOutbox,
   queueOTChanges, hasPendingOT, setServerOTListener, clearLocalMirrorAndReload, ApiError, SYNC_EVENTS, type SessionInfo,
@@ -129,24 +135,28 @@ function prefetchModules(role: string) {
   if (idle) idle(run); else setTimeout(run, 2000);
 }
 
-/** Reloj de la cabecera con su propio estado: antes re-dibujaba toda la app cada segundo. */
-function Reloj() {
-  const [ahora, setAhora] = useState(() => new Date());
-  useEffect(() => {
-    const t = setInterval(() => setAhora(new Date()), 30_000);
-    return () => clearInterval(t);
-  }, []);
-  return <span>{ahora.toLocaleString('es-CL', { hour12: false, day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })}</span>;
-}
-
-function CargandoModulo() {
+function CargandoModulo({ texto = 'Cargando…' }: { texto?: string }) {
   return (
-    <div role="status" className="flex items-center justify-center gap-2 py-24 text-sm text-slate-400">
-      <span className="h-4 w-4 rounded-full border-2 border-slate-600 border-t-emerald-400 animate-spin" aria-hidden="true" />
-      Cargando…
+    <div role="status" className="flex items-center justify-center gap-2 py-24 text-sm text-ink-muted">
+      <span className="h-4 w-4 rounded-full border-2 border-line border-t-accent animate-spin" aria-hidden="true" />
+      {texto}
     </div>
   );
 }
+
+/** Marca de la cabecera y del cajón del teléfono. */
+function Marca() {
+  return (
+    <div className="flex min-w-0 items-center gap-2.5">
+      <span aria-hidden="true" className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-accent-strong font-display text-sm font-bold text-slate-950">O</span>
+      <span className="truncate font-display text-[15px] font-semibold tracking-tight text-ink">
+        ORBI <span className="font-medium text-ink-muted">O&amp;M Work Center</span>
+      </span>
+    </div>
+  );
+}
+
+const CLAVE_MENU_PLEGADO = 'orbi_menu_plegado';
 
 export default function App() {
   // Bases de datos reactivas
@@ -174,8 +184,25 @@ export default function App() {
   const [activeView, setActiveView] = useState<string>('Home');
   const [passedFilters, setPassedFilters] = useState<any>(null);
 
-  // Menú lateral móvil
+  // Menú lateral: cajón en teléfono, plegable a íconos en PC (se recuerda en este equipo)
   const [isSidebarOpen, setIsSidebarOpen] = useState<boolean>(false);
+  const [menuPlegado, setMenuPlegado] = useState<boolean>(() => {
+    try { return localStorage.getItem(CLAVE_MENU_PLEGADO) === '1'; } catch { return false; }
+  });
+  const cambiarMenuPlegado = (v: boolean) => {
+    setMenuPlegado(v);
+    try { localStorage.setItem(CLAVE_MENU_PLEGADO, v ? '1' : '0'); } catch { /* sin almacenamiento */ }
+  };
+  // El menú del usuario se cierra al hacer clic fuera o con Escape
+  const menuUsuarioRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!isRoleDropdownOpen) return;
+    const onDown = (e: MouseEvent) => { if (!menuUsuarioRef.current?.contains(e.target as Node)) setIsRoleDropdownOpen(false); };
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setIsRoleDropdownOpen(false); };
+    document.addEventListener('mousedown', onDown);
+    window.addEventListener('keydown', onKey);
+    return () => { document.removeEventListener('mousedown', onDown); window.removeEventListener('keydown', onKey); };
+  }, [isRoleDropdownOpen]);
   useEffect(() => {
     if (!isSidebarOpen) return;
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setIsSidebarOpen(false); };
@@ -482,137 +509,207 @@ export default function App() {
     setIsSidebarOpen(false);
   };
 
-  // Secciones agrupadas para el menú lateral
+  // Menú lateral agrupado como SoftWrench: primero el trabajo diario, luego seguimiento, recursos y el resto.
+  // (Las pruebas de pantalla usan los nombres de estos botones; mantenerlos.)
   const menuSections = [
     {
-      title: 'Mando O&M',
+      title: 'Trabajo',
       items: [
-        { id: 'Home', label: 'Inicio Jefatura O&M', icon: Cpu },
+        { id: 'Home', label: 'Inicio', icon: Home },
         { id: 'OTs', label: 'ORBI OT Center', icon: FileText },
-        { id: 'Maestros', label: 'Activos y Preventivos', icon: Wrench },
         { id: 'Workspace', label: 'ORBI Workspace', icon: Calendar },
-        { id: 'BI', label: 'ORBI Insight Center', icon: BarChart2 },
-      ]
-    },
-    {
-      title: 'Ejecución y Terreno',
-      items: [
         { id: 'Terreno', label: 'Vista Terreno', icon: Smartphone },
-        { id: 'Organigrama', label: 'Organigrama O&M', icon: Users },
-        { id: 'Zonas', label: 'Zonas Operacionales', icon: Layers },
-        { id: 'Plantas', label: 'Matriz de Plantas', icon: Sun },
+        { id: 'Maestros', label: 'Activos y Preventivos', icon: Wrench },
       ]
     },
     {
-      title: 'Logística y Bodega',
+      title: 'Seguimiento',
       items: [
-        { id: 'Flota', label: 'Flota y Logística', icon: Truck },
-        { id: 'Repuestos', label: 'Repuestos y Herramientas', icon: Wrench },
-        { id: 'People', label: 'Personas y Carga de Trabajo', icon: Briefcase },
-      ]
-    },
-    {
-      title: 'Gobernanza y Seguridad',
-      items: [
+        { id: 'BI', label: 'ORBI Insight Center', icon: BarChart2 },
         { id: 'Escalaciones', label: 'Riesgos y Escalamientos', icon: AlertTriangle },
         { id: 'HSE', label: 'HSE y Calidad', icon: ShieldAlert },
         { id: 'AuditLog', label: 'Registro de Auditoría', icon: ClipboardList },
-        { id: 'Gobernanza', label: 'Gobernanza ORBI', icon: Award },
       ]
     },
     {
-      title: 'Análisis O&M',
+      title: 'Recursos',
+      items: [
+        { id: 'Plantas', label: 'Matriz de Plantas', icon: Sun },
+        { id: 'Zonas', label: 'Zonas Operacionales', icon: Layers },
+        { id: 'Organigrama', label: 'Organigrama O&M', icon: Users },
+        { id: 'People', label: 'Personas y Carga de Trabajo', icon: Briefcase },
+        { id: 'Flota', label: 'Flota y Logística', icon: Truck },
+        { id: 'Repuestos', label: 'Repuestos y Herramientas', icon: Package },
+      ]
+    },
+    {
+      title: 'Más',
       items: [
         { id: 'FotonPrime', label: 'FOTON PRIME O&M IA', icon: Brain },
-        { id: 'DemoHub', label: 'Presentación Ejecutiva', icon: Award },
-        { id: 'DemoReadiness', label: 'Preparación de Demo', icon: Cpu },
+        { id: 'Gobernanza', label: 'Gobernanza ORBI', icon: Award },
+        { id: 'DemoHub', label: 'Presentación Ejecutiva', icon: Presentation },
+        { id: 'DemoReadiness', label: 'Preparación de Demo', icon: ListChecks },
         { id: 'Configuracion', label: 'Configuración', icon: Settings },
       ]
     }
   ];
 
+  const itemVisible = (id: string) => {
+    // 17A Fase 2: los maestros de mantenimiento no se muestran a técnicos ni clientes
+    if (id === 'Maestros') return !['TECNICO_OM', 'LECTURA_CLIENTE'].includes(userRole);
+    if (id === 'DemoReadiness' || id === 'DemoHub') {
+      return ['SUPER_ADMIN_ORBI', 'JEFE_OM', 'SUPERVISOR_TERRENO', 'COORDINADOR_OM'].includes(userRole);
+    }
+    return true;
+  };
+
   if (authState === 'loading') {
-    return <div className="min-h-screen bg-slate-950 flex items-center justify-center text-slate-400 text-sm">Conectando con el servidor…</div>;
+    return <div className="min-h-screen bg-page flex items-center justify-center"><CargandoModulo texto="Conectando con el servidor…" /></div>;
   }
   if (authState === 'login' || authState === 'change-password') {
     return <LoginScreen mode={authState} onDone={(session) => { setAuthState('loading'); void startSession(session); }} />;
   }
   if (authState === 'offline') {
     return (
-      <div className="min-h-screen bg-slate-950 flex flex-col items-center justify-center gap-3 text-slate-300 text-sm p-6 text-center">
-        <p>No se pudo conectar con el servidor de ORBI. Revisa la señal e intenta de nuevo.</p>
-        <button className="px-4 py-2 rounded-lg bg-emerald-500 text-slate-950 font-bold" onClick={() => { setAuthState('loading'); void startSession(); }}>Reintentar</button>
+      <div className="min-h-screen bg-page flex flex-col items-center justify-center gap-4 text-ink text-sm p-6 text-center">
+        <p className="max-w-sm">No se pudo conectar con el servidor de ORBI. Revisa la señal e intenta de nuevo.</p>
+        <Button variant="primary" onClick={() => { setAuthState('loading'); void startSession(); }}>Reintentar</Button>
       </div>
     );
   }
 
-  return (
-    <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col font-sans select-none antialiased">
-      
-      {/* HEADER SUPERIOR */}
-      <header className="bg-slate-900/80 backdrop-blur-md border-b border-slate-800/80 sticky top-0 z-40 px-4 py-3 flex items-center justify-between">
-        <div className="flex items-center gap-3">
-          <button
-            onClick={() => setIsSidebarOpen(!isSidebarOpen)}
-            className="p-1.5 rounded-lg border border-slate-800 text-slate-400 hover:text-white lg:hidden transition-colors"
-          >
-            <Menu className="h-5 w-5" />
-          </button>
+  const esTerreno = activeView === 'Terreno';
+  const rolTitulo = ROLES_CONFIG[userRole]?.title || userRole;
+  const iniciales = userName.split(/\s+/).filter(Boolean).slice(0, 2).map(p => p[0]?.toUpperCase()).join('');
 
-          <div className="flex items-center gap-2">
-            <div className="h-9 w-9 rounded-xl bg-gradient-to-tr from-emerald-500 to-teal-400 flex items-center justify-center shadow-lg shadow-emerald-500/10">
-              <Zap className="h-5 w-5 text-slate-950 font-bold" />
-            </div>
-            <div>
-              <span className="text-xs font-mono font-bold tracking-widest text-emerald-400 block leading-none">ORBI</span>
-              <h1 className="text-sm font-black text-white tracking-tight leading-normal">O&M Work Center</h1>
-            </div>
+  const renderMenu = (plegado: boolean) => (
+    <nav aria-label="Módulos" className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 pt-4 pb-8 [scrollbar-gutter:stable]">
+      {menuSections.map((section, si) => {
+        const items = section.items.filter(i => itemVisible(i.id));
+        if (!items.length) return null;
+        return (
+          <div key={section.title} className={si > 0 ? 'mt-5' : ''}>
+            {plegado
+              ? (si > 0 && <div className="mx-2 mb-3 border-t border-line" aria-hidden="true" />)
+              : <div className="px-3 pb-1.5 text-xs font-semibold uppercase tracking-wide text-ink-subtle">{section.title}</div>}
+            <ul className="space-y-0.5">
+              {items.map((item) => {
+                const Icon = item.icon;
+                const isActive = activeView === item.id;
+                return (
+                  <li key={item.id}>
+                    <button
+                      type="button"
+                      title={plegado ? item.label : undefined}
+                      onClick={() => {
+                        setActiveView(item.id);
+                        setPassedFilters(null);
+                        setIsSidebarOpen(false);
+                      }}
+                      aria-current={isActive ? 'page' : undefined}
+                      className={`relative flex w-full items-center gap-3 rounded-[var(--radius-control)] text-sm transition-colors ${
+                        plegado ? 'h-10 justify-center' : 'min-h-10 px-3 py-2 text-left'
+                      } ${
+                        isActive
+                          ? 'bg-accent/10 font-semibold text-accent'
+                          : 'font-medium text-ink-muted hover:bg-line/60 hover:text-ink'
+                      }`}
+                    >
+                      {isActive && <span aria-hidden="true" className="absolute inset-y-2 left-0 w-[3px] rounded-full bg-accent" />}
+                      <Icon className="h-[18px] w-[18px] shrink-0" aria-hidden="true" />
+                      <span className={plegado ? 'sr-only' : 'truncate'}>{item.label}</span>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
           </div>
+        );
+      })}
+    </nav>
+  );
+
+  return (
+    <div className="min-h-screen bg-page text-ink flex flex-col font-sans antialiased">
+
+      {/* CABECERA: marca, estado de sincronización, tema y usuario */}
+      <header className="sticky top-0 z-40 flex h-14 items-center justify-between gap-3 border-b border-line bg-surface px-3 sm:px-4">
+        <div className="flex min-w-0 items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setIsSidebarOpen(true)}
+            aria-label="Abrir menú"
+            className="inline-flex h-10 w-10 items-center justify-center rounded-[var(--radius-control)] text-ink-muted hover:bg-surface-raised hover:text-ink lg:hidden"
+          >
+            <Menu className="h-5 w-5" aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            onClick={() => cambiarMenuPlegado(!menuPlegado)}
+            aria-label={menuPlegado ? 'Expandir menú' : 'Plegar menú'}
+            title={menuPlegado ? 'Expandir menú' : 'Plegar menú'}
+            className="hidden h-10 w-10 items-center justify-center rounded-[var(--radius-control)] text-ink-muted hover:bg-surface-raised hover:text-ink lg:inline-flex"
+          >
+            {menuPlegado ? <PanelLeftOpen className="h-5 w-5" aria-hidden="true" /> : <PanelLeftClose className="h-5 w-5" aria-hidden="true" />}
+          </button>
+          <Marca />
         </div>
 
-        {/* CONTROLES EJECUTIVOS DE SESIÓN */}
-        <div className="flex items-center gap-3">
-          {/* Hora del Sistema */}
-          <div className="hidden md:flex items-center gap-1.5 text-xs font-mono text-slate-500 bg-slate-950/40 border border-slate-900 px-3 py-1.5 rounded-lg">
-            <Clock className="h-3.5 w-3.5 text-slate-500" />
-            <Reloj />
-          </div>
+        <div className="flex items-center gap-1 sm:gap-2">
+          {/* Estado de sincronización */}
+          {pendingSync > 0 ? (
+            <span role="status" title="Cambios guardados en este equipo que aún no llegan al servidor" className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full bg-warn/15 px-2.5 py-1 text-xs font-semibold text-warn">
+              <CloudOff className="h-3.5 w-3.5" aria-hidden="true" />
+              {pendingSync} sin sincronizar
+            </span>
+          ) : isOffline ? (
+            <span role="status" className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full bg-warn/15 px-2.5 py-1 text-xs font-semibold text-warn">
+              <CloudOff className="h-3.5 w-3.5" aria-hidden="true" /> Sin conexión
+            </span>
+          ) : (
+            <span role="status" className="hidden items-center gap-1.5 px-2 text-xs text-ink-muted sm:inline-flex">
+              <Cloud className="h-3.5 w-3.5 text-ok" aria-hidden="true" /> Sincronizado
+            </span>
+          )}
 
-          {/* Selector de Roles Integrado */}
-          <div className="relative">
+          <ThemeToggle />
+
+          {/* Usuario */}
+          <div className="relative" ref={menuUsuarioRef}>
             <button
+              type="button"
               onClick={() => setIsRoleDropdownOpen(!isRoleDropdownOpen)}
-              className="bg-slate-950/80 hover:bg-slate-950 border border-slate-800 rounded-lg py-1.5 px-3 flex items-center gap-2 text-xs font-semibold text-slate-300 transition-colors shadow-inner"
+              aria-expanded={isRoleDropdownOpen}
+              aria-haspopup="menu"
+              aria-label={`Usuario: ${userName}`}
+              className="flex h-10 items-center gap-2 rounded-[var(--radius-control)] px-1.5 text-left hover:bg-surface-raised sm:pr-2.5"
               id="role-selector-button"
             >
-              <UserCheck className="h-4 w-4 text-emerald-400" />
-              <div className="text-left hidden sm:block">
-                <div className="text-[9px] text-slate-500 leading-none">IDENTIDAD ACTIVA</div>
-                <div className="text-xs font-bold text-white truncate max-w-[120px]">{userName}</div>
-              </div>
-              {pendingSync > 0 && (
-                <span title="Cambios pendientes de sincronizar" className="text-[10px] font-bold bg-amber-500 text-slate-950 rounded-full px-1.5">
-                  {pendingSync} sin sincronizar
-                </span>
-              )}
-              <ChevronDown className="h-3.5 w-3.5 text-slate-400" />
+              <span aria-hidden="true" className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-accent/15 text-xs font-semibold text-accent">{iniciales || '·'}</span>
+              <span className="hidden leading-tight md:block">
+                <span className="block max-w-[180px] truncate text-sm font-semibold text-ink">{userName}</span>
+                <span className="block max-w-[180px] truncate text-xs text-ink-muted">{rolTitulo}</span>
+              </span>
+              <ChevronDown className="hidden h-4 w-4 text-ink-muted sm:block" aria-hidden="true" />
             </button>
 
             {isRoleDropdownOpen && (
-              <div className="absolute right-0 mt-2 w-72 rounded-xl bg-slate-900 border border-slate-800 shadow-2xl py-2 z-50 max-h-[80vh] overflow-y-auto">
-                <div className="px-4 py-3 border-b border-slate-800">
-                  <h4 className="text-xs font-bold text-white">{userName}</h4>
-                  <p className="text-[10px] text-slate-400 mt-0.5">{ROLES_CONFIG[userRole]?.title || userRole}</p>
-                  <p className="text-[10px] text-slate-500 mt-1">
-                    {pendingSync > 0 ? `${pendingSync} cambio(s) pendientes de sincronizar` : 'Todo sincronizado con el servidor'}
+              <div role="menu" className="absolute right-0 z-50 mt-2 w-72 rounded-[var(--radius-card)] border border-line bg-surface py-2 shadow-xl shadow-black/10">
+                <div className="border-b border-line px-4 pb-3 pt-1">
+                  <p className="text-sm font-semibold text-ink">{userName}</p>
+                  <p className="mt-0.5 text-xs text-ink-muted">{rolTitulo}</p>
+                  <p className="mt-2 text-xs text-ink-muted">
+                    {pendingSync > 0 ? `${pendingSync} cambio(s) por enviar al servidor` : isOffline ? 'Sin conexión con el servidor' : 'Todo enviado al servidor'}
                   </p>
                 </div>
-                <div className="p-2">
+                <div className="px-2 pt-2">
                   <button
+                    type="button"
+                    role="menuitem"
                     onClick={handleLogout}
-                    className="w-full py-2 bg-slate-950 hover:bg-slate-800 text-slate-200 text-xs font-bold rounded-lg transition-colors"
+                    className="flex min-h-10 w-full items-center gap-2 rounded-[var(--radius-control)] px-3 text-sm font-medium text-ink hover:bg-surface-raised"
                   >
-                    Cerrar sesión
+                    <LogOut className="h-4 w-4 text-ink-muted" aria-hidden="true" /> Cerrar sesión
                   </button>
                 </div>
               </div>
@@ -621,91 +718,53 @@ export default function App() {
         </div>
       </header>
       {isOffline && authState === 'ready' && (
-        <div role="status" className="bg-amber-500 text-slate-950 text-xs font-bold px-4 py-2">
+        <div role="status" className="border-b border-warn/30 bg-warn/15 px-4 py-2 text-sm font-medium text-ink">
           Sin señal: trabajando con la copia guardada en este equipo. {pendingSync > 0 ? `${pendingSync} cambio(s) se enviarán` : 'Los cambios se enviarán'} al volver la conexión.
         </div>
       )}
       {storageError && (
-        <div role="alert" className="bg-rose-600 text-white text-xs font-bold px-4 py-2 flex items-center justify-between gap-3">
-          <span className="flex items-center gap-2"><AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />{storageError}</span>
-          <button onClick={() => setStorageError(null)} className="underline shrink-0">Cerrar</button>
+        <div role="alert" className="flex items-center justify-between gap-3 border-b border-danger/30 bg-danger/15 px-4 py-2 text-sm font-medium text-ink">
+          <span className="flex items-center gap-2"><AlertTriangle className="h-4 w-4 shrink-0 text-danger" aria-hidden="true" />{storageError}</span>
+          <button type="button" onClick={() => setStorageError(null)} className="shrink-0 font-semibold underline">Cerrar</button>
         </div>
       )}
 
-      {/* CUERPO PRINCIPAL DEL PANEL */}
-      <div className="flex-1 flex relative">
-        
-        {/* 17A UX P0: en teléfono el menú es un panel sólido sobre una capa oscura (antes era transparente) */}
+      <div className="relative flex flex-1">
+
+        {/* MENÚ LATERAL FIJO (PC): plegable a solo íconos */}
+        <div className={`hidden shrink-0 border-r border-line bg-surface-raised lg:block ${menuPlegado ? 'w-16' : 'w-64'}`}>
+          <aside aria-label="Menú principal" className="sticky top-14 flex h-[calc(100dvh-3.5rem)] flex-col overflow-hidden">
+            {renderMenu(menuPlegado)}
+          </aside>
+        </div>
+
+        {/* MENÚ EN TELÉFONO: cajón sólido sobre una capa oscura */}
         {isSidebarOpen && (
-          <div className="fixed inset-0 bg-slate-950/70 backdrop-blur-sm z-30 lg:hidden" onClick={() => setIsSidebarOpen(false)} aria-hidden="true" />
-        )}
-        <aside
-          aria-label="Menú principal"
-          className={`border-r border-slate-800/80 w-64 flex-col justify-between p-4 ${
-            isSidebarOpen
-              ? 'fixed inset-y-0 left-0 z-40 flex bg-slate-900 shadow-2xl shadow-black/60 lg:static lg:z-auto lg:shadow-none lg:bg-slate-900/40'
-              : 'hidden lg:flex bg-slate-900/40'
-          }`}
-        >
-          {/* Botón de cierre para celular */}
-          {isSidebarOpen && (
-            <button
-              onClick={() => setIsSidebarOpen(false)}
-              aria-label="Cerrar menú"
-              className="absolute top-3 right-3 text-slate-300 p-2.5 rounded-lg border border-slate-700 lg:hidden"
+          <div className="fixed inset-0 z-50 lg:hidden">
+            <div className="absolute inset-0 bg-black/50" onClick={() => setIsSidebarOpen(false)} aria-hidden="true" />
+            <aside
+              aria-label="Menú principal"
+              className="absolute inset-y-0 left-0 flex w-[min(20rem,85vw)] flex-col bg-surface shadow-2xl shadow-black/40"
             >
-              <X className="h-5 w-5" />
-            </button>
-          )}
-
-          <div className="space-y-5 overflow-y-auto pr-1 flex-1 max-h-[calc(100vh-140px)] custom-scrollbar">
-            {menuSections.map((section) => (
-              <div key={section.title} className="space-y-1.5">
-                <div className="text-[9px] font-mono tracking-widest text-slate-500 uppercase px-2 font-black border-b border-slate-900 pb-1">{section.title}</div>
-                <nav className="space-y-0.5">
-                  {section.items.filter((item) => {
-                    // 17A Fase 2: los maestros de mantenimiento no se muestran a técnicos ni clientes
-                    if (item.id === 'Maestros' && ['TECNICO_OM', 'LECTURA_CLIENTE'].includes(userRole)) {
-                      return null;
-                    }
-                    if (item.id === 'DemoReadiness' || item.id === 'DemoHub') {
-                      return ['SUPER_ADMIN_ORBI', 'JEFE_OM', 'SUPERVISOR_TERRENO', 'COORDINADOR_OM'].includes(userRole);
-                    }
-                    return true;
-                  }).map((item) => {
-                    const Icon = item.icon;
-                    const isActive = activeView === item.id;
-                    
-                    return (
-                      <button
-                        key={item.id}
-                        title={item.label}
-                        onClick={() => {
-                          setActiveView(item.id);
-                          setPassedFilters(null);
-                          setIsSidebarOpen(false);
-                        }}
-                        aria-current={isActive ? 'page' : undefined}
-                        className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-[13px] font-medium transition-all ${
-                          isActive
-                            ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20'
-                            : 'text-slate-400 hover:text-white hover:bg-slate-900/40 border border-transparent'
-                        }`}
-                      >
-                        <Icon className={`h-3.5 w-3.5 shrink-0 ${isActive ? 'text-emerald-400' : 'text-slate-400'}`} />
-                        <span className="truncate">{item.label}</span>
-                      </button>
-                    );
-                  })}
-                </nav>
+              <div className="flex h-14 items-center justify-between border-b border-line px-3">
+                <Marca />
+                <button
+                  type="button"
+                  onClick={() => setIsSidebarOpen(false)}
+                  aria-label="Cerrar menú"
+                  className="inline-flex h-11 w-11 items-center justify-center rounded-[var(--radius-control)] text-ink-muted hover:bg-surface-raised hover:text-ink"
+                >
+                  <X className="h-5 w-5" aria-hidden="true" />
+                </button>
               </div>
-            ))}
+              {renderMenu(false)}
+            </aside>
           </div>
+        )}
 
-        </aside>
-
-        {/* AREA DE CONTENIDO PRINCIPAL */}
-        <main className={`flex-1 ${activeView === 'Terreno' ? 'p-0' : 'p-3'} sm:p-6 overflow-y-auto max-w-[1600px] mx-auto w-full`}>
+        {/* CONTENIDO */}
+        <main className={`min-w-0 flex-1 ${esTerreno ? 'p-0 sm:p-6' : 'px-4 py-5 sm:p-6'}`}>
+          <div className="mx-auto w-full max-w-[1600px]">
           <ErrorBoundary modulo={activeView} resetKey={activeView}>
           <Suspense fallback={<CargandoModulo />}>
           {activeView === 'Home' && (
@@ -844,44 +903,23 @@ export default function App() {
           )}
 
           {activeView === 'Gobernanza' && (
-            <div className="space-y-6">
-              <div className="bg-slate-900/40 border border-slate-800 p-5 rounded-2xl">
-                <div className="flex items-center gap-2">
-                  <span className="bg-emerald-500/10 text-emerald-400 text-[10px] font-mono px-2 py-0.5 rounded border border-emerald-500/20">ORBI GOBERNANZA</span>
-                  <span className="text-xs font-mono text-slate-500">Mapeo del Ecosistema ORBI</span>
-                </div>
-                <h2 className="text-xl font-bold text-white mt-1 flex items-center gap-2">
-                  <Award className="h-5.5 w-5.5 text-emerald-400" /> Gobernanza & Mapa del Ecosistema ORBI
-                </h2>
-                <p className="text-xs text-slate-400 mt-1">
-                  Estructura de gobernanza operacional y vinculación de sistemas inteligentes del ecosistema ORBI Energy.
-                </p>
-              </div>
-
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-                <div className="bg-slate-950 p-5 rounded-xl border border-slate-900 space-y-3">
-                  <span className="text-xs font-mono text-emerald-400 font-bold block uppercase border-b border-slate-900 pb-1.5">1. ORBI O&M COMMAND CENTER IA</span>
-                  <p className="text-xs text-slate-400 leading-relaxed font-mono">
-                    Este software (v0.1.2C-QA — Closure Workflow Consistency Check). Actúa como la consola ejecutiva, agenda de Workspace e inteligencia analítica e insights para Jefatura, Coordinación y Supervisores O&M. Gestiona el flujo operacional, asignaciones de turnos, preventivos y correctivos de terreno.
-                  </p>
-                  <span className="bg-emerald-500/10 text-emerald-400 text-[9px] font-mono px-1.5 py-0.5 rounded border border-emerald-500/20 inline-block">SISTEMA ACTIVO</span>
-                </div>
-
-                <div className="bg-slate-950/40 p-5 rounded-xl border border-slate-900/60 space-y-3">
-                  <span className="text-xs font-mono text-slate-500 font-bold block uppercase border-b border-slate-900/60 pb-1.5">2. ORBI LIVE CONTROL CENTER IA</span>
-                  <p className="text-xs text-slate-500 leading-relaxed font-mono">
-                    Próximo sistema en desarrollo. Destinado para operaciones en tiempo real 24/7, monitoreo activo de subestaciones, alarmas SCADA inmediatas, curvas de potencia en vivo e incidentes graves de interconexión con el Coordinador Eléctrico Nacional.
-                  </p>
-                  <span className="bg-slate-900 text-slate-500 text-[9px] font-mono px-1.5 py-0.5 rounded border border-slate-850 inline-block">EN DISEÑO DE ARQUITECTURA</span>
-                </div>
-
-                <div className="bg-slate-950/40 p-5 rounded-xl border border-slate-900/60 space-y-3">
-                  <span className="text-xs font-mono text-slate-500 font-bold block uppercase border-b border-slate-900/60 pb-1.5">3. ORBI CORPORATE ASSISTANT</span>
-                  <p className="text-xs text-slate-500 leading-relaxed font-mono">
-                    Plataforma independiente del ecosistema de ORBI Energy para gestiones administrativas corporativas, recursos humanos, finanzas, contabilidad general y comunicaciones internas del personal de oficinas centrales.
-                  </p>
-                  <span className="bg-slate-900 text-slate-500 text-[9px] font-mono px-1.5 py-0.5 rounded border border-slate-850 inline-block">VINCULADO VIA API</span>
-                </div>
+            <div>
+              <PageHeader titulo="Gobernanza ORBI" migas={['Inicio', 'Gobernanza ORBI']} />
+              <p className="mb-6 max-w-3xl text-sm text-ink-muted">Sistemas del ecosistema ORBI y cómo se relacionan con este centro de trabajo.</p>
+              <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+                {[
+                  { nombre: 'ORBI O&M Work Center', estado: 'En uso', activo: true, texto: 'Este sistema. Órdenes de trabajo, planificación, terreno, permisos de trabajo, cierre e indicadores para jefatura, coordinación, supervisión y técnicos.' },
+                  { nombre: 'ORBI Live Control Center', estado: 'En diseño', activo: false, texto: 'Operación en tiempo real: monitoreo de subestaciones, alarmas SCADA, curvas de potencia e incidentes con el Coordinador Eléctrico Nacional.' },
+                  { nombre: 'ORBI Corporate Assistant', estado: 'Sistema aparte', activo: false, texto: 'Gestión administrativa corporativa: recursos humanos, finanzas, contabilidad y comunicaciones internas.' },
+                ].map(s => (
+                  <section key={s.nombre} className="rounded-[var(--radius-card)] border border-line bg-surface p-5">
+                    <div className="flex items-start justify-between gap-3">
+                      <h2 className="text-base font-semibold text-ink">{s.nombre}</h2>
+                      <span className={`shrink-0 rounded-full px-2.5 py-0.5 text-xs font-semibold ${s.activo ? 'bg-ok/15 text-ok' : 'bg-surface-raised text-ink-muted'}`}>{s.estado}</span>
+                    </div>
+                    <p className="mt-2 text-sm leading-relaxed text-ink-muted">{s.texto}</p>
+                  </section>
+                ))}
               </div>
             </div>
           )}
@@ -972,43 +1010,35 @@ export default function App() {
           )}
 
           {activeView === 'Configuracion' && (
-            <div className="space-y-6">
-              <div className="bg-slate-900/40 border border-slate-800 p-5 rounded-2xl">
-                <div>
-                  <span className="bg-slate-500/10 text-slate-400 text-[10px] font-mono px-2 py-0.5 rounded border border-slate-500/20">CONFIGURACIÓN</span>
-                  <span className="text-xs font-mono text-slate-500">Ajustes del Sistema</span>
-                </div>
-                <h2 className="text-xl font-bold text-white mt-1 flex items-center gap-2">
-                  <Settings className="h-5.5 w-5.5 text-slate-400" /> Ajustes y Gobernanza de Datos
-                </h2>
-                <p className="text-xs text-slate-400 mt-1">
-                  Control global de la base de datos simulada y variables de sesión del usuario.
+            <div>
+              <PageHeader titulo="Configuración" migas={['Inicio', 'Configuración']} />
+              <section className="max-w-xl rounded-[var(--radius-card)] border border-line bg-surface p-6">
+                <h2 className="text-base font-semibold text-ink">Copia local de los datos</h2>
+                <p className="mt-2 text-sm leading-relaxed text-ink-muted">
+                  Este equipo guarda una copia de los datos para trabajar sin señal. Si ves datos inconsistentes, puedes borrar la copia y volver a descargarla desde el servidor. Los datos del servidor no se modifican.
                 </p>
-              </div>
-
-              <div className="bg-slate-950 p-6 rounded-xl border border-slate-900 max-w-md space-y-4">
-                <h3 className="text-sm font-bold text-white">Mantenimiento de Datos</h3>
-                <p className="text-xs text-slate-400 leading-relaxed font-mono">
-                  Si experimenta problemas de consistencia con los datos o desea restablecer los valores simulados a sus valores originales, puede inicializar de nuevo la base de datos de localStorage.
-                </p>
+                <div className="mt-4">
                 {['SUPER_ADMIN_ORBI', 'JEFE_OM'].includes(userRole) ? (
-                <button
-                  onClick={() => {
-                    if (!window.confirm('¿Borrar la copia local de este navegador y volver a descargar todo desde el servidor? Los datos del servidor no se modifican.')) return;
-                    clearLocalMirrorAndReload();
-                  }}
-                  className="px-4 py-2 bg-rose-500 text-slate-950 text-xs font-bold font-mono rounded-lg hover:bg-rose-400 transition-colors flex items-center gap-1.5"
-                >
-                  <RefreshCw className="h-4 w-4" /> Recargar datos desde el servidor
-                </button>
+                  <Button
+                    variant="danger"
+                    icon={<RefreshCw />}
+                    onClick={() => {
+                      if (!window.confirm('¿Borrar la copia local de este navegador y volver a descargar todo desde el servidor? Los datos del servidor no se modifican.')) return;
+                      clearLocalMirrorAndReload();
+                    }}
+                  >
+                    Recargar datos desde el servidor
+                  </Button>
                 ) : (
-                  <p className="text-xs text-amber-400 font-mono">Solo Super Admin o Jefe O&amp;M pueden restablecer la base de datos.</p>
+                  <p className="text-sm text-warn">Solo Super Admin o Jefe O&amp;M pueden recargar la copia local.</p>
                 )}
-              </div>
+                </div>
+              </section>
             </div>
           )}
           </Suspense>
           </ErrorBoundary>
+          </div>
         </main>
       </div>
     </div>

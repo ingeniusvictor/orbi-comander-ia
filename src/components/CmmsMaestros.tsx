@@ -1,5 +1,5 @@
 /**
- * MÓDULO 17A — Fase 2: maestros de mantenimiento.
+ * Activos y Preventivos: maestros de mantenimiento.
  *
  * Activos (jerarquía e importación CSV), planes preventivos (con generación de OTs),
  * plantillas de checklist y catálogos de códigos. Los datos se guardan como colecciones
@@ -14,14 +14,21 @@ import {
 } from '../domain/cmms';
 import { writeStorageCollection } from '../data/storage';
 import { api, SYNC_EVENTS } from '../data/serverSync';
+import PageHeader from './ui/PageHeader';
+import Tabs, { panelId, tabId } from './ui/Tabs';
+import Button from './ui/Button';
+import { Badge } from './ui/StatusBadge';
+import DataGrid, { type GridColumn } from './ui/DataGrid';
+import { inputClass, selectClass, textareaClass } from './ui/FormSection';
 
 export { CMMS_STORAGE, loadAssets, loadTemplates, loadPlans, loadCodes } from '../data/cmmsStore';
 import { CMMS_STORAGE, loadAssets, loadTemplates, loadPlans, loadCodes } from '../data/cmmsStore';
 
 const PLANNER_ROLES = ['SUPER_ADMIN_ORBI', 'GERENCIA', 'JEFE_OM', 'COORDINADOR_OM', 'PLANIFICACION'];
 
-const input = 'w-full bg-slate-950 border border-slate-800 rounded-lg px-2.5 py-1.5 text-xs text-white outline-none focus:border-emerald-500';
-const btn = 'px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-colors';
+const input = inputClass;
+const card = 'rounded-[var(--radius-card)] border border-line bg-surface';
+const etiqueta = 'mb-1 block text-xs font-medium text-ink-muted';
 
 type Tab = 'activos' | 'planes' | 'plantillas' | 'codigos';
 
@@ -78,34 +85,36 @@ export default function CmmsMaestros({ plantas, userRole }: Props) {
     { id: 'codigos', label: 'Códigos', icon: Tags },
   ];
 
+  const cuenta: Record<Tab, number> = { planes: plans.length, activos: assets.length, plantillas: templates.length, codigos: codes.espera.length + codes.fallaProblema.length + codes.fallaCausa.length + codes.fallaAccion.length };
+
   return (
-    <div className="space-y-4">
-      <div className="bg-slate-900/60 border border-slate-800 rounded-2xl p-5">
-        <h1 className="text-lg font-bold text-white" style={{ fontFamily: 'Space Grotesk, sans-serif' }}>Maestros de mantenimiento</h1>
-        <p className="text-xs text-slate-400 mt-1">
-          Activos, planes preventivos que generan OTs, plantillas de checklist y códigos de espera y falla.
-          {!canEdit && ' Modo solo lectura: solo planificación y jefatura pueden modificar.'}
+    <div>
+      <PageHeader titulo="Activos y Preventivos" migas={['Inicio', 'Activos y Preventivos', tabs.find(t => t.id === tab)?.label || '']}>
+        <p className="mb-4 max-w-3xl text-sm text-ink-muted">
+          Activos de cada planta, planes preventivos que generan OTs, plantillas de checklist y códigos de espera y falla.
+          {!canEdit && ' Solo lectura: planificación y jefatura pueden modificar estos datos.'}
         </p>
-        <div className="flex flex-wrap gap-2 mt-4">
-          {tabs.map(t => (
-            <button key={t.id} onClick={() => { setTab(t.id); setMessage(null); }}
-              className={`${btn} ${tab === t.id ? 'bg-emerald-500 text-slate-950' : 'bg-slate-950 text-slate-300 border border-slate-800 hover:bg-slate-800'}`}>
-              <t.icon className="h-3.5 w-3.5" /> {t.label}
-            </button>
-          ))}
-        </div>
-      </div>
+        <Tabs
+          ariaLabel="Maestros de mantenimiento"
+          idPrefix="maestros"
+          value={tab}
+          onChange={id => { setTab(id); setMessage(null); }}
+          tabs={tabs.map(t => ({ id: t.id, label: t.label, count: cuenta[t.id], icon: <t.icon /> }))}
+        />
+      </PageHeader>
 
       {message && (
-        <div role="status" className={`text-xs rounded-lg p-2.5 border ${message.ok ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300' : 'bg-rose-500/10 border-rose-500/30 text-rose-300'}`}>
-          {message.text}
+        <div role="status" className={`mb-6 rounded-[var(--radius-control)] border px-4 py-3 text-sm ${message.ok ? 'border-ok/30 bg-ok/10 text-ink' : 'border-danger/30 bg-danger/10 text-ink'}`}>
+          <span className={`font-semibold ${message.ok ? 'text-ok' : 'text-danger'}`}>{message.ok ? 'Listo. ' : 'Atención. '}</span>{message.text}
         </div>
       )}
 
-      {tab === 'activos' && <AssetsTab assets={assets} plantas={plantas} canEdit={canEdit} onSave={saveAssets} onMessage={setMessage} />}
-      {tab === 'planes' && <PlansTab plans={plans} templates={templates} assets={assets} plantas={plantas} canEdit={canEdit} onSave={savePlans} onMessage={setMessage} />}
-      {tab === 'plantillas' && <TemplatesTab templates={templates} canEdit={canEdit} onSave={saveTemplates} onMessage={setMessage} />}
-      {tab === 'codigos' && <CodesTab codes={codes} />}
+      <div role="tabpanel" id={panelId('maestros', tab)} aria-labelledby={tabId('maestros', tab)}>
+        {tab === 'activos' && <AssetsTab assets={assets} plantas={plantas} canEdit={canEdit} onSave={saveAssets} onMessage={setMessage} />}
+        {tab === 'planes' && <PlansTab plans={plans} templates={templates} assets={assets} plantas={plantas} canEdit={canEdit} onSave={savePlans} onMessage={setMessage} />}
+        {tab === 'plantillas' && <TemplatesTab templates={templates} canEdit={canEdit} onSave={saveTemplates} onMessage={setMessage} />}
+        {tab === 'codigos' && <CodesTab codes={codes} />}
+      </div>
     </div>
   );
 }
@@ -126,16 +135,18 @@ function AssetsTab({ assets, plantas, canEdit, onSave, onMessage }: {
   const children = (parentId?: string) => plantAssets.filter(a => (a.parentId || '') === (parentId || ''));
   const renderNode = (a: Asset, depth: number): React.ReactNode => (
     <div key={a.id}>
-      <div className="flex items-center justify-between py-1 border-b border-slate-900 text-xs" style={{ paddingLeft: depth * 16 }}>
-        <span className={a.activo ? 'text-slate-200' : 'text-slate-500 line-through'}>
-          <span className="font-mono text-[10px] text-slate-500 mr-2">{a.codigo}</span>{a.nombre}
-          <span className="ml-2 text-[10px] text-indigo-300">{a.tipo}</span>
-          {a.modelo && <span className="ml-2 text-[10px] text-slate-500">{a.fabricante} {a.modelo}</span>}
+      <div className="flex min-h-10 items-center justify-between gap-3 border-b border-line py-1.5 pr-1 text-sm" style={{ paddingLeft: 8 + depth * 20 }}>
+        <span className={`flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 ${a.activo ? 'text-ink' : 'text-ink-muted line-through'}`}>
+          <span className="font-mono text-xs text-ink-muted">{a.codigo}</span>
+          <span className="min-w-0">{a.nombre}</span>
+          <Badge tono="info">{a.tipo}</Badge>
+          {a.modelo && <span className="text-xs text-ink-muted">{a.fabricante} {a.modelo}</span>}
+          {!a.activo && <Badge>De baja</Badge>}
         </span>
         {canEdit && (
-          <button className="text-[10px] text-slate-400 hover:text-white" onClick={() => onSave(assets.map(x => x.id === a.id ? { ...x, activo: !x.activo } : x))}>
+          <Button size="sm" variant="ghost" onClick={() => onSave(assets.map(x => x.id === a.id ? { ...x, activo: !x.activo } : x))}>
             {a.activo ? 'Dar de baja' : 'Reactivar'}
-          </button>
+          </Button>
         )}
       </div>
       {children(a.id).map(c => renderNode(c, depth + 1))}
@@ -164,52 +175,66 @@ function AssetsTab({ assets, plantas, canEdit, onSave, onMessage }: {
   };
 
   return (
-    <div className="grid lg:grid-cols-3 gap-4">
-      <div className="lg:col-span-2 bg-slate-900/60 border border-slate-800 rounded-2xl p-4">
-        <div className="flex items-center gap-2 mb-3">
-          <span className="text-xs text-slate-400">Planta</span>
-          <select className={input + ' max-w-xs'} value={selectedPlant} onChange={e => setPlanta(e.target.value)}>
-            {plantIds.length === 0 && <option value="">Sin activos cargados</option>}
-            {plantIds.map(id => <option key={id} value={id}>{plantName(id)}</option>)}
-          </select>
-          <span className="text-[10px] text-slate-500">{plantAssets.length} activos</span>
+    <div className="grid gap-6 lg:grid-cols-3">
+      <section aria-labelledby="activos-arbol" className={`${card} p-5 lg:col-span-2`}>
+        <div className="mb-4 flex flex-wrap items-end gap-3">
+          <h2 id="activos-arbol" className="mr-auto text-base font-semibold text-ink">Jerarquía de activos</h2>
+          <label className="min-w-56">
+            <span className={etiqueta}>Planta</span>
+            <select className={selectClass} value={selectedPlant} onChange={e => setPlanta(e.target.value)}>
+              {plantIds.length === 0 && <option value="">Sin activos cargados</option>}
+              {plantIds.map(id => <option key={id} value={id}>{plantName(id)}</option>)}
+            </select>
+          </label>
+          <span className="pb-2.5 text-sm text-ink-muted tabular-nums">{plantAssets.length} activos</span>
         </div>
-        <div className="max-h-[520px] overflow-y-auto">
+        <div className="max-h-[560px] overflow-y-auto">
           {children(undefined).map(a => renderNode(a, 0))}
-          {plantAssets.length === 0 && <p className="text-xs text-slate-500">No hay activos para esta planta. Agrégalos o impórtalos desde CSV.</p>}
+          {plantAssets.length === 0 && <p className="py-8 text-center text-sm text-ink-muted">No hay activos para esta planta. Agrégalos o impórtalos desde CSV.</p>}
         </div>
-      </div>
+      </section>
       {canEdit && (
-        <div className="space-y-4">
-          <div className="bg-slate-900/60 border border-slate-800 rounded-2xl p-4 space-y-2">
-            <h3 className="text-xs font-bold text-white">Agregar activo</h3>
-            <select className={input} value={draft.plantaId || selectedPlant} onChange={e => setDraft({ ...draft, plantaId: e.target.value, parentId: '' })}>
-              <option value="">Planta…</option>
-              {plantas.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
-            </select>
-            <select className={input} value={draft.parentId || ''} onChange={e => setDraft({ ...draft, parentId: e.target.value })}>
-              <option value="">Sin padre (raíz de la planta)</option>
-              {assets.filter(a => a.plantaId === (draft.plantaId || selectedPlant)).map(a => <option key={a.id} value={a.id}>{assetPath(assets, a.id)}</option>)}
-            </select>
-            <div className="grid grid-cols-2 gap-2">
-              <input className={input} placeholder="Código" value={draft.codigo || ''} onChange={e => setDraft({ ...draft, codigo: e.target.value })} />
-              <select className={input} value={draft.tipo} onChange={e => setDraft({ ...draft, tipo: e.target.value as AssetType })}>
-                {ASSET_TYPES.map(t => <option key={t}>{t}</option>)}
+        <div className="space-y-6">
+          <section aria-labelledby="activo-nuevo" className={`${card} space-y-3 p-5`}>
+            <h2 id="activo-nuevo" className="text-base font-semibold text-ink">Agregar activo</h2>
+            <label className="block"><span className={etiqueta}>Planta</span>
+              <select className={selectClass} value={draft.plantaId || selectedPlant} onChange={e => setDraft({ ...draft, plantaId: e.target.value, parentId: '' })}>
+                <option value="">Seleccionar…</option>
+                {plantas.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
               </select>
+            </label>
+            <label className="block"><span className={etiqueta}>Depende de</span>
+              <select className={selectClass} value={draft.parentId || ''} onChange={e => setDraft({ ...draft, parentId: e.target.value })}>
+                <option value="">Sin padre (raíz de la planta)</option>
+                {assets.filter(a => a.plantaId === (draft.plantaId || selectedPlant)).map(a => <option key={a.id} value={a.id}>{assetPath(assets, a.id)}</option>)}
+              </select>
+            </label>
+            <div className="grid grid-cols-2 gap-3">
+              <label className="block"><span className={etiqueta}>Código</span>
+                <input className={input} value={draft.codigo || ''} onChange={e => setDraft({ ...draft, codigo: e.target.value })} /></label>
+              <label className="block"><span className={etiqueta}>Tipo</span>
+                <select className={selectClass} value={draft.tipo} onChange={e => setDraft({ ...draft, tipo: e.target.value as AssetType })}>
+                  {ASSET_TYPES.map(t => <option key={t}>{t}</option>)}
+                </select></label>
             </div>
-            <input className={input} placeholder="Nombre" value={draft.nombre || ''} onChange={e => setDraft({ ...draft, nombre: e.target.value })} />
-            <div className="grid grid-cols-2 gap-2">
-              <input className={input} placeholder="Fabricante" value={draft.fabricante || ''} onChange={e => setDraft({ ...draft, fabricante: e.target.value })} />
-              <input className={input} placeholder="Modelo" value={draft.modelo || ''} onChange={e => setDraft({ ...draft, modelo: e.target.value })} />
+            <label className="block"><span className={etiqueta}>Nombre</span>
+              <input className={input} value={draft.nombre || ''} onChange={e => setDraft({ ...draft, nombre: e.target.value })} /></label>
+            <div className="grid grid-cols-2 gap-3">
+              <label className="block"><span className={etiqueta}>Fabricante</span>
+                <input className={input} value={draft.fabricante || ''} onChange={e => setDraft({ ...draft, fabricante: e.target.value })} /></label>
+              <label className="block"><span className={etiqueta}>Modelo</span>
+                <input className={input} value={draft.modelo || ''} onChange={e => setDraft({ ...draft, modelo: e.target.value })} /></label>
             </div>
-            <button className={`${btn} bg-emerald-500 text-slate-950`} onClick={addAsset}><Plus className="h-3.5 w-3.5" /> Agregar</button>
-          </div>
-          <div className="bg-slate-900/60 border border-slate-800 rounded-2xl p-4 space-y-2">
-            <h3 className="text-xs font-bold text-white">Importar desde CSV</h3>
-            <p className="text-[10px] text-slate-400 font-mono">id;padre;planta;codigo;nombre;tipo;fabricante;modelo;serie</p>
-            <textarea className={input + ' h-28 font-mono'} value={csv} onChange={e => setCsv(e.target.value)} placeholder="Pega aquí el contenido del CSV (Excel → Guardar como CSV)" />
-            <button className={`${btn} bg-slate-800 text-white hover:bg-slate-700`} onClick={importCsv} disabled={!csv.trim()}><Upload className="h-3.5 w-3.5" /> Importar</button>
-          </div>
+            <Button variant="primary" icon={<Plus />} onClick={addAsset}>Agregar activo</Button>
+          </section>
+          <section aria-labelledby="activo-csv" className={`${card} space-y-3 p-5`}>
+            <h2 id="activo-csv" className="text-base font-semibold text-ink">Importar desde CSV</h2>
+            <p className="text-sm text-ink-muted">Columnas separadas por punto y coma, en este orden:</p>
+            <p className="rounded-[var(--radius-control)] bg-surface-raised px-3 py-2 font-mono text-xs text-ink">id;padre;planta;codigo;nombre;tipo;fabricante;modelo;serie</p>
+            <label className="block"><span className={etiqueta}>Contenido del CSV</span>
+              <textarea className={`${textareaClass} h-32 font-mono`} value={csv} onChange={e => setCsv(e.target.value)} placeholder="Pega aquí el contenido (Excel → Guardar como CSV)" /></label>
+            <Button icon={<Upload />} onClick={importCsv} disabled={!csv.trim()}>Importar</Button>
+          </section>
         </div>
       )}
     </div>
@@ -254,101 +279,106 @@ function PlansTab({ plans, templates, assets, plantas, canEdit, onSave, onMessag
     }
   };
 
+  const tplCodigos = (p: PmPlan) => p.plantillaIds.map(id => templates.find(t => t.id === id)?.codigo || id).join(', ');
+  const columnas: GridColumn<PmPlan>[] = [
+    { id: 'codigo', header: 'Plan', value: p => p.codigo, mono: true, width: '90px', canHide: false },
+    { id: 'descripcion', header: 'Descripción', value: p => p.descripcion, width: '28%' },
+    { id: 'planta', header: 'Planta', value: p => p.plantaNombre, filter: 'select' },
+    { id: 'periodicidad', header: 'Periodicidad', value: p => p.periodicidad, filter: 'select' },
+    { id: 'proxima', header: 'Próxima fecha', value: p => p.proximaFecha, render: p => <span className="tabular-nums">{p.proximaFecha}</span> },
+    { id: 'responsable', header: 'Responsable', value: p => p.responsable || 'Sin asignar', render: p => p.responsable || <span className="text-warn">Sin asignar</span> },
+    { id: 'plantillas', header: 'Plantillas', value: tplCodigos, render: p => <span className="font-mono text-xs">{tplCodigos(p)}</span> },
+    { id: 'estado', header: 'Estado', value: p => (p.activo ? 'Activo' : 'Inactivo'), filter: 'select', render: p => <Badge tono={p.activo ? 'ok' : 'neutral'} punto>{p.activo ? 'Activo' : 'Inactivo'}</Badge> },
+  ];
+  const acciones: GridColumn<PmPlan> = {
+    id: 'acciones', header: 'Acciones', value: () => '', filter: false, sortable: false, canHide: false, width: '100px',
+    render: p => <Button size="sm" variant="ghost" onClick={e => { e.stopPropagation(); setEditing({ ...p }); }}>Editar</Button>,
+  };
+
   return (
-    <div className="space-y-4">
+    <div className="space-y-6">
       {canEdit && (
-        <div className="flex gap-2">
-          <button className={`${btn} bg-emerald-500 text-slate-950`} onClick={() => setEditing(emptyPlan())}><Plus className="h-3.5 w-3.5" /> Nuevo plan</button>
-          <button className={`${btn} bg-slate-800 text-white hover:bg-slate-700`} onClick={generate} disabled={busy}><Play className="h-3.5 w-3.5" /> {busy ? 'Generando…' : 'Generar OTs ahora'}</button>
-          <span className="text-[10px] text-slate-500 self-center">El servidor también genera automáticamente una vez al día.</span>
+        <div className="flex flex-wrap items-center gap-3">
+          <Button variant="primary" icon={<Plus />} onClick={() => setEditing(emptyPlan())}>Nuevo plan</Button>
+          <Button icon={<Play />} onClick={generate} disabled={busy}>{busy ? 'Generando…' : 'Generar OTs ahora'}</Button>
+          <span className="text-sm text-ink-muted">El servidor también genera las OTs automáticamente una vez al día.</span>
         </div>
       )}
-      <div className="bg-slate-900/60 border border-slate-800 rounded-2xl overflow-x-auto">
-        <table className="w-full text-xs">
-          <thead className="text-[10px] uppercase text-slate-500 border-b border-slate-800">
-            <tr>{['Plan', 'Descripción', 'Planta', 'Periodicidad', 'Próxima fecha', 'Responsable', 'Plantillas', 'Estado', ''].map(h => <th key={h} className="text-left p-2.5">{h}</th>)}</tr>
-          </thead>
-          <tbody>
-            {plans.map(p => (
-              <tr key={p.id} className="border-b border-slate-900 text-slate-300">
-                <td className="p-2.5 font-mono">{p.codigo}</td>
-                <td className="p-2.5">{p.descripcion}</td>
-                <td className="p-2.5">{p.plantaNombre}</td>
-                <td className="p-2.5">{p.periodicidad}</td>
-                <td className="p-2.5 font-mono">{p.proximaFecha}</td>
-                <td className="p-2.5">{p.responsable || <span className="text-amber-400">Sin asignar</span>}</td>
-                <td className="p-2.5 font-mono text-[10px]">{p.plantillaIds.map(id => templates.find(t => t.id === id)?.codigo || id).join(', ')}</td>
-                <td className="p-2.5">{p.activo ? <span className="text-emerald-400">Activo</span> : <span className="text-slate-500">Inactivo</span>}</td>
-                <td className="p-2.5">{canEdit && <button className="text-[10px] underline text-slate-400 hover:text-white" onClick={() => setEditing({ ...p })}>Editar</button>}</td>
-              </tr>
-            ))}
-            {plans.length === 0 && <tr><td colSpan={9} className="p-4 text-slate-500">No hay planes preventivos.</td></tr>}
-          </tbody>
-        </table>
-      </div>
 
       {editing && (
-        <div className="bg-slate-900 border border-emerald-500/30 rounded-2xl p-4 space-y-3">
-          <div className="flex justify-between items-center">
-            <h3 className="text-sm font-bold text-white">{plans.some(p => p.id === editing.id) ? 'Editar plan' : 'Nuevo plan preventivo'}</h3>
-            <button onClick={() => setEditing(null)} className="text-slate-400 hover:text-white"><X className="h-4 w-4" /></button>
+        <section aria-labelledby="plan-edit" className={`${card} space-y-5 p-5`}>
+          <div className="flex items-center justify-between">
+            <h2 id="plan-edit" className="text-base font-semibold text-ink">{plans.some(p => p.id === editing.id) ? `Editar plan ${editing.codigo}` : 'Nuevo plan preventivo'}</h2>
+            <Button variant="ghost" size="sm" icon={<X />} onClick={() => setEditing(null)}>Cerrar</Button>
           </div>
-          <div className="grid md:grid-cols-3 gap-3 text-xs">
-            <label className="space-y-1"><span className="text-slate-400">N° de plan</span>
+          <div className="grid gap-x-5 gap-y-4 sm:grid-cols-2 lg:grid-cols-3">
+            <label className="block"><span className={etiqueta}>N° de plan</span>
               <input className={input} value={editing.codigo} onChange={e => setEditing({ ...editing, codigo: e.target.value })} /></label>
-            <label className="space-y-1 md:col-span-2"><span className="text-slate-400">Descripción</span>
+            <label className="block sm:col-span-2"><span className={etiqueta}>Descripción</span>
               <input className={input} value={editing.descripcion} onChange={e => setEditing({ ...editing, descripcion: e.target.value })} /></label>
-            <label className="space-y-1"><span className="text-slate-400">Planta</span>
-              <select className={input} value={editing.plantaId} onChange={e => {
+            <label className="block"><span className={etiqueta}>Planta</span>
+              <select className={selectClass} value={editing.plantaId} onChange={e => {
                 const pl = plantas.find(p => p.id === e.target.value);
                 setEditing({ ...editing, plantaId: e.target.value, plantaNombre: pl?.name || '', activoId: undefined });
               }}>
                 <option value="">Seleccionar…</option>
                 {plantas.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
               </select></label>
-            <label className="space-y-1 md:col-span-2"><span className="text-slate-400">Activo (opcional)</span>
-              <select className={input} value={editing.activoId || ''} onChange={e => setEditing({ ...editing, activoId: e.target.value || undefined })}>
+            <label className="block sm:col-span-2"><span className={etiqueta}>Activo (opcional)</span>
+              <select className={selectClass} value={editing.activoId || ''} onChange={e => setEditing({ ...editing, activoId: e.target.value || undefined })}>
                 <option value="">Toda la planta</option>
                 {assets.filter(a => a.plantaId === editing.plantaId && a.activo).map(a => <option key={a.id} value={a.id}>{assetPath(assets, a.id)}</option>)}
               </select></label>
-            <label className="space-y-1"><span className="text-slate-400">Periodicidad</span>
-              <select className={input} value={editing.periodicidad} onChange={e => setEditing({ ...editing, periodicidad: e.target.value as Periodicidad })}>
+            <label className="block"><span className={etiqueta}>Periodicidad</span>
+              <select className={selectClass} value={editing.periodicidad} onChange={e => setEditing({ ...editing, periodicidad: e.target.value as Periodicidad })}>
                 {Object.keys(PERIODICIDADES).map(p => <option key={p}>{p}</option>)}
               </select></label>
-            <label className="space-y-1"><span className="text-slate-400">Próxima fecha</span>
+            <label className="block"><span className={etiqueta}>Próxima fecha</span>
               <input type="date" className={input} value={editing.proximaFecha} onChange={e => setEditing({ ...editing, proximaFecha: e.target.value })} /></label>
-            <label className="space-y-1"><span className="text-slate-400">Generar con anticipación (días)</span>
+            <label className="block"><span className={etiqueta}>Generar con anticipación (días)</span>
               <input type="number" min={0} className={input} value={editing.anticipacionDias} onChange={e => setEditing({ ...editing, anticipacionDias: Number(e.target.value) })} /></label>
-            <label className="space-y-1"><span className="text-slate-400">Margen del contrato (días tras la fecha objetivo)</span>
+            <label className="block"><span className={etiqueta}>Margen del contrato (días tras la fecha objetivo)</span>
               <input type="number" min={0} max={365} className={input} placeholder={`Por defecto ${TOLERANCIA_POR_DEFECTO[editing.periodicidad] ?? 7}`}
                 value={editing.toleranciaDias ?? ''} onChange={e => setEditing({ ...editing, toleranciaDias: e.target.value === '' ? undefined : Number(e.target.value) })} /></label>
-            <label className="space-y-1"><span className="text-slate-400">Técnico responsable (como en las OTs)</span>
+            <label className="block"><span className={etiqueta}>Técnico responsable (como en las OTs)</span>
               <input className={input} value={editing.responsable || ''} onChange={e => setEditing({ ...editing, responsable: e.target.value })} /></label>
-            <label className="space-y-1"><span className="text-slate-400">Supervisor</span>
+            <label className="block"><span className={etiqueta}>Supervisor</span>
               <input className={input} value={editing.supervisor || ''} onChange={e => setEditing({ ...editing, supervisor: e.target.value })} /></label>
-            <label className="space-y-1"><span className="text-slate-400">HH estimadas</span>
+            <label className="block"><span className={etiqueta}>HH estimadas</span>
               <input type="number" min={0} step={0.5} className={input} value={editing.hhEstimadas} onChange={e => setEditing({ ...editing, hhEstimadas: Number(e.target.value) })} /></label>
           </div>
-          <div className="text-xs space-y-1">
-            <span className="text-slate-400">Plantillas de checklist</span>
+          <fieldset>
+            <legend className={etiqueta}>Plantillas de checklist</legend>
             <div className="flex flex-wrap gap-2">
               {templates.filter(t => t.activo).map(t => (
-                <label key={t.id} className="flex items-center gap-1.5 bg-slate-950 border border-slate-800 rounded px-2 py-1">
-                  <input type="checkbox" checked={editing.plantillaIds.includes(t.id)} onChange={e => setEditing({
+                <label key={t.id} className="flex min-h-10 items-center gap-2 rounded-[var(--radius-control)] border border-line bg-surface-raised px-3 text-sm text-ink">
+                  <input type="checkbox" className="h-4 w-4" checked={editing.plantillaIds.includes(t.id)} onChange={e => setEditing({
                     ...editing, plantillaIds: e.target.checked ? [...editing.plantillaIds, t.id] : editing.plantillaIds.filter(x => x !== t.id),
                   })} />
-                  <span className="font-mono text-[10px]">{t.codigo}</span> <span className="text-slate-400">{t.nombre}</span>
+                  <span className="font-mono text-xs">{t.codigo}</span> <span className="text-ink-muted">{t.nombre}</span>
                 </label>
               ))}
             </div>
+          </fieldset>
+          <div className="flex flex-wrap gap-6 text-sm text-ink">
+            <label className="flex items-center gap-2"><input type="checkbox" className="h-4 w-4" checked={editing.requiereAST} onChange={e => setEditing({ ...editing, requiereAST: e.target.checked })} /> Requiere AST</label>
+            <label className="flex items-center gap-2"><input type="checkbox" className="h-4 w-4" checked={editing.activo} onChange={e => setEditing({ ...editing, activo: e.target.checked })} /> Plan activo</label>
           </div>
-          <div className="flex gap-4 text-xs text-slate-300">
-            <label className="flex items-center gap-1.5"><input type="checkbox" checked={editing.requiereAST} onChange={e => setEditing({ ...editing, requiereAST: e.target.checked })} /> Requiere AST</label>
-            <label className="flex items-center gap-1.5"><input type="checkbox" checked={editing.activo} onChange={e => setEditing({ ...editing, activo: e.target.checked })} /> Plan activo</label>
+          <div className="flex gap-2 border-t border-line pt-4">
+            <Button variant="primary" icon={<Save />} onClick={save}>Guardar plan</Button>
+            <Button variant="ghost" onClick={() => setEditing(null)}>Cancelar</Button>
           </div>
-          <button className={`${btn} bg-emerald-500 text-slate-950`} onClick={save}><Save className="h-3.5 w-3.5" /> Guardar plan</button>
-        </div>
+        </section>
       )}
+
+      <DataGrid
+        rows={plans}
+        columns={canEdit ? [...columnas, acciones] : columnas}
+        rowKey={p => p.id}
+        caption="Planes preventivos"
+        vacio="No hay planes preventivos."
+        minWidth="960px"
+      />
     </div>
   );
 }
@@ -376,72 +406,80 @@ function TemplatesTab({ templates, canEdit, onSave, onMessage }: {
     editing && setEditing({ ...editing, items: editing.items.map((it, j) => (j === i ? { ...it, ...patch } : it)) });
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-6">
       {canEdit && (
-        <button className={`${btn} bg-emerald-500 text-slate-950`} onClick={() => setEditing({ id: `TPL-${Date.now()}`, codigo: '', nombre: '', version: 1, activo: true, items: [{ id: '1', texto: '', tipo: 'ok_nok' }] })}>
-          <Plus className="h-3.5 w-3.5" /> Nueva plantilla
-        </button>
+        <Button variant="primary" icon={<Plus />} onClick={() => setEditing({ id: `TPL-${Date.now()}`, codigo: '', nombre: '', version: 1, activo: true, items: [{ id: '1', texto: '', tipo: 'ok_nok' }] })}>
+          Nueva plantilla
+        </Button>
       )}
-      <div className="grid md:grid-cols-2 gap-4">
-        {templates.map(t => (
-          <div key={t.id} className="bg-slate-900/60 border border-slate-800 rounded-2xl p-4">
-            <div className="flex justify-between">
-              <div>
-                <div className="font-mono text-[10px] text-emerald-400">{t.codigo} · v{t.version}</div>
-                <div className="text-sm font-bold text-white">{t.nombre}</div>
+
+      {editing && (
+        <section aria-labelledby="tpl-edit" className={`${card} space-y-4 p-5`}>
+          <div className="flex items-center justify-between">
+            <h2 id="tpl-edit" className="text-base font-semibold text-ink">Plantilla de checklist</h2>
+            <Button variant="ghost" size="sm" icon={<X />} onClick={() => setEditing(null)}>Cerrar</Button>
+          </div>
+          <div className="grid gap-4 md:grid-cols-2">
+            <label className="block"><span className={etiqueta}>Código</span>
+              <input className={input} placeholder="p. ej. BLUETREE_2.08_INV_A1" value={editing.codigo} onChange={e => setEditing({ ...editing, codigo: e.target.value })} /></label>
+            <label className="block"><span className={etiqueta}>Nombre</span>
+              <input className={input} value={editing.nombre} onChange={e => setEditing({ ...editing, nombre: e.target.value })} /></label>
+          </div>
+          <div className="space-y-2">
+            <div className={etiqueta}>Preguntas</div>
+            {editing.items.map((it, i) => (
+              <div key={it.id} className="grid grid-cols-12 items-center gap-2">
+                <input aria-label={`Pregunta ${i + 1}`} className={input + ' col-span-12 md:col-span-5'} placeholder={`Pregunta ${i + 1}`} value={it.texto} onChange={e => setItem(i, { texto: e.target.value })} />
+                <select aria-label="Tipo de respuesta" className={selectClass + ' col-span-6 md:col-span-2'} value={it.tipo} onChange={e => setItem(i, { tipo: e.target.value as ChecklistTemplateItem['tipo'] })}>
+                  <option value="ok_nok">OK / No OK</option><option value="numero">Número</option><option value="texto">Texto</option>
+                </select>
+                {it.tipo === 'numero' ? (
+                  <>
+                    <input aria-label="Unidad" className={input + ' col-span-2 md:col-span-1'} placeholder="Unidad" value={it.unidad || ''} onChange={e => setItem(i, { unidad: e.target.value })} />
+                    <input aria-label="Mínimo" className={input + ' col-span-2 md:col-span-1'} type="number" placeholder="Mín" value={it.min ?? ''} onChange={e => setItem(i, { min: e.target.value === '' ? undefined : Number(e.target.value) })} />
+                    <input aria-label="Máximo" className={input + ' col-span-2 md:col-span-1'} type="number" placeholder="Máx" value={it.max ?? ''} onChange={e => setItem(i, { max: e.target.value === '' ? undefined : Number(e.target.value) })} />
+                  </>
+                ) : <span className="hidden md:col-span-3 md:block" />}
+                <label className="col-span-4 flex items-center gap-2 text-sm text-ink md:col-span-1"><input type="checkbox" className="h-4 w-4" checked={Boolean(it.requiereFoto)} onChange={e => setItem(i, { requiereFoto: e.target.checked })} /> Foto</label>
+                <button type="button" aria-label={`Quitar pregunta ${i + 1}`} className="col-span-2 inline-flex h-10 w-10 items-center justify-center rounded-[var(--radius-control)] text-ink-muted hover:bg-danger/10 hover:text-danger md:col-span-1" onClick={() => setEditing({ ...editing, items: editing.items.filter((_, j) => j !== i) })}><X className="h-4 w-4" aria-hidden="true" /></button>
               </div>
-              {canEdit && <button className="text-[10px] underline text-slate-400 hover:text-white" onClick={() => setEditing(JSON.parse(JSON.stringify(t)))}>Editar</button>}
+            ))}
+          </div>
+          <div className="flex flex-wrap gap-2 border-t border-line pt-4">
+            <Button variant="primary" icon={<Save />} onClick={save}>Guardar plantilla</Button>
+            <Button icon={<Plus />} onClick={() => setEditing({ ...editing, items: [...editing.items, { id: String(Math.max(0, ...editing.items.map(x => Number(x.id) || 0)) + 1), texto: '', tipo: 'ok_nok' }] })}>
+              Agregar pregunta
+            </Button>
+          </div>
+        </section>
+      )}
+
+      <div className="grid gap-6 md:grid-cols-2">
+        {templates.map(t => (
+          <section key={t.id} className={`${card} p-5`}>
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <h2 className="text-base font-semibold text-ink">{t.nombre}</h2>
+                <div className="mt-0.5 flex flex-wrap items-center gap-x-3 text-xs text-ink-muted">
+                  <span className="font-mono">{t.codigo}</span><span>Versión {t.version}</span><span>{t.items.length} preguntas</span>
+                </div>
+              </div>
+              {canEdit && <Button size="sm" variant="ghost" onClick={() => setEditing(JSON.parse(JSON.stringify(t)))}>Editar</Button>}
             </div>
-            <ol className="mt-2 space-y-1 text-xs text-slate-300 list-decimal list-inside">
+            <ol className="mt-4 list-inside list-decimal space-y-1.5 text-sm text-ink">
               {t.items.map(it => (
                 <li key={it.id}>
                   {it.texto}
-                  <span className="ml-1 text-[10px] text-slate-500">
+                  <span className="ml-1 text-xs text-ink-muted">
                     ({it.tipo === 'ok_nok' ? 'OK / No OK' : it.tipo === 'numero' ? `número${it.unidad ? ' ' + it.unidad : ''}${it.min !== undefined || it.max !== undefined ? ` [${it.min ?? '–'}…${it.max ?? '–'}]` : ''}` : 'texto'}{it.requiereFoto ? ', foto' : ''})
                   </span>
                 </li>
               ))}
             </ol>
-          </div>
+          </section>
         ))}
-        {templates.length === 0 && <p className="text-xs text-slate-500">No hay plantillas.</p>}
+        {templates.length === 0 && <p className="text-sm text-ink-muted">No hay plantillas.</p>}
       </div>
-
-      {editing && (
-        <div className="bg-slate-900 border border-emerald-500/30 rounded-2xl p-4 space-y-3 text-xs">
-          <div className="flex justify-between items-center">
-            <h3 className="text-sm font-bold text-white">Plantilla de checklist</h3>
-            <button onClick={() => setEditing(null)} className="text-slate-400 hover:text-white"><X className="h-4 w-4" /></button>
-          </div>
-          <div className="grid md:grid-cols-2 gap-3">
-            <input className={input} placeholder="Código (p. ej. BLUETREE_2.08_INV_A1)" value={editing.codigo} onChange={e => setEditing({ ...editing, codigo: e.target.value })} />
-            <input className={input} placeholder="Nombre" value={editing.nombre} onChange={e => setEditing({ ...editing, nombre: e.target.value })} />
-          </div>
-          {editing.items.map((it, i) => (
-            <div key={it.id} className="grid grid-cols-12 gap-2 items-center">
-              <input className={input + ' col-span-5'} placeholder={`Pregunta ${i + 1}`} value={it.texto} onChange={e => setItem(i, { texto: e.target.value })} />
-              <select className={input + ' col-span-2'} value={it.tipo} onChange={e => setItem(i, { tipo: e.target.value as ChecklistTemplateItem['tipo'] })}>
-                <option value="ok_nok">OK / No OK</option><option value="numero">Número</option><option value="texto">Texto</option>
-              </select>
-              {it.tipo === 'numero' ? (
-                <>
-                  <input className={input + ' col-span-1'} placeholder="Unidad" value={it.unidad || ''} onChange={e => setItem(i, { unidad: e.target.value })} />
-                  <input className={input + ' col-span-1'} type="number" placeholder="Mín" value={it.min ?? ''} onChange={e => setItem(i, { min: e.target.value === '' ? undefined : Number(e.target.value) })} />
-                  <input className={input + ' col-span-1'} type="number" placeholder="Máx" value={it.max ?? ''} onChange={e => setItem(i, { max: e.target.value === '' ? undefined : Number(e.target.value) })} />
-                </>
-              ) : <span className="col-span-3" />}
-              <label className="col-span-1 flex items-center gap-1 text-slate-300"><input type="checkbox" checked={Boolean(it.requiereFoto)} onChange={e => setItem(i, { requiereFoto: e.target.checked })} /> Foto</label>
-              <button className="col-span-1 text-slate-500 hover:text-rose-400" onClick={() => setEditing({ ...editing, items: editing.items.filter((_, j) => j !== i) })}><X className="h-3.5 w-3.5" /></button>
-            </div>
-          ))}
-          <div className="flex gap-2">
-            <button className={`${btn} bg-slate-800 text-white`} onClick={() => setEditing({ ...editing, items: [...editing.items, { id: String(Math.max(0, ...editing.items.map(x => Number(x.id) || 0)) + 1), texto: '', tipo: 'ok_nok' }] })}>
-              <Plus className="h-3.5 w-3.5" /> Pregunta
-            </button>
-            <button className={`${btn} bg-emerald-500 text-slate-950`} onClick={save}><Save className="h-3.5 w-3.5" /> Guardar plantilla</button>
-          </div>
-        </div>
-      )}
     </div>
   );
 }
@@ -456,17 +494,19 @@ function CodesTab({ codes }: { codes: CmmsCodes }) {
     { title: 'Falla — acción', list: codes.fallaAccion },
   ];
   return (
-    <div className="grid md:grid-cols-2 gap-4">
+    <div className="grid gap-6 md:grid-cols-2">
       {groups.map(g => (
-        <div key={g.title} className="bg-slate-900/60 border border-slate-800 rounded-2xl p-4">
-          <h3 className="text-xs font-bold text-white mb-2">{g.title}</h3>
-          {g.list.map(c => (
-            <div key={c.codigo} className="flex gap-3 text-xs py-1 border-b border-slate-900">
-              <span className="font-mono text-emerald-400 w-28 shrink-0">{c.codigo}</span>
-              <span className="text-slate-300">{c.descripcion}</span>
-            </div>
-          ))}
-        </div>
+        <section key={g.title} className={`${card} p-5`}>
+          <h2 className="mb-3 text-base font-semibold text-ink">{g.title}</h2>
+          <dl>
+            {g.list.map(c => (
+              <div key={c.codigo} className="flex gap-4 border-b border-line py-2 text-sm last:border-0">
+                <dt className="w-32 shrink-0 font-mono text-xs leading-5 text-ink">{c.codigo}</dt>
+                <dd className="text-ink-muted">{c.descripcion}</dd>
+              </div>
+            ))}
+          </dl>
+        </section>
       ))}
     </div>
   );

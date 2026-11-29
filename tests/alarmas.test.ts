@@ -104,3 +104,12 @@ test('cliente del portal: pide token a Entra ID y lee { data: [...] } (fetch sim
     globalThis.fetch = original;
   }
 });
+
+test('correctivo por alarma: la fecha es el día de Chile, no el día UTC (alarma inventada)', () => {
+  // 2026-11-20 22:30 en Chile = 2026-11-21T01:30Z
+  const tarde = new Date('2026-11-21T01:30:00Z');
+  const a = norm(raw(77, { startedAt: '2026-11-20T23:00:00Z' }));
+  const ot = correctivoDesdeAlarma([a], { plantaId: 'P1', plantaNombre: 'Planta X' }, [], codigoAlarma(a), undefined, tarde);
+  assert.equal(ot.fechaInicio, '2026-11-20');
+  assert.equal(ot.fechaLimite, '2026-11-20');
+});

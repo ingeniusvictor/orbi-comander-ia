@@ -8,20 +8,17 @@ import { notify } from './Toaster';
 import {
   Wrench,
   Search,
-  Filter,
   PlusCircle,
   AlertOctagon,
-  CheckCircle,
-  Tag,
-  MapPin,
-  Clock,
-  Briefcase,
   X,
-  FileText,
   ShoppingBag,
-  HelpCircle,
   Package
 } from 'lucide-react';
+import PageHeader from './ui/PageHeader';
+import Button from './ui/Button';
+import { Badge, type Tono } from './ui/StatusBadge';
+import DataGrid, { type GridColumn } from './ui/DataGrid';
+import { inputClass, selectClass } from './ui/FormSection';
 import { Repuesto, Herramienta, OT, Planta, Escalation } from '../types';
 
 interface RepuestosHerramientasProps {
@@ -290,468 +287,386 @@ export default function RepuestosHerramientas({
     );
   };
 
-  const getStatusColor = (estado: string) => {
+
+  const tonoEstadoRecurso = (estado: string): Tono => {
     switch (estado) {
       case 'Disponible':
-        return 'bg-emerald-950/50 text-emerald-400 border border-emerald-900/40';
+        return 'ok';
       case 'Asignado':
       case 'En terreno':
-        return 'bg-indigo-950/50 text-indigo-400 border border-indigo-900/40';
+        return 'accent';
       case 'Reservado':
-        return 'bg-cyan-950/50 text-cyan-400 border border-cyan-900/40';
+        return 'info';
       case 'Pendiente compra':
-        return 'bg-fuchsia-950/50 text-fuchsia-400 border border-fuchsia-900/40 animate-pulse';
-      case 'Bloqueando OT':
-        return 'bg-rose-950/50 text-rose-400 border border-rose-900/40 animate-pulse font-bold';
+      case 'Pendiente retiro':
       case 'En mantención':
-        return 'bg-amber-950/50 text-amber-400 border border-amber-900/40';
+        return 'warn';
+      case 'Bloqueando OT':
+        return 'danger';
       default:
-        return 'bg-slate-900 text-slate-400 border border-slate-800';
+        return 'neutral';
     }
   };
 
   const getCriticidadColor = (criticidad: string) => {
     switch (criticidad) {
       case 'Crítica':
-        return 'text-red-400 font-black';
+        return 'text-danger font-semibold';
       case 'Alta':
-        return 'text-orange-400 font-bold';
+        return 'text-warn font-semibold';
       case 'Media':
-        return 'text-yellow-400';
+        return 'text-ink';
       default:
-        return 'text-slate-400';
+        return 'text-ink-muted';
     }
   };
 
+  type Fila = (typeof combinada)[number];
+
+  const columnas: GridColumn<Fila>[] = [
+    {
+      id: 'id',
+      header: 'Código',
+      value: r => r.id,
+      mono: true,
+      width: '110px',
+      canHide: false,
+    },
+    {
+      id: 'nombre',
+      header: 'Recurso',
+      value: r => r.nombre,
+      render: r => <span className="font-medium text-ink">{r.nombre}</span>,
+      canHide: false,
+    },
+    {
+      id: 'tipo',
+      header: 'Tipo',
+      value: r => r.tipoRecurso,
+      render: r => <Badge tono={r.tipoRecurso === 'Repuesto' ? 'ok' : 'info'}>{r.tipoRecurso}</Badge>,
+      width: '130px',
+    },
+    { id: 'categoria', header: 'Categoría', value: r => r.categoria },
+    { id: 'ubicacion', header: 'Ubicación', value: r => r.ubicacion },
+    { id: 'stock', header: 'Stock', value: r => r.stockSimulado, sortValue: r => Number(r.stockSimulado) || 0, align: 'right', width: '80px' },
+    {
+      id: 'ot',
+      header: 'OT vinculada',
+      value: r => r.otVinculada ? `${r.otVinculada}${r.plantaDestinoNombre ? ` · ${r.plantaDestinoNombre}` : ''}` : '',
+      render: r => r.otVinculada ? (
+        <span>
+          <span className="font-mono text-ink">{r.otVinculada}</span>
+          {r.plantaDestinoNombre && <span className="text-ink-muted"> · {r.plantaDestinoNombre}</span>}
+        </span>
+      ) : <span className="text-ink-subtle">—</span>,
+    },
+    {
+      id: 'estado',
+      header: 'Estado',
+      value: r => r.estado,
+      render: r => <Badge tono={tonoEstadoRecurso(r.estado)} punto>{r.estado}</Badge>,
+      width: '150px',
+    },
+    {
+      id: 'criticidad',
+      header: 'Criticidad',
+      value: r => r.criticidad,
+      render: r => <span className={getCriticidadColor(r.criticidad)}>{r.criticidad}</span>,
+      width: '100px',
+    },
+  ];
+
+  const filtrosBarra = (
+    <div className="flex flex-wrap items-center gap-2">
+      <div className="relative min-w-[16rem] flex-1">
+        <Search aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-muted" />
+        <input
+          type="search"
+          aria-label="Buscar repuesto, herramienta, código u OT"
+          placeholder="Buscar repuesto, herramienta, código u OT"
+          value={searchTerm}
+          onChange={(e) => setSearchTerm(e.target.value)}
+          className={`${inputClass} pl-9`}
+        />
+      </div>
+      <select aria-label="Tipo de recurso" value={filterTipo} onChange={(e) => setFilterTipo(e.target.value)} className={`${selectClass} w-auto`}>
+        <option value="Todos">Todos los tipos</option>
+        <option value="Repuesto">Repuestos</option>
+        <option value="Herramienta">Herramientas y equipos</option>
+      </select>
+      <select aria-label="Estado" value={filterEstado} onChange={(e) => setFilterEstado(e.target.value)} className={`${selectClass} w-auto`}>
+        <option value="Todos">Todos los estados</option>
+        {ESTADOS_RECURSOS.map((est) => (
+          <option key={est} value={est}>{est}</option>
+        ))}
+      </select>
+      <select aria-label="Criticidad" value={filterCriticidad} onChange={(e) => setFilterCriticidad(e.target.value)} className={`${selectClass} w-auto`}>
+        <option value="Todas">Todas las criticidades</option>
+        <option value="Baja">Baja</option>
+        <option value="Media">Media</option>
+        <option value="Alta">Alta</option>
+        <option value="Crítica">Crítica</option>
+      </select>
+    </div>
+  );
+
+  const etiqueta = 'mb-1 block text-xs font-medium text-ink-muted';
+
   return (
     <div className="space-y-6">
-      {/* CABECERA */}
-      <div className="bg-slate-900/40 border border-slate-800 p-5 rounded-2xl flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
-        <div>
-          <h2 className="text-lg font-bold text-white flex items-center gap-2">
-            <Package className="h-5.5 w-5.5 text-indigo-400" /> Repuestos & Herramientas
-          </h2>
-          <p className="text-xs text-slate-500 mt-1">
-            Bodega centralizada de materiales críticos, instrumentos de medición y repuestos eléctricos para la ejecución de actividades de terreno.
-          </p>
-        </div>
-        {canManage && (
-          <button
-            onClick={() => setIsCreating(true)}
-            className="bg-indigo-500 hover:bg-indigo-600 text-slate-950 font-bold text-xs font-mono px-3.5 py-2 rounded-lg flex items-center gap-1.5 shadow transition-all hover:scale-102"
-          >
-            <PlusCircle className="h-4 w-4" /> Ingresar Recurso (Bodega)
-          </button>
-        )}
-      </div>
+      <PageHeader
+        titulo="Repuestos y Herramientas"
+        migas={['Inicio', 'Repuestos y Herramientas']}
+        registros={filtered.length}
+        acciones={canManage ? (
+          <Button variant="primary" icon={<PlusCircle />} onClick={() => setIsCreating(true)}>
+            Ingresar recurso
+          </Button>
+        ) : undefined}
+      >
+        <p className="text-sm text-ink-muted">
+          Bodega de materiales críticos, instrumentos de medición y repuestos eléctricos para el trabajo en terreno.
+        </p>
+      </PageHeader>
 
-      {/* FILTROS UNIFICADOS */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 bg-slate-950/40 border border-slate-900 p-4 rounded-xl">
-        <div className="relative">
-          <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-500" />
-          <input
-            type="text"
-            placeholder="Buscar repuesto, herramienta, ID o OT..."
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-            className="w-full bg-slate-900 border border-slate-800 rounded-lg py-2 pl-9 pr-4 text-xs text-white focus:border-indigo-500/50 outline-none"
+      <div className="grid grid-cols-1 gap-6 xl:grid-cols-3">
+        <div className="min-w-0 space-y-3 xl:col-span-2">
+          {filtrosBarra}
+          <DataGrid
+            rows={filtered}
+            columns={columnas}
+            rowKey={r => `${r.tipoRecurso}-${r.id}`}
+            caption="Repuestos y herramientas en bodega"
+            onRowClick={r => setSelectedItem({ item: r, isRepuesto: r.tipoRecurso === 'Repuesto' })}
+            rowLabel={r => `Ver detalle de ${r.nombre}`}
+            rowTone={r => (r.estado === 'Bloqueando OT' ? 'danger' : undefined)}
+            vacio="No hay repuestos ni herramientas que coincidan con los filtros."
+            minWidth="760px"
+            mostrarFiltros={false}
           />
         </div>
 
-        <div className="flex items-center gap-2 bg-slate-900 border border-slate-800 px-3 py-1.5 rounded-lg">
-          <Filter className="h-4 w-4 text-slate-500" />
-          <select
-            value={filterTipo}
-            onChange={(e) => setFilterTipo(e.target.value)}
-            className="bg-transparent text-xs text-slate-300 font-mono outline-none border-none cursor-pointer flex-1"
-          >
-            <option value="Todos" className="bg-slate-950 text-white">Todos los Tipos</option>
-            <option value="Repuesto" className="bg-slate-950 text-white">Repuestos</option>
-            <option value="Herramienta" className="bg-slate-950 text-white">Herramientas & Equipos</option>
-          </select>
-        </div>
-
-        <div className="flex items-center gap-2 bg-slate-900 border border-slate-800 px-3 py-1.5 rounded-lg">
-          <Filter className="h-4 w-4 text-slate-500" />
-          <select
-            value={filterEstado}
-            onChange={(e) => setFilterEstado(e.target.value)}
-            className="bg-transparent text-xs text-slate-300 font-mono outline-none border-none cursor-pointer flex-1"
-          >
-            <option value="Todos" className="bg-slate-950 text-white">Todos los Estados</option>
-            {ESTADOS_RECURSOS.map((est) => (
-              <option key={est} value={est} className="bg-slate-950 text-white">{est}</option>
-            ))}
-          </select>
-        </div>
-
-        <div className="flex items-center gap-2 bg-slate-900 border border-slate-800 px-3 py-1.5 rounded-lg">
-          <Filter className="h-4 w-4 text-slate-500" />
-          <select
-            value={filterCriticidad}
-            onChange={(e) => setFilterCriticidad(e.target.value)}
-            className="bg-transparent text-xs text-slate-300 font-mono outline-none border-none cursor-pointer flex-1"
-          >
-            <option value="Todas" className="bg-slate-950 text-white">Todas las Criticidades</option>
-            <option value="Baja" className="bg-slate-950 text-white">Baja</option>
-            <option value="Media" className="bg-slate-950 text-white">Media</option>
-            <option value="Alta" className="bg-slate-950 text-white">Alta</option>
-            <option value="Crítica" className="bg-slate-950 text-white">Crítica</option>
-          </select>
-        </div>
-      </div>
-
-      {/* REJILLA / DETALLE */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        <div className="lg:col-span-2 bg-slate-900/20 border border-slate-900 rounded-xl overflow-hidden">
-          <div className="overflow-x-auto">
-            <table className="w-full text-left">
-              <thead>
-                <tr className="border-b border-slate-900 bg-slate-950/80 text-slate-400 font-mono text-[10px] uppercase tracking-wider">
-                  <th className="px-4 py-3">Código & Recurso</th>
-                  <th className="px-4 py-3">Tipo / Categoría</th>
-                  <th className="px-4 py-3">Ubicación</th>
-                  <th className="px-4 py-3">Stock</th>
-                  <th className="px-4 py-3">Vínculo OT</th>
-                  <th className="px-4 py-3 text-center">Estado</th>
-                  <th className="px-4 py-3 text-center">Criticidad</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-900 text-xs font-mono">
-                {filtered.length === 0 ? (
-                  <tr>
-                    <td colSpan={7} className="text-center py-10 text-slate-500 text-[11px]">
-                      No hay repuestos o herramientas registradas que coincidan con los criterios.
-                    </td>
-                  </tr>
-                ) : (
-                  filtered.map((item) => (
-                    <tr
-                      key={item.id}
-                      onClick={() => setSelectedItem({ item, isRepuesto: item.tipoRecurso === 'Repuesto' })}
-                      className={`hover:bg-slate-900/30 cursor-pointer transition-colors ${
-                        selectedItem && selectedItem.item.id === item.id ? 'bg-slate-900/50' : ''
-                      }`}
-                    >
-                      <td className="px-4 py-3.5 whitespace-nowrap">
-                        <div className="text-indigo-400 font-bold">{item.id}</div>
-                        <div className="font-sans font-medium text-slate-200 mt-0.5">{item.nombre}</div>
-                      </td>
-                      <td className="px-4 py-3.5 whitespace-nowrap">
-                        <span className={`text-[10px] px-1.5 py-0.5 rounded border font-semibold ${
-                          item.tipoRecurso === 'Repuesto'
-                            ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20'
-                            : 'bg-cyan-500/10 text-cyan-400 border-cyan-500/20'
-                        }`}>
-                          {item.tipoRecurso}
-                        </span>
-                        <div className="text-[10px] text-slate-500 mt-1">{item.categoria}</div>
-                      </td>
-                      <td className="px-4 py-3.5 whitespace-nowrap text-slate-400 text-[11px]">
-                        {item.ubicacion}
-                      </td>
-                      <td className="px-4 py-3.5 whitespace-nowrap text-white font-bold text-center sm:text-left">
-                        {item.stockSimulado}
-                      </td>
-                      <td className="px-4 py-3.5 whitespace-nowrap">
-                        {item.otVinculada ? (
-                          <div>
-                            <span className="text-[10px] text-emerald-400 font-bold bg-emerald-500/10 px-1 rounded border border-emerald-500/20">
-                              {item.otVinculada}
-                            </span>
-                            {item.plantaDestinoNombre && (
-                              <div className="text-[9px] text-slate-500 mt-0.5 max-w-[120px] truncate">{item.plantaDestinoNombre}</div>
-                            )}
-                          </div>
-                        ) : (
-                          <span className="text-slate-600">—</span>
-                        )}
-                      </td>
-                      <td className="px-4 py-3.5 text-center whitespace-nowrap">
-                        <span className={`text-[9px] px-2 py-0.5 rounded font-bold ${getStatusColor(item.estado)}`}>
-                          {item.estado}
-                        </span>
-                      </td>
-                      <td className="px-4 py-3.5 text-center whitespace-nowrap">
-                        <span className={`text-[10px] font-bold ${getCriticidadColor(item.criticidad)}`}>
-                          {item.criticidad}
-                        </span>
-                      </td>
-                    </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
-          </div>
-        </div>
-
-        {/* COMPONENTE DETALLE DE RECURSO */}
-        <div className="bg-slate-900/30 border border-slate-900 p-5 rounded-xl space-y-6 self-start">
+        {/* Detalle del recurso */}
+        <aside aria-label="Detalle del recurso" className="self-start rounded-[var(--radius-card)] border border-line bg-surface p-5">
           {selectedItem ? (
-            <div className="space-y-5">
-              <div className="flex justify-between items-start border-b border-slate-900 pb-3">
-                <div>
-                  <span className={`text-[9px] px-1.5 py-0.5 rounded border font-semibold ${
-                    selectedItem.isRepuesto
-                      ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20'
-                      : 'bg-cyan-500/10 text-cyan-400 border-cyan-500/20'
-                  }`}>
+            <div className="space-y-6">
+              <div className="flex items-start justify-between gap-3 border-b border-line pb-4">
+                <div className="min-w-0">
+                  <Badge tono={selectedItem.isRepuesto ? 'ok' : 'info'}>
                     {selectedItem.isRepuesto ? 'Repuesto' : 'Herramienta'}
-                  </span>
-                  <h3 className="text-sm font-bold text-white mt-2">{selectedItem.item.nombre}</h3>
-                  <p className="text-[10px] font-mono text-slate-500 mt-0.5">ID: {selectedItem.item.id}</p>
+                  </Badge>
+                  <h2 className="mt-2 text-base font-semibold text-ink">{selectedItem.item.nombre}</h2>
+                  <p className="mt-0.5 text-xs text-ink-muted">Código <span className="font-mono">{selectedItem.item.id}</span></p>
                 </div>
-                <button
-                  onClick={() => setSelectedItem(null)}
-                  className="text-slate-500 hover:text-white"
-                >
-                  <X className="h-4 w-4" />
-                </button>
+                <Button variant="ghost" size="sm" aria-label="Cerrar detalle" onClick={() => setSelectedItem(null)}>
+                  <X className="h-4 w-4" aria-hidden="true" />
+                </Button>
               </div>
 
-              <div className="space-y-4 text-xs font-mono">
-                <div className="bg-slate-950 p-3 rounded-lg border border-slate-900 grid grid-cols-2 gap-3 text-[10px]">
-                  <div>
-                    <span className="text-slate-500 uppercase block">Ubicación Bodega</span>
-                    <span className="text-slate-300 block font-bold mt-0.5">{selectedItem.item.ubicacion}</span>
-                  </div>
-                  <div>
-                    <span className="text-slate-500 uppercase block">Estado Físico</span>
-                    <span className="text-slate-300 block font-bold mt-0.5">{selectedItem.item.estado}</span>
-                  </div>
-                  <div className="mt-2">
-                    <span className="text-slate-500 uppercase block">Stock Disponible</span>
-                    <span className="text-slate-300 block font-bold mt-0.5">{selectedItem.item.stockSimulado} unidades</span>
-                  </div>
-                  <div className="mt-2">
-                    <span className="text-slate-500 uppercase block">Criticidad O&M</span>
-                    <span className={`block font-bold mt-0.5 ${getCriticidadColor(selectedItem.item.criticidad)}`}>
-                      {selectedItem.item.criticidad}
-                    </span>
-                  </div>
+              <dl className="grid grid-cols-2 gap-4 text-sm">
+                <div>
+                  <dt className="text-xs text-ink-muted">Ubicación</dt>
+                  <dd className="mt-0.5 font-medium text-ink">{selectedItem.item.ubicacion}</dd>
                 </div>
+                <div>
+                  <dt className="text-xs text-ink-muted">Estado</dt>
+                  <dd className="mt-1"><Badge tono={tonoEstadoRecurso(selectedItem.item.estado)} punto>{selectedItem.item.estado}</Badge></dd>
+                </div>
+                <div>
+                  <dt className="text-xs text-ink-muted">Stock disponible</dt>
+                  <dd className="mt-0.5 font-medium text-ink tabular-nums">{selectedItem.item.stockSimulado} unidades</dd>
+                </div>
+                <div>
+                  <dt className="text-xs text-ink-muted">Criticidad</dt>
+                  <dd className={`mt-0.5 ${getCriticidadColor(selectedItem.item.criticidad)}`}>{selectedItem.item.criticidad}</dd>
+                </div>
+              </dl>
 
-                {/* Vínculo de OT */}
-                {selectedItem.item.otVinculada && (
-                  <div className="bg-slate-950/60 p-3 rounded-lg border border-slate-900 space-y-1.5">
-                    <span className="text-[9px] text-slate-500 uppercase block">Asignación Activa</span>
-                    <div className="flex items-center justify-between">
-                      <span className="text-emerald-400 font-bold">{selectedItem.item.otVinculada}</span>
-                      <span className="text-slate-400 text-[10px]">{selectedItem.item.plantaDestinoNombre}</span>
-                    </div>
-                    {selectedItem.item.responsable && (
-                      <div className="text-[9px] text-slate-500">Responsable: {selectedItem.item.responsable}</div>
-                    )}
+              {selectedItem.item.otVinculada && (
+                <div className="space-y-1 rounded-[var(--radius-control)] border border-line bg-surface-raised p-3 text-sm">
+                  <p className="text-xs text-ink-muted">Asignación activa</p>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-mono font-semibold text-ink">{selectedItem.item.otVinculada}</span>
+                    <span className="text-ink-muted">{selectedItem.item.plantaDestinoNombre}</span>
                   </div>
-                )}
+                  {selectedItem.item.responsable && (
+                    <p className="text-xs text-ink-muted">Responsable: {selectedItem.item.responsable}</p>
+                  )}
+                </div>
+              )}
 
-                {/* Acciones del Recurso */}
-                {canManage && (
-                  <div className="space-y-3 pt-2">
-                    <span className="text-[9px] text-slate-500 uppercase block">Acciones de Logística y Despacho</span>
-                    
-                    <div className="grid grid-cols-2 gap-2">
+              {canManage && (
+                <div className="space-y-5 border-t border-line pt-5">
+                  <div>
+                    <h3 className="mb-2 text-sm font-semibold text-ink">Logística y despacho</h3>
+                    <div className="flex flex-wrap gap-2">
                       {selectedItem.item.estado === 'Disponible' && (
-                        <button
-                          onClick={() => handleActionSimulated('reserve')}
-                          className="px-2 py-2 bg-cyan-500/10 hover:bg-cyan-500/20 text-cyan-400 border border-cyan-500/20 rounded text-[10px] text-center"
-                        >
-                          Reservar para Proyecto
-                        </button>
+                        <Button size="sm" onClick={() => handleActionSimulated('reserve')}>Reservar</Button>
                       )}
-
                       {selectedItem.item.estado !== 'Disponible' && (
-                        <button
-                          onClick={() => handleActionSimulated('release')}
-                          className="px-2 py-2 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-400 border border-emerald-500/20 rounded text-[10px] text-center"
-                        >
-                          Liberar a Disponible
-                        </button>
+                        <Button size="sm" onClick={() => handleActionSimulated('release')}>Liberar a disponible</Button>
                       )}
-
                       {selectedItem.item.estado !== 'Pendiente compra' && (
-                        <button
-                          onClick={() => handleActionSimulated('purchase')}
-                          className="px-2 py-2 bg-fuchsia-500/10 hover:bg-fuchsia-500/20 text-fuchsia-400 border border-fuchsia-500/20 rounded text-[10px] text-center"
-                        >
-                          Solicitar Compra
-                        </button>
+                        <Button size="sm" icon={<ShoppingBag />} onClick={() => handleActionSimulated('purchase')}>Solicitar compra</Button>
                       )}
-                    </div>
-
-                    {/* Formulario de Asignación Rápida a OT */}
-                    <div className="bg-slate-950 p-3 rounded-lg border border-slate-900 space-y-2">
-                      <span className="text-[9px] text-slate-500 uppercase block">Asignar directamente a Orden de Trabajo</span>
-                      <div className="flex gap-1.5">
-                        <select
-                          id="quick-ot-assign-select"
-                          className="bg-slate-900 border border-slate-800 text-slate-300 rounded p-1 text-[10px] flex-1 outline-none font-mono"
-                          defaultValue=""
-                        >
-                          <option value="">Seleccionar OT...</option>
-                          {ots.map(o => (
-                            <option key={o.codigo} value={o.codigo}>{o.codigo} ({o.plantaNombre})</option>
-                          ))}
-                        </select>
-                        <button
-                          onClick={() => {
-                            const selectEl = document.getElementById('quick-ot-assign-select') as HTMLSelectElement;
-                            if (selectEl?.value) {
-                              handleActionSimulated('assign', { otCode: selectEl.value, responsable: activeUserName });
-                            } else {
-                              notify('Seleccione una OT para asignar el recurso.');
-                            }
-                          }}
-                          className="px-2.5 bg-indigo-500 hover:bg-indigo-600 text-slate-950 font-bold rounded text-[10px] transition-colors"
-                        >
-                          Asignar
-                        </button>
-                      </div>
-
-                      <div className="flex gap-1.5 pt-1">
-                        <button
-                          onClick={() => {
-                            const selectEl = document.getElementById('quick-ot-assign-select') as HTMLSelectElement;
-                            if (selectEl?.value) {
-                              handleActionSimulated('block', { otCode: selectEl.value });
-                            } else {
-                              notify('Seleccione la OT que está siendo bloqueada por falta de este recurso.');
-                            }
-                          }}
-                          className="w-full py-1.5 bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 border border-rose-500/20 text-[9px] rounded transition-colors text-center font-bold uppercase"
-                        >
-                          Marcar como Recurso Bloqueante de OT
-                        </button>
-                      </div>
-                    </div>
-
-                    {/* Agregar Observación / Especificación */}
-                    <div className="space-y-1 pt-1">
-                      <label className="text-[9px] text-slate-500 uppercase block">Registrar Especificación u Observación</label>
-                      <div className="flex gap-1.5">
-                        <input
-                          type="text"
-                          placeholder="p.ej., Calibrado, Marca, Serie..."
-                          value={obsInput}
-                          onChange={(e) => setObsInput(e.target.value)}
-                          className="flex-1 bg-slate-950 border border-slate-800 rounded p-1.5 text-white text-[10px] font-mono outline-none focus:border-indigo-500/50"
-                        />
-                        <button
-                          onClick={() => handleActionSimulated('observation')}
-                          className="px-2 bg-slate-800 hover:bg-slate-750 text-slate-300 border border-slate-700 rounded text-[10px]"
-                        >
-                          Registrar
-                        </button>
-                      </div>
                     </div>
                   </div>
-                )}
-              </div>
+
+                  <div className="space-y-2">
+                    <label htmlFor="quick-ot-assign-select" className={etiqueta}>Asignar a una OT</label>
+                    <div className="flex gap-2">
+                      <select id="quick-ot-assign-select" className={`${selectClass} flex-1`} defaultValue="">
+                        <option value="">Seleccionar OT…</option>
+                        {ots.map(o => (
+                          <option key={o.codigo} value={o.codigo}>{o.codigo} ({o.plantaNombre})</option>
+                        ))}
+                      </select>
+                      <Button
+                        size="sm"
+                        variant="primary"
+                        onClick={() => {
+                          const selectEl = document.getElementById('quick-ot-assign-select') as HTMLSelectElement;
+                          if (selectEl?.value) {
+                            handleActionSimulated('assign', { otCode: selectEl.value, responsable: activeUserName });
+                          } else {
+                            notify('Seleccione una OT para asignar el recurso.');
+                          }
+                        }}
+                      >
+                        Asignar
+                      </Button>
+                    </div>
+                    <Button
+                      size="sm"
+                      variant="danger"
+                      fullWidth
+                      icon={<AlertOctagon />}
+                      onClick={() => {
+                        const selectEl = document.getElementById('quick-ot-assign-select') as HTMLSelectElement;
+                        if (selectEl?.value) {
+                          handleActionSimulated('block', { otCode: selectEl.value });
+                        } else {
+                          notify('Seleccione la OT que está siendo bloqueada por falta de este recurso.');
+                        }
+                      }}
+                    >
+                      Marcar como recurso que bloquea la OT
+                    </Button>
+                  </div>
+
+                  <div className="space-y-2">
+                    <label htmlFor="rh-observacion" className={etiqueta}>Especificación u observación</label>
+                    <div className="flex gap-2">
+                      <input
+                        id="rh-observacion"
+                        type="text"
+                        placeholder="Por ejemplo: calibrado, marca, serie"
+                        value={obsInput}
+                        onChange={(e) => setObsInput(e.target.value)}
+                        className={`${inputClass} flex-1`}
+                      />
+                      <Button size="sm" onClick={() => handleActionSimulated('observation')}>Registrar</Button>
+                    </div>
+                  </div>
+                </div>
+              )}
             </div>
           ) : (
-            <div className="text-center py-8 text-slate-500 font-mono text-xs leading-relaxed">
-              Seleccione un repuesto o herramienta de la tabla para ver sus detalles en bodega, registrar una reserva, despacharlo a una planta de destino u ordenar compras simuladas.
+            <div className="flex flex-col items-center gap-3 py-8 text-center">
+              <Package className="h-8 w-8 text-ink-subtle" aria-hidden="true" />
+              <p className="text-sm text-ink-muted text-pretty">
+                Selecciona un repuesto o herramienta de la tabla para ver su detalle, reservarlo, asignarlo a una OT o solicitar su compra.
+              </p>
             </div>
           )}
-        </div>
+        </aside>
       </div>
 
-      {/* MODAL NUEVO RECURSO */}
+      {/* Ingresar recurso */}
       {isCreating && (
-        <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-md overflow-hidden shadow-2xl">
-            <div className="px-6 py-4 border-b border-slate-800 flex justify-between items-center bg-slate-950/40">
-              <h3 className="text-sm font-bold text-white flex items-center gap-2">
-                <Wrench className="h-4.5 w-4.5 text-indigo-400" /> Registrar Recurso en Bodega
-              </h3>
-              <button onClick={() => setIsCreating(false)} className="text-slate-400 hover:text-white">
-                <X className="h-5 w-5" />
-              </button>
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-sm">
+          <div role="dialog" aria-modal="true" aria-labelledby="rh-nuevo-titulo" className="w-full max-w-md overflow-hidden rounded-[var(--radius-card)] border border-line bg-surface shadow-2xl">
+            <div className="flex items-center justify-between border-b border-line px-6 py-4">
+              <h2 id="rh-nuevo-titulo" className="flex items-center gap-2 text-base font-semibold text-ink">
+                <Wrench className="h-4 w-4 text-accent" aria-hidden="true" /> Ingresar recurso en bodega
+              </h2>
+              <Button variant="ghost" size="sm" aria-label="Cerrar" onClick={() => setIsCreating(false)}>
+                <X className="h-4 w-4" aria-hidden="true" />
+              </Button>
             </div>
 
-            <div className="p-6 space-y-4 text-xs font-mono">
+            <div className="space-y-4 p-6 text-sm">
               <div className="grid grid-cols-2 gap-4">
                 <div>
-                  <label className="text-[10px] text-slate-500 uppercase block mb-1">Tipo de Recurso</label>
-                  <select
-                    value={newRec.tipo}
-                    onChange={(e) => setNewRec({ ...newRec, tipo: e.target.value })}
-                    className="w-full bg-slate-950 border border-slate-800 rounded-lg p-2 text-white outline-none focus:border-indigo-500/50"
-                  >
+                  <label htmlFor="rh-tipo" className={etiqueta}>Tipo de recurso</label>
+                  <select id="rh-tipo" value={newRec.tipo} onChange={(e) => setNewRec({ ...newRec, tipo: e.target.value })} className={selectClass}>
                     <option value="Repuesto">Repuesto</option>
                     <option value="Herramienta">Herramienta / Instrumento</option>
                   </select>
                 </div>
-
                 <div>
-                  <label className="text-[10px] text-slate-500 uppercase block mb-1">Código ID (p.ej. REP99)</label>
+                  <label htmlFor="rh-id" className={etiqueta}>Código (p. ej. REP99)</label>
                   <input
+                    id="rh-id"
                     type="text"
-                    placeholder="Dejar vacío para auto-generar"
+                    placeholder="Vacío: se genera solo"
                     value={newRec.id}
                     onChange={(e) => setNewRec({ ...newRec, id: e.target.value.toUpperCase() })}
-                    className="w-full bg-slate-950 border border-slate-800 rounded-lg p-2 text-white outline-none focus:border-indigo-500/50"
+                    className={`${inputClass} font-mono`}
                   />
                 </div>
               </div>
 
               <div>
-                <label className="text-[10px] text-slate-500 uppercase block mb-1">Nombre del Recurso</label>
+                <label htmlFor="rh-nombre" className={etiqueta}>Nombre del recurso</label>
                 <input
+                  id="rh-nombre"
                   type="text"
-                  placeholder="p.ej., Inversor de repuesto, Multímetro..."
+                  placeholder="Por ejemplo: inversor de repuesto, multímetro"
                   value={newRec.nombre}
                   onChange={(e) => setNewRec({ ...newRec, nombre: e.target.value })}
-                  className="w-full bg-slate-950 border border-slate-800 rounded-lg p-2 text-white outline-none focus:border-indigo-500/50"
+                  className={inputClass}
                 />
               </div>
 
               <div className="grid grid-cols-2 gap-4">
                 <div>
-                  <label className="text-[10px] text-slate-500 uppercase block mb-1">Categoría</label>
+                  <label htmlFor="rh-categoria" className={etiqueta}>Categoría</label>
                   <input
+                    id="rh-categoria"
                     type="text"
-                    placeholder="p.ej., Inversores, Medición"
+                    placeholder="Por ejemplo: inversores, medición"
                     value={newRec.categoria}
                     onChange={(e) => setNewRec({ ...newRec, categoria: e.target.value })}
-                    className="w-full bg-slate-950 border border-slate-800 rounded-lg p-2 text-white outline-none focus:border-indigo-500/50"
+                    className={inputClass}
                   />
                 </div>
-
                 <div>
-                  <label className="text-[10px] text-slate-500 uppercase block mb-1">Stock Inicial</label>
+                  <label htmlFor="rh-stock" className={etiqueta}>Stock inicial</label>
                   <input
+                    id="rh-stock"
                     type="number"
                     min="1"
                     value={newRec.stockSimulado}
                     onChange={(e) => setNewRec({ ...newRec, stockSimulado: e.target.value })}
-                    className="w-full bg-slate-950 border border-slate-800 rounded-lg p-2 text-white outline-none focus:border-indigo-500/50"
+                    className={inputClass}
                   />
                 </div>
               </div>
 
               <div className="grid grid-cols-2 gap-4">
                 <div>
-                  <label className="text-[10px] text-slate-500 uppercase block mb-1">Ubicación Bodega</label>
-                  <select
-                    value={newRec.ubicacion}
-                    onChange={(e) => setNewRec({ ...newRec, ubicacion: e.target.value })}
-                    className="w-full bg-slate-950 border border-slate-800 rounded-lg p-2 text-white outline-none focus:border-indigo-500/50"
-                  >
+                  <label htmlFor="rh-ubicacion" className={etiqueta}>Ubicación</label>
+                  <select id="rh-ubicacion" value={newRec.ubicacion} onChange={(e) => setNewRec({ ...newRec, ubicacion: e.target.value })} className={selectClass}>
                     <option value="Bodega Central">Bodega Central</option>
                     <option value="Bodega Norte">Bodega Norte</option>
                     <option value="Bodega Centro">Bodega Centro</option>
                     <option value="Bodega Sur">Bodega Sur</option>
                   </select>
                 </div>
-
                 <div>
-                  <label className="text-[10px] text-slate-500 uppercase block mb-1">Criticidad</label>
-                  <select
-                    value={newRec.criticidad}
-                    onChange={(e) => setNewRec({ ...newRec, criticidad: e.target.value })}
-                    className="w-full bg-slate-950 border border-slate-800 rounded-lg p-2 text-white outline-none focus:border-indigo-500/50"
-                  >
+                  <label htmlFor="rh-criticidad" className={etiqueta}>Criticidad</label>
+                  <select id="rh-criticidad" value={newRec.criticidad} onChange={(e) => setNewRec({ ...newRec, criticidad: e.target.value })} className={selectClass}>
                     <option value="Baja">Baja</option>
                     <option value="Media">Media</option>
                     <option value="Alta">Alta</option>
@@ -760,19 +675,9 @@ export default function RepuestosHerramientas({
                 </div>
               </div>
 
-              <div className="flex justify-end gap-3 border-t border-slate-800 pt-4 mt-6">
-                <button
-                  onClick={() => setIsCreating(false)}
-                  className="px-4 py-2 bg-slate-950 border border-slate-800 hover:bg-slate-900 text-slate-400 rounded-lg"
-                >
-                  Cancelar
-                </button>
-                <button
-                  onClick={handleCreate}
-                  className="px-4 py-2 bg-indigo-500 hover:bg-indigo-600 text-slate-950 font-bold rounded-lg"
-                >
-                  Registrar Recurso
-                </button>
+              <div className="mt-6 flex justify-end gap-3 border-t border-line pt-4">
+                <Button onClick={() => setIsCreating(false)}>Cancelar</Button>
+                <Button variant="primary" onClick={handleCreate}>Registrar recurso</Button>
               </div>
             </div>
           </div>

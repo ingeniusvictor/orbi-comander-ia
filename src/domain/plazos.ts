@@ -34,10 +34,21 @@ export function limiteDe(ot: OT): string | undefined {
   return esFecha(l) ? l!.slice(0, 10) : undefined;
 }
 
+/** Zona horaria de la operación: los plazos se cuentan en días de Chile, no en días UTC. */
+export const ZONA_OPERACION = 'America/Santiago';
+
+/** Día (AAAA-MM-DD) en la zona de la operación de una fecha con hora; una fecha sin hora se deja igual. */
+export function diaOperacion(fecha: string): string {
+  if (fecha.length <= 10) return fecha.slice(0, 10);
+  const t = Date.parse(fecha);
+  if (Number.isNaN(t)) return fecha.slice(0, 10);
+  return new Intl.DateTimeFormat('en-CA', { timeZone: ZONA_OPERACION, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(t));
+}
+
 /** Primer día en que la OT quedó ejecutada (o undefined si aún no). */
 export function fechaEjecucion(ot: OT): string | undefined {
   const h = (ot.lifecycleHistory ?? []).find(e => EJECUTADA.has(softwrenchCodeOf(e.estadoNuevo) ?? ''));
-  if (h && esFecha(h.fecha)) return h.fecha.slice(0, 10);
+  if (h && esFecha(h.fecha)) return diaOperacion(h.fecha);
   // OT ejecutada sin historial (datos antiguos): se usa su fecha de cierre si existe
   if (EJECUTADA.has(softwrenchCodeOf(ot.estado) ?? '') && esFecha(ot.fechaCierre)) return ot.fechaCierre!.slice(0, 10);
   return undefined;

@@ -8,7 +8,7 @@
  */
 import type { OT, OTEstado, RoleType } from '../types';
 import { softwrenchCodeOf, transitionOT, closureBlockers, type TransitionContext, type TransitionResult } from './otStateMachine';
-import { fechaEjecucion } from './plazos';
+import { fechaEjecucion, diaOperacion } from './plazos';
 
 export type EtapaFirma = 'Supervisor' | 'Coordinador' | 'JefeOM';
 
@@ -80,7 +80,7 @@ export function firmarEtapa(ot: OT, ctx: TransitionContext & { comentario?: stri
   if (etapa === 'Coordinador') patch.comentarioCoordinador = comentario;
   if (etapa === 'JefeOM') {
     patch.comentarioJefeOM = comentario;
-    patch.fechaCierre = ahora.slice(0, 10);
+    patch.fechaCierre = diaOperacion(ahora);
   }
   return transitionOT(ot, ETAPAS[etapa].siguiente, { ...ctx, comentario: `Firma ${ETAPAS[etapa].nombre} por ${ctx.usuario}` }, patch);
 }

@@ -160,3 +160,27 @@ test('actualizar: nunca retrocede lo avanzado en ORBI, no pisa un checklist empe
   }
   assert.equal(actualizarDesdeSw({ ...base, softwrench: undefined } as OT, w, [], [], 'x'), null);
 });
+
+test('actualizar: una OT reabierta o devuelta en ORBI no se vuelve a cerrar si SoftWrench no cambió (datos inventados)', () => {
+  const w = { wonum: '26-2', description: 'd', status: 'COMPL', worktype: 'PM', statusdate: '2026-11-20T10:00:00' };
+  const reabierta = { codigo: '26-2', estado: 'Reabierta', responsable: 'T', softwrench: { wonum: '26-2', estado: 'COMPL', importadoEl: 'x' }, lifecycleHistory: [] } as unknown as OT;
+  const r = actualizarDesdeSw(reabierta, w, [], [], '2026-11-28T00:00:00Z');
+  assert.ok(r === null || r.ot.estado === 'Reabierta', 'la reapertura hecha en ORBI se respeta');
+  const devuelta = { ...reabierta, estado: 'Devuelta a ejecución', softwrench: { wonum: '26-2', estado: 'FDCOMP', importadoEl: 'x' } } as unknown as OT;
+  const r2 = actualizarDesdeSw(devuelta, { ...w, status: 'FDCOMP' }, [], [], '2026-11-28T00:00:00Z');
+  assert.ok(r2 === null || r2.ot.estado === 'Devuelta a ejecución');
+  // Si SoftWrench sí avanzó desde la última extracción, se aplica
+  const r3 = actualizarDesdeSw({ ...devuelta, softwrench: { wonum: '26-2', estado: 'FDCOMP', importadoEl: 'x' } } as OT, w, [], [], '2026-11-28T00:00:00Z');
+  assert.equal(r3?.ot.estado, 'Cerrada');
+});
+
+test('actualizar: no deshace una reprogramación hecha en ORBI si la fecha en SoftWrench no cambió (datos inventados)', () => {
+  const w = { wonum: '26-3', description: 'd', status: 'DAPPR', worktype: 'PM', schedstart: '2026-12-01T08:00:00' };
+  const ot = { codigo: '26-3', estado: 'Programada', responsable: 'T', fechaInicio: '2026-12-05', lifecycleHistory: [],
+    softwrench: { wonum: '26-3', estado: 'DAPPR', importadoEl: 'x', programada: '2026-12-01' } } as unknown as OT;
+  const r = actualizarDesdeSw(ot, w, [], [], '2026-11-28T00:00:00Z');
+  assert.ok(r === null || r.ot.fechaInicio === '2026-12-05', 'se conserva la fecha de ORBI');
+  // SoftWrench la reprogramó de verdad: se aplica
+  const r2 = actualizarDesdeSw(ot, { ...w, schedstart: '2026-12-10T08:00:00' }, [], [], '2026-11-28T00:00:00Z');
+  assert.equal(r2?.ot.fechaInicio, '2026-12-10');
+});

@@ -9,6 +9,7 @@
 
 import { OT, Planta } from '../types';
 import { PlantRecordScope, getPlantRecordScope } from './plantIdentityMap';
+import { localIsoDate } from '../domain/cmms';
 
 /**
  * Clean, read-only analytical record normalized for the BI Center,
@@ -105,7 +106,7 @@ export function getBIWorkOrderRecords(ots: OT[], plantas: Planta[]): BIWorkOrder
     }
     
     const isBlocked = ot.estado === 'Bloqueada' || !!ot.bloqueada;
-    const isOverdue = !!(isAbierta && ot.fechaLimite && new Date(ot.fechaLimite) < new Date('2026-07-06'));
+    const isOverdue = !!(isAbierta && ot.fechaLimite && ot.fechaLimite < localIsoDate());
 
     const scope = getPlantRecordScope({
       plantaId: ot.plantaId,

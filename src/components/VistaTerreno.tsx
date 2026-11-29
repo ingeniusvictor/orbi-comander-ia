@@ -5,51 +5,22 @@
 
 import React, { useState, useEffect, useRef } from 'react';
 import { notify } from './Toaster';
-import {
-  Smartphone,
-  CheckCircle,
-  FileText,
-  Camera,
-  Sun,
-  Moon,
-  Layers,
-  MapPin,
-  Clock,
-  UserCheck,
-  AlertTriangle,
-  ChevronRight,
-  ArrowLeft,
-  Check,
-  RefreshCw,
-  Award,
-  Upload,
-  User,
-  Shield,
-  Trash2,
-  Plus,
-  Search,
-  Package,
-  Wrench,
-  AlertOctagon,
-  FileSignature,
-  X,
-  Zap,
-  Activity,
-  ThumbsUp,
-  Eye,
-  CornerDownRight,
-  UserX,
-  CheckSquare,
-  CheckCircle2
-} from 'lucide-react';
-import Button, { buttonClass } from './ui/Button';
-import HallazgoSeguimiento from './HallazgoSeguimiento';
+import { Sun, Moon, CornerDownRight } from 'lucide-react';
+import Button from './ui/Button';
+import BandejaTerreno, { type FiltroTerreno } from './terreno/BandejaTerreno';
+import CabeceraOT from './terreno/CabeceraOT';
+import PasoChecklist from './terreno/PasoChecklist';
+import PasoFotos from './terreno/PasoFotos';
+import { PasoEntrada, PasoAST, PasoRecursos, PasoCierre } from './terreno/PasosEjecucion';
+import PanelSupervisor from './terreno/PanelSupervisor';
+import ModalBloqueo from './terreno/ModalBloqueo';
+import PanelEscritorio from './terreno/PanelEscritorio';
+import { Campo, Plegable, campoClass } from './terreno/ui';
 import { OT, Planta, OTEstado, OTEvidencia, OTEvidencePackItem, Escalation, Repuesto, Herramienta, OMInventoryItem, OMInventoryMovement } from '../types';
 import { transitionOT } from '../domain/otStateMachine';
 import { uploadPhoto } from '../data/serverSync';
 import OTMaintenanceFields from './OTMaintenanceFields';
-import { photoSrc, isPendingPhoto } from '../data/photoQueue';
-import { isOutOfRange } from '../domain/cmms';
+import { isOutOfRange, localIsoDate, addDaysIso } from '../domain/cmms';
 
 /** 17A Fase 2: equivalencia entre el tipo de bloqueo de terreno y el código de espera. */
 const BLOCKER_TO_WAIT_CODE: Record<string, string> = {
@@ -102,11 +73,9 @@ export default function VistaTerreno({
 }: VistaTerrenoProps) {
   // Configuración de visualización y estados de simulación
   const [selectedOt, setSelectedOt] = useState<OT | null>(null);
-  const [isOnline, setIsOnline] = useState<boolean>(true);
-  const [gpsLocked, setGpsLocked] = useState<boolean>(true);
   const [activeTab, setActiveTab] = useState<'ejecucion' | 'supervisor'>('ejecucion');
   const [searchQuery, setSearchQuery] = useState<string>('');
-  const [quickFilter, setQuickFilter] = useState<string>('todos');
+  const [quickFilter, setQuickFilter] = useState<FiltroTerreno>('todos');
 
   // Funciones de acoplamiento e integridad de datos de terreno
   const logFieldExecution = (otId: string, step: string, details: string) => {
@@ -226,7 +195,6 @@ export default function VistaTerreno({
   const [newEvidenceLabel, setNewEvidenceLabel] = useState<string>('');
   const [newEvidenceDesc, setNewEvidenceDesc] = useState<string>('');
   const [newEvidenceType, setNewEvidenceType] = useState<any>('during');
-  const [activoCompletadoMsg, setActivoCompletadoMsg] = useState<string | null>(null);
 
   // Horas y Diagnóstico temporal
   const [tempHhReales, setTempHhReales] = useState<number>(0);
@@ -248,9 +216,6 @@ export default function VistaTerreno({
 
   // Proponer cierre temporal
   const [comentarioCierre, setComentarioCierre] = useState<string>('');
-
-  // Mensaje de éxito
-  const [successMessage, setSuccessMessage] = useState<string>('');
 
   // Estado de tipo de OT Mockeada (Regla 8)
   const [mockOtType, setMockOtType] = useState<string>('');
@@ -478,20 +443,16 @@ export default function VistaTerreno({
       activeUserName === 'Usuario Demostración'
   );
 
-  // Lista para mostrar de OTs en modo de simulación técnica
-  const filteredMyOts = myOts.filter((ot) => {
-    const matchesSearch = ot.codigo.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      ot.activo.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      ot.plantaNombre.toLowerCase().includes(searchQuery.toLowerCase());
-    
-    if (!matchesSearch) return false;
-    if (ot.estado === 'Cerrada') return false;
-
-    switch (quickFilter) {
+  // Bandeja del técnico: búsqueda y filtros rápidos (Hoy y Semana según la fecha de este teléfono)
+  const hoyLocal = localIsoDate();
+  const finSemana = addDaysIso(hoyLocal, 6);
+  const coincideFiltro = (ot: OT, filtro: FiltroTerreno): boolean => {
+    const fecha = (ot.fechaProgramada || ot.fechaInicio || '').slice(0, 10);
+    switch (filtro) {
       case 'hoy':
-        return ot.fechaProgramada === '2026-07-07' || ot.fechaInicio === '2026-07-07';
+        return fecha === hoyLocal;
       case 'semana':
-        return ot.fechaProgramada?.startsWith('2026-07') || ot.fechaInicio?.startsWith('2026-07');
+        return Boolean(fecha) && fecha >= hoyLocal && fecha <= finSemana;
       case 'criticas':
         return ot.prioridad === 'Crítica' || ot.impactoOperacional === 'Alta' || ot.impacto === 'Alto' || ot.impacto === 'Crítico';
       case 'en_terreno':
@@ -499,18 +460,28 @@ export default function VistaTerreno({
       case 'en_ejecucion':
         return ot.estado === 'En ejecución';
       case 'bloqueadas':
-        return ot.bloqueada || ot.estado === 'Bloqueada';
+        return Boolean(ot.bloqueada) || ot.estado === 'Bloqueada';
       case 'listas_revision':
         return ot.estado === 'Lista para revisión';
       case 'evidencia_pendiente':
-        return ot.requiereEvidencia && (!ot.evidencePack || ot.evidencePack.length === 0);
+        return Boolean(ot.requiereEvidencia) && (!ot.evidencePack || ot.evidencePack.length === 0);
       case 'ast_pendiente':
-        return ot.requiereAST && !ot.astFirmado;
+        return Boolean(ot.requiereAST) && !ot.astFirmado;
       case 'todos':
       default:
         return true;
     }
-  });
+  };
+  const q = searchQuery.toLowerCase();
+  const myOtsBuscadas = myOts.filter(ot =>
+    ot.estado !== 'Cerrada' &&
+    (ot.codigo.toLowerCase().includes(q) || ot.activo.toLowerCase().includes(q) || ot.plantaNombre.toLowerCase().includes(q))
+  );
+  const filteredMyOts = myOtsBuscadas.filter(ot => coincideFiltro(ot, quickFilter));
+  const conteosFiltro = Object.fromEntries(
+    (['todos', 'hoy', 'semana', 'criticas', 'bloqueadas', 'en_terreno', 'en_ejecucion', 'listas_revision', 'evidencia_pendiente', 'ast_pendiente'] as FiltroTerreno[])
+      .map(f => [f, myOtsBuscadas.filter(ot => coincideFiltro(ot, f)).length])
+  ) as Record<FiltroTerreno, number>;
 
   // Lista para mostrar de OTs en modo Supervisor
   const supervisorOts = ots.filter((ot) => {
@@ -1344,7 +1315,6 @@ export default function VistaTerreno({
     triggerSuccess('¡OT escalada formalmente al Coordinador O&M!');
   };
 
-  // Helper de éxito
   // 17A UX P1: "Modo sol" (tema claro de alto contraste), recordado en este equipo
   const [modoSol, setModoSol] = useState<boolean>(() => {
     try { return localStorage.getItem('orbi_tema_sol') === '1'; } catch { return false; }
@@ -1354,1401 +1324,281 @@ export default function VistaTerreno({
     try { localStorage.setItem('orbi_tema_sol', next ? '1' : '0'); } catch { /* sin almacenamiento */ }
     return next;
   });
-  const BotonModoSol = () => (
+  const etiquetaModoSol = modoSol ? 'Modo oscuro' : 'Modo sol';
+  const IconoModoSol = modoSol ? Moon : Sun;
+  const botonModoSol = (
+    <Button variant="secondary" onClick={toggleModoSol} aria-pressed={modoSol} icon={<IconoModoSol />} className="shrink-0">
+      {etiquetaModoSol}
+    </Button>
+  );
+  const botonModoSolIcono = (
     <button
       type="button"
       onClick={toggleModoSol}
       aria-pressed={modoSol}
-      className="min-h-11 inline-flex items-center gap-1.5 px-3 rounded-lg border border-slate-700 bg-slate-900 text-sm font-semibold text-slate-200"
+      aria-label={etiquetaModoSol}
+      title={etiquetaModoSol}
+      className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-[var(--radius-control)] text-ink hover:bg-surface-raised"
     >
-      {modoSol ? <Moon className="h-4 w-4" aria-hidden="true" /> : <Sun className="h-4 w-4" aria-hidden="true" />}
-      {modoSol ? 'Modo oscuro' : 'Modo sol'}
+      <IconoModoSol className="h-5 w-5" aria-hidden="true" />
     </button>
   );
 
-  const triggerSuccess = (msg: string) => {
-    setSuccessMessage(msg);
-    setTimeout(() => {
-      setSuccessMessage('');
-    }, 4000);
+  // Los avisos de éxito usan el aviso común de la app (visible aunque el técnico haya bajado en la pantalla)
+  const triggerSuccess = (msg: string) => notify(msg, 'success');
+
+  // Estado de cada paso para la cabecera
+  const pasoHecho = (n: number): boolean => {
+    if (!selectedOt) return false;
+    switch (n) {
+      case 1: return Boolean(selectedOt.llegadaConfirmada);
+      case 2: return Boolean(selectedOt.astFirmado);
+      case 3: return tempChecklist.length > 0 && tempChecklist.every(c => c.completado || c.noAplica);
+      case 4: return tempEvidenceList.length > 0;
+      case 5: return Boolean(selectedOt.diagnosticoFinalTerreno);
+      case 6: return Boolean(selectedOt.propuestaCierreTerreno) || selectedOt.estado === 'Lista para revisión';
+      default: return false;
+    }
+  };
+  const pasoBloqueado = (n: number): boolean =>
+    Boolean(selectedOt) && ((n > 1 && !selectedOt!.llegadaConfirmada) || (n > 2 && !selectedOt!.astFirmado && Boolean(selectedOt!.requiereAST)));
+
+  const renderOT = (ot: OT) => {
+    const pasos = getVisibleSteps(ot);
+    const numPaso = Math.max(1, pasos.indexOf(executionStep) + 1);
+    const total = pasos.length;
+    const permisoOk = Boolean(tempPermisoTrabajoNum && tempPermisoTrabajoNum.trim());
+    const requisitos = [
+      ...(ot.requiereChecklist !== false ? [{ texto: 'Checklist completo', ok: tempChecklist.every(c => c.completado || c.noAplica) }] : []),
+      ...(ot.requiereEvidencia !== false ? [{ texto: 'Al menos una foto', ok: tempEvidenceList.length > 0 }] : []),
+      ...(ot.requiereAST ? [{ texto: 'AST firmado', ok: Boolean(ot.astFirmado) }] : []),
+      ...(ot.requierePermisoTrabajo ? [{ texto: 'Permiso de trabajo registrado', ok: permisoOk }] : []),
+    ];
+
+    return (
+      <div className="space-y-6">
+        <CabeceraOT
+            ot={ot}
+            pasos={pasos}
+            pasoActual={executionStep}
+            onPaso={setExecutionStep}
+            onVolver={() => setSelectedOt(null)}
+            pasoHecho={pasoHecho}
+            pasoBloqueado={pasoBloqueado}
+            modoSol={botonModoSolIcono}
+          />
+
+        {ot.estado === 'Devuelta a ejecución' && (
+          <div className="space-y-1.5 border-l-4 border-danger pl-3 text-sm">
+            <p className="flex items-center gap-1.5 font-semibold text-danger">
+              <CornerDownRight className="h-4 w-4" aria-hidden="true" /> Devuelta para corregir
+            </p>
+            {ot.motivoDevolucion && <p className="text-ink"><span className="text-ink-muted">Motivo:</span> {ot.motivoDevolucion}</p>}
+            {ot.comentarioDevolucion && <p className="text-ink"><span className="text-ink-muted">Revisor:</span> {ot.comentarioDevolucion}</p>}
+            {ot.detallesFaltantes && <p className="text-ink"><span className="text-ink-muted">Falta:</span> {ot.detallesFaltantes}</p>}
+            <p className="text-ink-muted">Corrige lo pedido y reenvía desde el paso Cierre.</p>
+          </div>
+        )}
+
+        {/* Herramienta de pruebas (solo Super Admin; cambia datos reales de la OT) */}
+        {userRole === 'SUPER_ADMIN_ORBI' && (
+          <Plegable titulo="Herramienta de pruebas" resumen="solo Super Admin">
+            <Campo label="Cambiar el tipo de esta OT para pruebas">
+              <select
+                value={mockOtType}
+                onChange={(e) => { const val = e.target.value; setMockOtType(val); handleApplyMockType(val); }}
+                className={campoClass}
+              >
+                <option value="">Elegir tipo…</option>
+                <option value="simple">Simple (sin AST, checklist ni fotos)</option>
+                <option value="preventivo">Preventiva (checklist y fotos)</option>
+                <option value="correctivo_repuesto">Correctiva con repuestos</option>
+                <option value="critica_ast">Crítica con AST</option>
+                <option value="loto_hse">Con bloqueo LOTO y HSE</option>
+              </select>
+            </Campo>
+          </Plegable>
+        )}
+
+        {executionStep === 1 && (
+          <PasoEntrada
+            ot={ot} paso={numPaso} totalPasos={total}
+            hora={tempHoraLlegada} onHora={setTempHoraLlegada}
+            observacion={tempObsLlegada} onObservacion={setTempObsLlegada}
+            onConfirmar={handleConfirmArrival}
+          />
+        )}
+
+        {executionStep === 2 && (
+          <PasoAST
+            paso={numPaso} totalPasos={total}
+            firmado={tempASTFirmado} onFirmado={setTempASTFirmado}
+            riesgos={tempRiesgos} onRiesgos={setTempRiesgos}
+            permiso={tempPermisoTrabajoNum} onPermiso={setTempPermisoTrabajoNum}
+            firma={tempFirmaEjecutor} onFirma={setTempFirmaEjecutor}
+            onRegistrar={handleSaveSecurity}
+          />
+        )}
+
+        {executionStep === 3 && (
+          <PasoChecklist
+            ot={ot}
+            ots={ots}
+            items={tempChecklist}
+            paso={numPaso}
+            totalPasos={total}
+            userName={activeUserName}
+            fotoOcupada={checklistPhotoBusy}
+            onToggle={handleToggleChecklistField}
+            onValor={handleChecklistValue}
+            onObservacion={handleUpdateChecklistObs}
+            onFoto={(idx, f) => { void handleChecklistPhoto(idx, f); }}
+            onCrearSeguimiento={(nueva) => onUpdateOts([...otsLatestRef.current, nueva])}
+            onGuardar={handleSaveChecklist}
+          />
+        )}
+
+        {executionStep === 4 && (
+          <PasoFotos
+            paso={numPaso} totalPasos={total}
+            fotos={tempEvidenceList}
+            tipo={newEvidenceType} onTipo={setNewEvidenceType}
+            etiqueta={newEvidenceLabel} onEtiqueta={setNewEvidenceLabel}
+            descripcion={newEvidenceDesc} onDescripcion={setNewEvidenceDesc}
+            subiendo={simulatingPhoto}
+            onFoto={(f) => { void handleUploadPhoto(f); }}
+            onBorrar={handleDeleteEvidence}
+            onSiguiente={() => setNextVisibleStep(4)}
+          />
+        )}
+
+        {executionStep === 5 && (
+          <PasoRecursos
+            ot={ot} paso={numPaso} totalPasos={total}
+            mantenimiento={
+              /* 17A Fase 2: horas por técnico, codificación de falla y motivo de espera */
+              <OTMaintenanceFields
+                ot={ot}
+                ots={ots}
+                userName={activeUserName}
+                canEditPlanning={false}
+                compact
+                onChange={(patch) => {
+                  const latest = otsLatestRef.current.find(o => o.codigo === ot.codigo) ?? ot;
+                  const updated: OT = { ...latest, ...patch };
+                  setSelectedOt(updated);
+                  onUpdateOts(otsLatestRef.current.map(o => (o.codigo === updated.codigo ? updated : o)));
+                }}
+              />
+            }
+            hh={tempHhReales} onHh={setTempHhReales}
+            diagnostico={tempDiagnosticoFinal} onDiagnostico={setTempDiagnosticoFinal}
+            accion={tempAccionRealizada} onAccion={setTempAccionRealizada}
+            repuestosUsados={tempSparesUsed}
+            inventario={loadInventory().filter(item => item.plantaNombre === ot.plantaNombre)}
+            repuestoId={selectedRepuestoId} onRepuestoId={setSelectedRepuestoId}
+            cantidad={repuestoCantidad} onCantidad={setRepuestoCantidad}
+            onAgregarRepuesto={handleAddRepuestoTerreno}
+            onQuitarRepuesto={handleRemoveRepuestoTerreno}
+            onGuardar={handleSaveHHAndDiagnosis}
+          />
+        )}
+
+        {executionStep === 6 && (
+          <PasoCierre
+            ot={ot} paso={numPaso} totalPasos={total}
+            requisitos={requisitos}
+            comentario={comentarioCierre} onComentario={setComentarioCierre}
+            onSolicitar={handleProposeClosure}
+            onBloqueo={() => setShowBlockerModal(true)}
+          />
+        )}
+      </div>
+    );
   };
 
+  const pestañaRol = (id: 'ejecucion' | 'supervisor', label: string) => (
+    <button
+      type="button"
+      role="tab"
+      aria-selected={activeTab === id}
+      onClick={() => { setActiveTab(id); setSelectedOt(null); }}
+      className={`min-h-11 flex-1 rounded-[var(--radius-control)] px-3 text-sm font-semibold transition-colors ${
+        activeTab === id ? 'bg-surface text-ink shadow-sm' : 'text-ink-muted hover:text-ink'
+      }`}
+    >
+      {label}
+    </button>
+  );
+
   return (
-    <div id="vista-terreno-container" className={`min-h-screen bg-slate-950 text-slate-100 p-0 sm:p-6 space-y-0 sm:space-y-6 ${modoSol ? 'tema-sol' : ''}`}>
-      {/* 17A Fase 4: en un teléfono real se muestra solo la app de terreno, a pantalla completa */}
-      
-      {/* CABECERA EXIGIDA */}
-      <div className="hidden sm:flex flex-col md:flex-row justify-between items-start md:items-center gap-4 border-b border-slate-800 pb-5">
+    <div id="vista-terreno-container" className={`min-h-full bg-page text-ink sm:p-6 sm:rounded-[var(--radius-card)] ${modoSol ? 'tema-sol' : ''}`}>
+      {/* En el PC: título de la vista. En un teléfono real se muestra solo la app de terreno, a pantalla completa */}
+      <div className="mb-6 hidden items-end justify-between gap-4 border-b border-line pb-5 sm:flex">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-white flex items-center gap-2">
-            <Smartphone className="h-6 w-6 text-emerald-400" /> Vista Terreno
-          </h1>
-          <p className="text-slate-400 text-sm mt-1">
-            Ejecución de OT, checklist, evidencia, HH, AST y cierre técnico desde terreno.
-          </p>
+          <h1 className="font-display text-2xl font-semibold tracking-tight text-ink">Vista Terreno</h1>
+          <p className="mt-1 text-sm text-ink-muted">Así ven los técnicos sus OTs en el teléfono.</p>
         </div>
-        <div className="bg-slate-900 border border-slate-800 rounded-xl px-4 py-2 text-xs flex items-center gap-3">
-          <div className="flex items-center gap-1.5">
-            <span className="text-slate-500">Usuario:</span>
-            <span className="text-white font-bold">{activeUserName}</span>
-          </div>
-          <span className="text-slate-700">|</span>
-          <div className="flex items-center gap-1.5">
-            <span className="text-slate-500">Rol:</span>
-            <span className="bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 px-2 py-0.5 rounded text-xs">
-              {userRole}
-            </span>
-          </div>
-        </div>
+        <p className="text-sm text-ink-muted">Usuario: <span className="font-semibold text-ink">{activeUserName}</span></p>
       </div>
 
-      {/* 17A UX P0: se quitó la "Nota de Arquitectura" interna que veía el usuario */}
-
-      {/* DISEÑO EN DOS COLUMNAS: CELULAR SIMULADO Y PANEL DE CONTROL */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-0 sm:gap-8 items-start">
-        
-        {/* COLUMNA 1: SMARTPHONE SIMULADO (4 COLS) */}
-        <div className="lg:col-span-5 xl:col-span-4 flex justify-center">
-          <div className="relative w-full sm:max-w-[360px] bg-slate-950 rounded-none sm:rounded-[48px] border-0 sm:border-[12px] border-slate-900 sm:shadow-2xl overflow-hidden flex flex-col min-h-[calc(100vh-4rem)] sm:min-h-[690px] border-double sm:ring-1 ring-slate-800">
-            
-            {/* Notch / Cámara frontal */}
-            <div className="absolute top-0 inset-x-0 h-6 bg-slate-900 hidden sm:flex justify-center items-center z-40">
-              <div className="w-24 h-4 bg-black rounded-b-2xl flex items-center justify-around px-4">
-                <div className="w-2 h-2 rounded-full bg-slate-800"></div>
-                <div className="w-10 h-1 bg-slate-800 rounded-full"></div>
+      <div className="grid grid-cols-1 items-start sm:gap-8 lg:grid-cols-12">
+        <div className="flex justify-center lg:col-span-5 xl:col-span-4">
+          <div className="flex w-full flex-col sm:max-w-[400px] sm:overflow-hidden sm:rounded-[28px] sm:border sm:border-line sm:shadow-xl">
+            {isSupervisorRole && (
+              <div role="tablist" aria-label="Modo de Vista Terreno" className="m-4 mb-0 flex gap-1 rounded-[var(--radius-control)] bg-surface-raised p-1">
+                {pestañaRol('ejecucion', 'Mi trabajo')}
+                {pestañaRol('supervisor', 'Supervisión')}
               </div>
-            </div>
+            )}
 
-            {/* Pantalla del Celular */}
-            <div className="flex-1 bg-slate-950 text-white flex flex-col pt-0 sm:pt-6 select-none">
-              
-              {/* Status Bar */}
-              <div className="px-4 py-2 hidden sm:flex justify-between items-center text-xs text-slate-500 border-b border-slate-900 bg-slate-900/60 shrink-0">
-                <div className="flex items-center gap-1">
-                  <Clock className="h-3 w-3 text-slate-400" />
-                  <span>{new Date().toLocaleTimeString('es-CL', { hour: '2-digit', minute: '2-digit' })}</span>
-                </div>
-                <div className="font-bold tracking-widest text-slate-400">ORBI GO</div>
-                <div className="flex items-center gap-1.5">
-                  <button onClick={() => setIsOnline(!isOnline)} className="hover:opacity-80">
-                    <span className={`h-2.5 w-2.5 rounded-full inline-block ${isOnline ? 'bg-emerald-500 animate-pulse' : 'bg-red-500'}`}></span>
-                  </button>
-                  <span>{isOnline ? '4G' : 'OFFLINE'}</span>
-                  <span>|</span>
-                  <button onClick={() => setGpsLocked(!gpsLocked)} className="hover:opacity-80">
-                    <MapPin className={`h-3 w-3 ${gpsLocked ? 'text-cyan-400' : 'text-rose-500'}`} />
-                  </button>
-                </div>
-              </div>
-
-              {/* Botones de Tab Interno para simular con un click */}
-              {isSupervisorRole && (
-                <div className="grid grid-cols-2 bg-slate-900/40 border-b border-slate-900 shrink-0">
-                  <button
-                    onClick={() => { setActiveTab('ejecucion'); setSelectedOt(null); }}
-                    className={`min-h-11 text-sm font-semibold border-b-2 transition-colors ${
-                      activeTab === 'ejecucion'
-                        ? 'border-emerald-500 text-emerald-400 bg-slate-900/20'
-                        : 'border-transparent text-slate-500 hover:text-slate-300'
-                    }`}
-                  >
-                    Mi ejecución
-                  </button>
-                  <button
-                    onClick={() => { setActiveTab('supervisor'); setSelectedOt(null); }}
-                    className={`min-h-11 text-sm font-semibold border-b-2 transition-colors ${
-                      activeTab === 'supervisor'
-                        ? 'border-emerald-500 text-emerald-400 bg-slate-900/20'
-                        : 'border-transparent text-slate-500 hover:text-slate-300'
-                    }`}
-                  >
-                    Supervisión
-                  </button>
-                </div>
+            <div className="flex-1 p-4 sm:h-[720px] sm:overflow-y-auto">
+              {activeTab === 'ejecucion' && (
+                selectedOt ? renderOT(selectedOt) : (
+                  <BandejaTerreno
+                    ots={filteredMyOts}
+                    conteos={conteosFiltro}
+                    filtro={quickFilter}
+                    onFiltro={setQuickFilter}
+                    busqueda={searchQuery}
+                    onBusqueda={setSearchQuery}
+                    onAbrir={handleSelectOt}
+                    hoy={hoyLocal}
+                    botonModoSol={botonModoSol}
+                  />
+                )
               )}
 
-              {/* Contenido Dinámico de la Pantalla */}
-              <div className="flex-1 flex flex-col p-4 overflow-y-auto sm:max-h-[510px]">
-                
-                {/* Alerta de Éxito Flotante */}
-                {successMessage && (
-                  <div className="bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 p-2.5 rounded-lg mb-3 text-sm flex items-start gap-1.5 animate-fade-in shrink-0">
-                    <CheckCircle className="h-4 w-4 shrink-0 mt-0.5 text-emerald-400" />
-                    <span>{successMessage}</span>
-                  </div>
-                )}
-
-                {/* --- A. MODO EJECUCIÓN (TÉCNICO / INGENIERO) --- */}
-                {activeTab === 'ejecucion' && (
-                  <>
-                    {!selectedOt ? (
-                      /* BANDEJA PRINCIPAL "MIS OT ASIGNADAS" */
-                      <div className="space-y-4">
-                        <div className="flex justify-between items-center">
-                          <div>
-                            <h3 className="text-xs text-slate-500">Bandeja de Terreno</h3>
-                            <h2 className="text-sm font-bold text-white">Mis OT Asignadas</h2>
-                          </div>
-                          <div className="flex items-center gap-2">
-                            <span className="text-sm text-slate-300">{filteredMyOts.length} activas</span>
-                            <BotonModoSol />
-                          </div>
-                        </div>
-
-                        {/* Buscador Móvil */}
-                        <div className="relative shrink-0">
-                          <input
-                            type="text"
-                            placeholder="Buscar OT asignada..."
-                            value={searchQuery}
-                            onChange={(e) => setSearchQuery(e.target.value)}
-                            className="w-full bg-slate-900 border border-slate-800 rounded-lg py-1.5 pl-8 pr-3 text-xs text-white focus:outline-none focus:border-emerald-500"
-                          />
-                          <Search className="absolute left-2.5 top-2 h-3.5 w-3.5 text-slate-500" />
-                        </div>
-
-                        {/* Filtros Rápidos Horizontal */}
-                        <div className="flex gap-1.5 overflow-x-auto pb-1.5 scrollbar-none shrink-0 select-none">
-                          {[
-                            { id: 'todos', label: 'Todos' },
-                            { id: 'hoy', label: 'Hoy' },
-                            { id: 'semana', label: 'Semana' },
-                            { id: 'criticas', label: 'Críticas' },
-                            { id: 'en_terreno', label: 'En terreno' },
-                            { id: 'en_ejecucion', label: 'En ejec.' },
-                            { id: 'bloqueadas', label: 'Bloqueadas' },
-                            { id: 'listas_revision', label: 'Por Revisar' },
-                            { id: 'evidencia_pendiente', label: 'Evid. Pend.' },
-                            { id: 'ast_pendiente', label: 'AST Pend.' },
-                          ].map(f => (
-                            <button
-                              key={f.id}
-                              type="button"
-                              onClick={() => setQuickFilter(f.id)}
-                              className={`px-2 py-0.5 rounded-full text-xs whitespace-nowrap border transition-colors ${
-                                quickFilter === f.id
-                                  ? 'bg-emerald-500 text-slate-950 border-emerald-400 font-bold'
-                                  : 'bg-slate-900 text-slate-400 border-slate-800 hover:text-white'
-                              }`}
-                            >
-                              {f.label}
-                            </button>
-                          ))}
-                        </div>
-
-                        {/* Listado de OTs asignadas */}
-                        <div className="space-y-2.5">
-                          {filteredMyOts.map((ot) => {
-                            const done = ot.checklistExecution?.every(c => c.completado || c.noAplica);
-                            const hasBlock = ot.bloqueada;
-                            const plantaObj = plantas.find(p => p.id === ot.plantaId || p.name === ot.plantaNombre);
-                            const zona = plantaObj ? plantaObj.zona : 'Centro';
-                            const astStatus = ot.astFirmado ? 'Firmado' : (ot.requiereAST ? 'Pendiente' : 'N/A');
-                            const evidenceStatus = (ot.evidencePack && ot.evidencePack.length > 0) ? 'Completa' : (ot.requiereEvidencia ? 'Pendiente' : 'N/A');
-                            const hhStatus = ot.hhReales ? `${ot.hhReales} HH` : 'No reg.';
-
-                            return (
-                              <div
-                                key={ot.codigo}
-                                role="button"
-                                tabIndex={0}
-                                aria-label={`Abrir OT ${ot.codigo}`}
-                                onClick={() => handleSelectOt(ot)}
-                                onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); handleSelectOt(ot); } }}
-                                className={`bg-slate-900 hover:bg-slate-850 border rounded-xl p-3 cursor-pointer transition-all group ${
-                                  hasBlock ? 'border-red-500/30 bg-red-950/5' : 'border-slate-800'
-                                }`}
-                              >
-                                <div className="flex justify-between items-start gap-1">
-                                  <span className="text-xs font-mono text-slate-500 font-bold">{ot.codigo}</span>
-                                  <span className={`text-xs px-1.5 py-0.2 rounded font-bold ${
-                                    ot.prioridad === 'Crítica' ? 'bg-rose-500/10 text-rose-400 border border-rose-500/20' :
-                                    ot.prioridad === 'Alta' ? 'bg-amber-500/10 text-amber-400 border border-amber-500/20' :
-                                    'bg-slate-800 text-slate-400'
-                                  }`}>
-                                    {ot.prioridad}
-                                  </span>
-                                </div>
-
-                                <h4 className="text-xs font-bold text-slate-200 mt-1 truncate">{ot.activo}</h4>
-                                <p className="text-xs text-slate-400 truncate">{ot.plantaNombre} ({zona})</p>
-
-                                {ot.estado === 'Devuelta a ejecución' && (
-                                  <div className="mt-2 bg-rose-500/10 border border-rose-500/25 rounded-lg p-2 text-xs text-rose-300">
-                                    <div className="font-bold flex items-center gap-1 text-rose-400">
-                                      <span>↩️ DEVUELTA A EJECUCIÓN</span>
-                                    </div>
-                                    {ot.motivoDevolucion && (
-                                      <p className="mt-1"><span className="text-rose-400 font-semibold">Motivo:</span> {ot.motivoDevolucion}</p>
-                                    )}
-                                    {ot.comentarioDevolucion && (
-                                      <p className="text-xs text-slate-400 mt-0.5"><span className="text-slate-500 font-semibold">Comentario:</span> {ot.comentarioDevolucion}</p>
-                                    )}
-                                    {ot.detallesFaltantes && (
-                                      <p className="text-xs text-amber-300 mt-0.5"><span className="text-amber-400 font-semibold">Falta completar:</span> {ot.detallesFaltantes}</p>
-                                    )}
-                                  </div>
-                                )}
-
-                                {/* Grid de Atributos */}
-                                <div className="mt-2 grid grid-cols-2 gap-x-2 gap-y-1 text-xs text-slate-400 border-t border-slate-950 pt-2">
-                                  <div>
-                                    <span className="text-slate-500">Tipo:</span> <span className="text-slate-300 font-semibold">{ot.tipo}</span>
-                                  </div>
-                                  <div>
-                                    <span className="text-slate-500">Estado:</span> <span className="text-slate-300 font-semibold">{ot.estado}</span>
-                                  </div>
-                                  <div>
-                                    <span className="text-slate-500">Fecha:</span> <span className="text-slate-300">{ot.fechaProgramada || ot.fechaInicio}</span>
-                                  </div>
-                                  <div>
-                                    <span className="text-slate-500">Inicio:</span> <span className="text-slate-300">{ot.horaInicioEstimada || '08:30'}</span>
-                                  </div>
-                                  <div>
-                                    <span className="text-slate-500">Sup:</span> <span className="text-slate-300 truncate inline-block max-w-[50px]">{ot.supervisorTerreno || 'N/A'}</span>
-                                  </div>
-                                  <div>
-                                    <span className="text-slate-500">Coord:</span> <span className="text-slate-300 truncate inline-block max-w-[50px]">{ot.coordinadorOM || 'N/A'}</span>
-                                  </div>
-                                </div>
-
-                                {/* Status de ejecución */}
-                                <div className="mt-2 flex flex-wrap gap-1 items-center pt-2 border-t border-slate-950 text-xs">
-                                  <span className={`px-1 rounded ${ot.astFirmado ? 'bg-emerald-500/10 text-emerald-400' : 'bg-rose-500/10 text-rose-400'}`}>
-                                    AST: {astStatus}
-                                  </span>
-                                  <span className={`px-1 rounded ${ot.evidencePack && ot.evidencePack.length > 0 ? 'bg-emerald-500/10 text-emerald-400' : 'bg-amber-500/10 text-amber-400'}`}>
-                                    Evi: {evidenceStatus}
-                                  </span>
-                                  <span className={`px-1 rounded ${ot.hhReales ? 'bg-indigo-500/10 text-indigo-400' : 'bg-slate-800 text-slate-500'}`}>
-                                    HH: {hhStatus}
-                                  </span>
-                                  <span className="ml-auto text-emerald-400 font-bold">
-                                    {ot.avance || 0}%
-                                  </span>
-                                </div>
-                              </div>
-                            );
-                          })}
-
-                          {filteredMyOts.length === 0 && (
-                            <div className="text-center py-10 text-sm text-slate-600 border border-dashed border-slate-900 rounded-xl">
-                              No se encontraron tareas asignadas activas en terreno.
-                            </div>
-                          )}
-                        </div>
-                      </div>
-                    ) : (
-                      /* FLUJO DE EJECUCIÓN PASO A PASO */
-                      <div className="space-y-4">
-                        <div className="flex items-center justify-between border-b border-slate-900 pb-2">
-                          <button
-                            onClick={() => setSelectedOt(null)}
-                            className="min-h-11 -ml-2 px-2 flex items-center gap-1.5 text-sm text-slate-300 hover:text-white"
-                          >
-                            <ArrowLeft className="h-4 w-4" /> Bandeja
-                          </button>
-                          <div className="flex items-center gap-2">
-                            <span className="text-sm text-emerald-400 font-bold">Paso {executionStep}/6</span>
-                            <BotonModoSol />
-                          </div>
-                        </div>
-
-                        {/* Ficha de OT abreviada */}
-                        <div className="bg-slate-900/40 p-2.5 rounded-xl border border-slate-850 space-y-1">
-                          <div className="flex justify-between items-center">
-                            <span className="text-xs font-mono text-slate-500">{selectedOt.codigo}</span>
-                            <span className="text-xs text-slate-400 bg-slate-800 px-1.5 rounded">{selectedOt.tipo}</span>
-                          </div>
-                          <h3 className="text-xs font-bold text-white truncate">{selectedOt.activo}</h3>
-                          <p className="text-xs text-slate-400">{selectedOt.plantaNombre}</p>
-                        </div>
-
-                        {/* SELECTOR MOCK DE TIPO DE OT (MODO PRUEBA - REGLA 8). 17A: solo Super Admin; cambia datos reales de la OT */}
-                        {userRole === 'SUPER_ADMIN_ORBI' && (
-                        <div className="bg-amber-500/10 border border-amber-500/20 p-2.5 rounded-xl space-y-1.5">
-                          <div className="flex items-center gap-1.5 text-xs font-bold text-amber-400">
-                            <Wrench className="h-4 w-4" aria-hidden="true" />
-                            <span>Herramienta de pruebas (solo Super Admin)</span>
-                          </div>
-                          <select
-                            value={mockOtType}
-                            onChange={(e) => {
-                              const val = e.target.value;
-                              setMockOtType(val);
-                              handleApplyMockType(val);
-                            }}
-                            className="w-full bg-slate-950 border border-amber-500/20 text-xs text-amber-300 rounded px-2 py-1 outline-none focus:border-amber-500 cursor-pointer"
-                          >
-                            <option value="">-- Cambiar tipo para pruebas --</option>
-                            <option value="simple">OT Simple (Sin AST/Checklist/Evidencia)</option>
-                            <option value="preventivo">OT Preventivo Normal (Checklist + Evidencia)</option>
-                            <option value="correctivo_repuesto">OT Correctivo con Repuestos (Insumos + Diagnóstico)</option>
-                            <option value="critica_ast">OT Crítica con AST (Firma requerida)</option>
-                            <option value="loto_hse">OT con LOTO / HSE (Permisos + Firmas + Validaciones)</option>
-                          </select>
-                        </div>
-                        )}
-
-                        {selectedOt.estado === 'Devuelta a ejecución' && (
-                          <div className="bg-rose-500/10 border border-rose-500/30 rounded-xl p-3 text-xs text-rose-300 space-y-1.5">
-                            <div className="font-bold flex items-center gap-1 text-rose-400 text-xs">
-                              <CornerDownRight className="h-4 w-4" aria-hidden="true" /><span>Detalle de la devolución</span>
-                            </div>
-                            {selectedOt.motivoDevolucion && (
-                              <p><span className="text-rose-400 font-semibold">Motivo:</span> {selectedOt.motivoDevolucion}</p>
-                            )}
-                            {selectedOt.comentarioDevolucion && (
-                              <p className="text-xs text-slate-300"><span className="text-slate-400 font-semibold">Observación del Revisor:</span> "{selectedOt.comentarioDevolucion}"</p>
-                            )}
-                            {selectedOt.detallesFaltantes && (
-                              <p className="text-xs text-amber-300"><span className="text-amber-400 font-semibold">Falta Completar:</span> {selectedOt.detallesFaltantes}</p>
-                            )}
-                            <div className="text-xs text-slate-500 italic mt-1 border-t border-rose-500/10 pt-1">
-                              Complete los ítems pendientes y vuelva al Paso 6 para reenviar la OT a revisión.
-                            </div>
-                          </div>
-                        )}
-
-                        {/* Indicador de pasos horizontal */}
-                        <div className="flex gap-1 items-stretch">
-                          {getVisibleSteps(selectedOt).map((num) => {
-                            const stepLabels: Record<number, string> = {
-                              1: 'Entrada',
-                              2: 'AST',
-                              3: 'Checklist',
-                              4: 'Fotos',
-                              5: 'Recursos',
-                              6: 'Cierre'
-                            };
-                            return (
-                              <button
-                                key={num}
-                                disabled={
-                                  (num > 1 && !selectedOt.llegadaConfirmada) ||
-                                  (num > 2 && !selectedOt.astFirmado && selectedOt.requiereAST)
-                                }
-                                onClick={() => setExecutionStep(num)}
-                                aria-current={executionStep === num ? 'step' : undefined}
-                                className={`flex-1 min-w-0 min-h-11 px-1 rounded-lg flex items-center justify-center font-semibold border text-[13px] truncate transition-colors ${
-                                  executionStep === num ? 'bg-emerald-500 text-slate-950 border-emerald-400' :
-                                  (num === 1 && selectedOt.llegadaConfirmada) || (num === 2 && selectedOt.astFirmado) ? 'bg-emerald-950 text-emerald-400 border-emerald-900' :
-                                  'bg-slate-900 text-slate-400 border-slate-800 disabled:opacity-60'
-                                }`}
-                                title={stepLabels[num]}
-                              >
-                                {stepLabels[num]}
-                              </button>
-                            );
-                          })}
-                        </div>
-
-                        {/* --- PASO 1: CONFIRMAR LLEGADA A PLANTA --- */}
-                        {executionStep === 1 && (
-                          <div className="space-y-3.5 animate-fade-in">
-                            <div className="text-center space-y-1">
-                              <MapPin className="h-8 w-8 text-cyan-400 mx-auto animate-bounce" />
-                              <h4 className="text-xs font-bold text-slate-200">Paso 1: Llegada a planta</h4>
-                              <p className="text-xs text-slate-400">Verifique el estado de su terminal y registre la confirmación de llegada simulada.</p>
-                            </div>
-
-                            <div className="space-y-2 bg-slate-900 p-3 rounded-xl border border-slate-850">
-                              <div>
-                                <label className="text-xs text-slate-500 block">Hora de Entrada Terreno</label>
-                                <input
-                                  type="text"
-                                  value={tempHoraLlegada}
-                                  onChange={(e) => setTempHoraLlegada(e.target.value)}
-                                  className="w-full bg-slate-950 border border-slate-800 rounded px-2 py-1 text-xs text-white outline-none"
-                                />
-                              </div>
-                              <div>
-                                <label className="text-xs text-slate-500 block">Observación de Arribo</label>
-                                <textarea
-                                  rows={2}
-                                  value={tempObsLlegada}
-                                  onChange={(e) => setTempObsLlegada(e.target.value)}
-                                  placeholder="Detalle si hubo demoras en portería, clima, etc..."
-                                  className="w-full bg-slate-950 border border-slate-800 rounded p-2 text-xs text-white outline-none resize-none mt-1"
-                                ></textarea>
-                              </div>
-                            </div>
-
-                            <Button variant="primary" fullWidth onClick={handleConfirmArrival}>
-                              Confirmar llegada <ChevronRight className="h-4 w-4" aria-hidden="true" />
-                            </Button>
-                          </div>
-                        )}
-
-                        {/* --- PASO 2: AST / SEGURIDAD --- */}
-                        {executionStep === 2 && (
-                          <div className="space-y-3.5 animate-fade-in">
-                            <div className="text-center space-y-1">
-                              <Shield className="h-8 w-8 text-rose-400 mx-auto" />
-                              <h4 className="text-xs font-bold text-slate-200">Paso 2: AST - Análisis Seguro de Trabajo</h4>
-                              <p className="text-xs text-slate-400">Garantice un entorno seguro antes de iniciar el trabajo técnico.</p>
-                            </div>
-
-                            <div className="space-y-3 bg-slate-900 p-3 rounded-xl border border-slate-850 text-xs">
-                              <div className="flex justify-between items-center border-b border-slate-850 pb-2">
-                                <span className="text-slate-400 text-xs">¿Requiere AST?</span>
-                                <span className="text-emerald-400 font-bold">REQUERIDO</span>
-                              </div>
-
-                              {/* Firma de AST */}
-                              <label className="flex items-start gap-2.5 cursor-pointer">
-                                <input
-                                  type="checkbox"
-                                  checked={tempASTFirmado}
-                                  onChange={(e) => setTempASTFirmado(e.target.checked)}
-                                  className="accent-emerald-500 h-4.5 w-4.5 bg-slate-950 border-slate-800 rounded mt-0.5"
-                                />
-                                <div>
-                                  <span className="font-bold text-slate-200 block">Declarar AST Firmado</span>
-                                  <span className="text-xs text-slate-400">Declaro bajo firma electrónica que he analizado los riesgos mecánicos y eléctricos en el sitio.</span>
-                                </div>
-                              </label>
-
-                              {/* Riesgos Detectados */}
-                              <div>
-                                <span className="text-xs text-slate-500 block mb-1">Riesgos Detectados Terreno</span>
-                                <div className="grid grid-cols-2 gap-1.5">
-                                  {['Riesgo Eléctrico', 'Trabajo en Altura', 'Hotspots / Calor', 'Caída de Objeto'].map(r => {
-                                    const active = tempRiesgos.includes(r);
-                                    return (
-                                      <button
-                                        key={r}
-                                        type="button"
-                                        onClick={() => {
-                                          if (active) setTempRiesgos(tempRiesgos.filter(x => x !== r));
-                                          else setTempRiesgos([...tempRiesgos, r]);
-                                        }}
-                                        className={`p-1 text-xs border rounded text-left truncate transition-colors ${
-                                          active ? 'bg-rose-500/20 text-rose-400 border-rose-500/40 font-bold' : 'bg-slate-950 text-slate-400 border-slate-800'
-                                        }`}
-                                      >
-                                        {active ? '● ' : '○ '} {r}
-                                      </button>
-                                    );
-                                  })}
-                                </div>
-                              </div>
-
-                              {/* Permiso de trabajo */}
-                              <div>
-                                <label className="text-xs text-slate-500 block">Nº Permiso de Trabajo O&M</label>
-                                <input
-                                  type="text"
-                                  placeholder="Ej: PT-9481-OM-CHILE"
-                                  value={tempPermisoTrabajoNum}
-                                  onChange={(e) => setTempPermisoTrabajoNum(e.target.value)}
-                                  className="w-full bg-slate-950 border border-slate-800 rounded px-2 py-1 text-xs text-white outline-none"
-                                />
-                              </div>
-
-                              {/* Firma Ejecutor */}
-                              <div>
-                                <label className="text-xs text-slate-500 block">Firma Digital del Ejecutor (Nombre)</label>
-                                <input
-                                  type="text"
-                                  placeholder="Escriba su nombre completo"
-                                  value={tempFirmaEjecutor}
-                                  onChange={(e) => setTempFirmaEjecutor(e.target.value)}
-                                  className="w-full bg-slate-950 border border-slate-800 rounded px-2 py-1 text-xs text-white outline-none"
-                                />
-                                {tempFirmaEjecutor && (
-                                  <div className="mt-1.5 p-1 bg-white/5 border border-white/10 rounded text-center text-xs font-serif italic text-slate-300">
-                                    {tempFirmaEjecutor}
-                                  </div>
-                                )}
-                              </div>
-                            </div>
-
-                            <button
-                              onClick={handleSaveSecurity}
-                              className="w-full min-h-11 py-2 bg-rose-500 hover:bg-rose-600 text-white font-bold text-xs rounded-lg flex items-center justify-center gap-1 transition-colors"
-                            >
-                              Registrar Seguridad <ChevronRight className="h-4 w-4" />
-                            </button>
-                          </div>
-                        )}
-
-                        {/* --- PASO 3: CHECKLIST TÉCNICO --- */}
-                        {executionStep === 3 && (
-                          <div className="space-y-3.5 animate-fade-in">
-                            <div className="text-center space-y-1">
-                              <CheckCircle className="h-8 w-8 text-emerald-400 mx-auto" />
-                              <h4 className="text-xs font-bold text-slate-200">Paso 3: Checklist Técnico</h4>
-                              <p className="text-xs text-slate-400">Diligencie cada punto del checklist operacional.</p>
-                            </div>
-
-                            <div className="space-y-2 bg-slate-900 p-2.5 rounded-xl border border-slate-850 max-h-[260px] overflow-y-auto">
-                              {tempChecklist.map((item, idx) => {
-                                // 17A UX P1: el código de la plantilla va aparte, en pequeño; la pregunta, grande
-                                const m = /^\[([^\]]+)\]\s*(.*)$/.exec(item.item || '');
-                                const codigo = m ? m[1] : '';
-                                const pregunta = m ? m[2] : item.item;
-                                const toggle = (activo: boolean, colores: string) =>
-                                  `min-h-11 px-2 inline-flex items-center justify-center gap-1 rounded-lg text-sm font-semibold border transition-colors ${activo ? colores : 'bg-slate-900 text-slate-300 border-slate-700'}`;
-                                return (
-                                <div key={idx} className="bg-slate-950 p-3 rounded-xl border border-slate-800 space-y-2.5">
-                                  <div>
-                                    {codigo && <div className="text-xs font-mono text-slate-500">{codigo}</div>}
-                                    <div className="text-base font-semibold text-slate-100 leading-snug">{pregunta}</div>
-                                  </div>
-                                  {/* 17A Fase 3: foto por pregunta */}
-                                  {(item.evidenciaRequerida || item.templateId) && (
-                                    <div className="flex items-center gap-2 flex-wrap">
-                                      {(item.fotos || []).map((f: { fileId: string; url: string }) => (
-                                        photoSrc(f.url)
-                                          ? <img key={f.fileId} src={photoSrc(f.url)} alt="Foto de la pregunta" className={`h-14 w-14 object-cover rounded-lg ${isPendingPhoto(f.url) ? 'opacity-70 ring-2 ring-amber-400' : ''}`} />
-                                          : <span key={f.fileId} className="text-xs text-amber-400">Foto pendiente</span>
-                                      ))}
-                                      <label className={`relative min-h-11 inline-flex items-center gap-2 px-3 rounded-lg border text-sm font-semibold focus-within:ring-2 focus-within:ring-amber-400 ${item.evidenciaRequerida && !(item.fotos || []).length ? 'border-amber-500/60 text-amber-300' : 'border-slate-700 text-slate-300'} ${checklistPhotoBusy === idx ? 'opacity-60' : 'cursor-pointer'}`}>
-                                        <input
-                                          type="file"
-                                          accept="image/*"
-                                          capture="environment"
-                                          className="sr-only"
-                                          aria-label={`Foto para: ${pregunta}`}
-                                          disabled={checklistPhotoBusy !== null}
-                                          onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; void handleChecklistPhoto(idx, f); }}
-                                        />
-                                        <Camera className="h-4 w-4" aria-hidden="true" />
-                                        {checklistPhotoBusy === idx ? 'Guardando…' : item.evidenciaRequerida ? 'Foto requerida' : 'Agregar foto'}
-                                      </label>
-                                    </div>
-                                  )}
-                                  {/* 17A Fase 2: preguntas de plantilla con valor numérico o texto */}
-                                  {(item.tipo === 'numero' || item.tipo === 'texto') && (
-                                    <div className="flex items-center gap-2">
-                                      <input
-                                        type="text"
-                                        inputMode={item.tipo === 'numero' ? 'decimal' : 'text'}
-                                        aria-label={`Valor de: ${pregunta}`}
-                                        placeholder={item.tipo === 'numero' ? `Valor${item.min !== undefined || item.max !== undefined ? ` (${item.min ?? '–'} a ${item.max ?? '–'})` : ''}` : 'Respuesta'}
-                                        value={item.valor ?? ''}
-                                        onChange={(e) => handleChecklistValue(idx, e.target.value)}
-                                        className={`flex-1 min-h-11 bg-slate-900 border rounded-lg px-3 text-base text-white outline-none ${item.fueraDeRango ? 'border-amber-500' : 'border-slate-700'}`}
-                                      />
-                                      {item.unidad && <span className="text-sm text-slate-300">{item.unidad}</span>}
-                                    </div>
-                                  )}
-                                  {item.fueraDeRango && <div className="text-sm text-amber-400 font-semibold">Fuera de rango</div>}
-
-                                  <div className="grid grid-cols-3 gap-2 pt-1" role="group" aria-label={`Estado de: ${pregunta}`}>
-                                    <button
-                                      type="button"
-                                      aria-pressed={Boolean(item.completado)}
-                                      onClick={() => handleToggleChecklistField(idx, 'completado')}
-                                      className={toggle(Boolean(item.completado), 'bg-emerald-500/20 text-emerald-300 border-emerald-500/60')}
-                                    >
-                                      {item.completado && <Check className="h-4 w-4" aria-hidden="true" />}Hecho
-                                    </button>
-                                    <button
-                                      type="button"
-                                      aria-pressed={Boolean(item.noAplica)}
-                                      onClick={() => handleToggleChecklistField(idx, 'noAplica')}
-                                      className={toggle(Boolean(item.noAplica), 'bg-indigo-500/20 text-indigo-300 border-indigo-500/60')}
-                                    >
-                                      {item.noAplica && <Check className="h-4 w-4" aria-hidden="true" />}No aplica
-                                    </button>
-                                    <button
-                                      type="button"
-                                      aria-pressed={Boolean(item.hallazgo)}
-                                      onClick={() => handleToggleChecklistField(idx, 'hallazgo')}
-                                      className={toggle(Boolean(item.hallazgo), 'bg-amber-500/20 text-amber-300 border-amber-500/60')}
-                                    >
-                                      {item.hallazgo && <AlertTriangle className="h-4 w-4" aria-hidden="true" />}Hallazgo
-                                    </button>
-                                  </div>
-
-                                  <input
-                                    type="text"
-                                    aria-label={`Observación de: ${pregunta}`}
-                                    placeholder="Observación (opcional)"
-                                    value={item.observacion || ''}
-                                    onChange={(e) => handleUpdateChecklistObs(idx, e.target.value)}
-                                    className="w-full min-h-11 bg-slate-900 border border-slate-700 rounded-lg px-3 text-sm text-white outline-none"
-                                  />
-                                  {/* 17B: correctivo de seguimiento desde el hallazgo */}
-                                  {item.hallazgo && (
-                                    <HallazgoSeguimiento
-                                      origin={selectedOt}
-                                      pregunta={item.item}
-                                      observacion={item.observacion}
-                                      fotos={item.fotos}
-                                      ots={ots}
-                                      userName={activeUserName}
-                                      onCreate={(nueva) => onUpdateOts([...otsLatestRef.current, nueva])}
-                                    />
-                                  )}
-                                </div>
-                                );
-                              })}
-                            </div>
-
-                            <Button variant="primary" fullWidth onClick={handleSaveChecklist}>
-                              Guardar checklist <ChevronRight className="h-4 w-4" aria-hidden="true" />
-                            </Button>
-                          </div>
-                        )}
-
-                        {/* --- PASO 4: EVIDENCE PACK --- */}
-                        {executionStep === 4 && (
-                          <div className="space-y-4 animate-fade-in">
-                            <div className="text-center space-y-1">
-                              <Camera className="h-8 w-8 text-indigo-400 mx-auto" />
-                              <h4 className="text-xs font-bold text-slate-200">Paso 4: Fotos de evidencia</h4>
-                              <p className="text-xs text-slate-400">Registre evidencias de terreno asociadas al activo.</p>
-                            </div>
-
-                            {/* FOTOS REQUERIDAS (REGLA 7) */}
-                            <div className="bg-slate-950 p-3 rounded-xl border border-slate-900 space-y-2">
-                              <span className="text-sm text-slate-300 font-semibold block border-b border-slate-900 pb-1">Fotos requeridas</span>
-                              <div className="space-y-1.5 text-sm">
-                                <div className="flex justify-between items-center">
-                                  <span className="text-slate-300">1. Antes (LOTO / Seguridad):</span>
-                                  {tempEvidenceList.some(e => e.type === 'before' || e.type === 'hse') ? (
-                                    <span className="text-ok font-semibold text-xs flex items-center gap-1"><CheckCircle2 className="h-4 w-4" aria-hidden="true" /> Cargada</span>
-                                  ) : (
-                                    <span className="text-slate-400 text-xs">Pendiente</span>
-                                  )}
-                                </div>
-                                <div className="flex justify-between items-center">
-                                  <span className="text-slate-300">2. Durante (Trabajo / Rejilla):</span>
-                                  {tempEvidenceList.some(e => e.type === 'during' || e.type === 'spare') ? (
-                                    <span className="text-ok font-semibold text-xs flex items-center gap-1"><CheckCircle2 className="h-4 w-4" aria-hidden="true" /> Cargada</span>
-                                  ) : (
-                                    <span className="text-slate-400 text-xs">Pendiente</span>
-                                  )}
-                                </div>
-                                <div className="flex justify-between items-center">
-                                  <span className="text-slate-300">3. Después (Limpieza / Orden):</span>
-                                  {tempEvidenceList.some(e => e.type === 'after') ? (
-                                    <span className="text-ok font-semibold text-xs flex items-center gap-1"><CheckCircle2 className="h-4 w-4" aria-hidden="true" /> Cargada</span>
-                                  ) : (
-                                    <span className="text-slate-400 text-xs">Pendiente</span>
-                                  )}
-                                </div>
-                              </div>
-                            </div>
-
-                            {/* FOTOS CARGADAS (REGLA 7) */}
-                            {tempEvidenceList.length > 0 && (
-                              <div className="bg-slate-900 p-2.5 rounded-xl border border-slate-850 space-y-1.5 text-xs max-h-[120px] overflow-y-auto">
-                                <span className="text-xs text-slate-500 uppercase block font-bold">Fotos de la OT ({tempEvidenceList.length}){tempEvidenceList.some(e => isPendingPhoto(e.fileUrl)) ? ' · algunas esperan señal' : ''}</span>
-                                {tempEvidenceList.map((ev) => (
-                                  <div key={ev.evidenceId} className="flex justify-between items-center bg-slate-950 p-1.5 rounded border border-slate-900">
-                                    <div className="truncate pr-2 flex items-center gap-1.5">
-                                      {photoSrc(ev.fileUrl) && (
-                                        <a href={photoSrc(ev.fileUrl)} target="_blank" rel="noopener noreferrer">
-                                          <img src={photoSrc(ev.fileUrl)} alt={ev.label} className={`h-8 w-8 object-cover rounded ${isPendingPhoto(ev.fileUrl) ? 'opacity-70 ring-1 ring-amber-400' : ''}`} loading="lazy" />
-                                        </a>
-                                      )}
-                                      <span className="text-xs bg-indigo-500/15 text-indigo-400 px-1 rounded uppercase font-bold mr-1">{ev.type}</span>
-                                      <span className="text-slate-300 font-bold">{ev.label}</span>
-                                    </div>
-                                    <button
-                                      onClick={() => handleDeleteEvidence(ev.evidenceId)}
-                                      className="text-slate-500 hover:text-rose-400 transition-colors"
-                                    >
-                                      <Trash2 className="h-3 w-3" />
-                                    </button>
-                                  </div>
-                                ))}
-                              </div>
-                            )}
-
-                            {/* FORMULARIO AGREGAR EVIDENCIA (REGLA 7) */}
-                            <div className="bg-slate-900 p-2.5 rounded-xl border border-slate-850 space-y-2 text-xs">
-                              <span className="text-xs text-indigo-400 font-bold block">Agregar Evidencia de Campo</span>
-                              <div>
-                                <select
-                                  value={newEvidenceType}
-                                  onChange={(e) => setNewEvidenceType(e.target.value as any)}
-                                  className="w-full bg-slate-950 border border-slate-800 rounded px-1.5 py-1 text-xs text-white outline-none"
-                                >
-                                  <option value="before">Antes de intervenir (HSE/LOTO)</option>
-                                  <option value="during">Durante el trabajo (Limpieza)</option>
-                                  <option value="after">Después de la reparación (Orden)</option>
-                                  <option value="spare">Repuesto utilizado</option>
-                                </select>
-                              </div>
-                              <div>
-                                <input
-                                  type="text"
-                                  placeholder="Etiqueta: Ej: Rejilla sucia INV-01"
-                                  value={newEvidenceLabel}
-                                  onChange={(e) => setNewEvidenceLabel(e.target.value)}
-                                  className="w-full bg-slate-950 border border-slate-800 rounded px-1.5 py-1 text-xs text-white outline-none"
-                                />
-                              </div>
-                              <div>
-                                <input
-                                  type="text"
-                                  placeholder="Breve descripción de hallazgo..."
-                                  value={newEvidenceDesc}
-                                  onChange={(e) => setNewEvidenceDesc(e.target.value)}
-                                  className="w-full bg-slate-950 border border-slate-800 rounded px-1.5 py-1 text-xs text-white outline-none"
-                                />
-                              </div>
-
-                              <label
-                                className={`w-full min-h-11 py-1.5 bg-indigo-500/10 hover:bg-indigo-500 hover:text-slate-950 text-sm font-bold rounded border border-indigo-500/20 flex items-center justify-center gap-1.5 transition-colors ${simulatingPhoto ? 'opacity-60 pointer-events-none' : 'cursor-pointer'}`}
-                              >
-                                <input
-                                  type="file"
-                                  accept="image/*"
-                                  capture="environment"
-                                  aria-label="Tomar o elegir foto de evidencia"
-                                  className="sr-only"
-                                  disabled={simulatingPhoto}
-                                  onChange={(e) => {
-                                    const file = e.target.files?.[0];
-                                    e.target.value = '';
-                                    void handleUploadPhoto(file);
-                                  }}
-                                />
-                                {simulatingPhoto ? (
-                                  <>
-                                    <RefreshCw className="h-3.5 w-3.5 animate-spin" />
-                                    Subiendo foto...
-                                  </>
-                                ) : (
-                                  <>
-                                    <Camera className="h-3.5 w-3.5" />
-                                    Tomar o elegir foto
-                                  </>
-                                )}
-                              </label>
-                            </div>
-
-                            {/* MENSAJE DE COMPLEMENTO DE ACTIVO */}
-                            {activoCompletadoMsg && (
-                              <div className="bg-emerald-500/10 border border-emerald-500/20 p-2 rounded-lg text-xs text-emerald-400 flex items-center gap-1.5 animate-fade-in">
-                                <CheckSquare className="h-3.5 w-3.5 shrink-0" />
-                                <span>{activoCompletadoMsg}</span>
-                              </div>
-                            )}
-
-                            {/* 17A: se quitó "marcar activo completo", que creaba evidencias sin foto real */}
-
-                            <button
-                              onClick={() => setExecutionStep(5)}
-                              className="w-full min-h-11 py-2 bg-emerald-500 hover:bg-emerald-600 text-slate-950 font-bold text-xs rounded-lg flex items-center justify-center gap-1"
-                            >
-                              Siguiente Paso <ChevronRight className="h-4 w-4" />
-                            </button>
-                          </div>
-                        )}
-
-                        {/* --- PASO 5: HH, DIAGNÓSTICO, REPUESTOS --- */}
-                        {executionStep === 5 && (
-                          <div className="space-y-3.5 animate-fade-in">
-                            <div className="text-center space-y-1">
-                              <Package className="h-8 w-8 text-amber-400 mx-auto" />
-                              <h4 className="text-xs font-bold text-slate-200">Paso 5: Recursos y Diagnóstico</h4>
-                              <p className="text-xs text-slate-400">Declare HH estimadas de terreno, insumos utilizados y diagnóstico final.</p>
-                            </div>
-
-                            {/* 17A Fase 2: horas por técnico, codificación de falla y motivo de espera */}
-                            <OTMaintenanceFields
-                              ot={selectedOt}
-                              ots={ots}
-                              userName={activeUserName}
-                              canEditPlanning={false}
-                              compact
-                              onChange={(patch) => {
-                                const latest = otsLatestRef.current.find(o => o.codigo === selectedOt.codigo) ?? selectedOt;
-                                const updated: OT = { ...latest, ...patch };
-                                setSelectedOt(updated);
-                                onUpdateOts(otsLatestRef.current.map(o => (o.codigo === updated.codigo ? updated : o)));
-                              }}
-                            />
-
-                            <div className="space-y-2 bg-slate-900 p-2.5 rounded-xl border border-slate-850 max-h-[260px] overflow-y-auto text-xs">
-                              <div className="grid grid-cols-2 gap-2">
-                                <div>
-                                  <label className="text-xs text-slate-500 block">HH Trabajadas hoy</label>
-                                  <input
-                                    type="number"
-                                    min="1"
-                                    value={tempHhReales}
-                                    onChange={(e) => setTempHhReales(Math.max(1, parseInt(e.target.value) || 0))}
-                                    className="w-full bg-slate-950 border border-slate-800 rounded px-2 py-1 text-xs text-white outline-none"
-                                  />
-                                </div>
-                                <div className="text-xs text-slate-400 flex items-end pb-1 leading-tight">
-                                  *Estimadas originales: {selectedOt.hhEstimadas || 2} HH
-                                </div>
-                              </div>
-
-                              <div>
-                                <label className="text-xs text-slate-500 block">Diagnóstico Final</label>
-                                <textarea
-                                  rows={2}
-                                  value={tempDiagnosticoFinal}
-                                  onChange={(e) => setTempDiagnosticoFinal(e.target.value)}
-                                  placeholder="Detalle técnico de la falla encontrada en campo..."
-                                  className="w-full bg-slate-950 border border-slate-800 rounded p-1.5 text-xs text-white outline-none resize-none mt-0.5"
-                                ></textarea>
-                              </div>
-
-                              <div>
-                                <label className="text-xs text-slate-500 block">Acción Correctiva Realizada</label>
-                                <textarea
-                                  rows={2}
-                                  value={tempAccionRealizada}
-                                  onChange={(e) => setTempAccionRealizada(e.target.value)}
-                                  placeholder="Detalle técnico de la intervención..."
-                                  className="w-full bg-slate-950 border border-slate-800 rounded p-1.5 text-xs text-white outline-none resize-none mt-0.5"
-                                ></textarea>
-                              </div>
-
-                              {/* Sección de Repuestos Utilizados */}
-                              <div className="border-t border-slate-800 pt-2 space-y-1">
-                                <span className="text-xs text-slate-500 block">Repuestos Consumidos en Turno</span>
-                                {tempSparesUsed.length > 0 && (
-                                  <div className="space-y-1">
-                                    {tempSparesUsed.map(s => (
-                                      <div key={s.codigo} className="flex justify-between items-center bg-slate-950 p-1 rounded text-xs font-mono border border-slate-900">
-                                        <span className="truncate">{s.nombre} ({s.codigo}) x{s.cantidad}</span>
-                                        <button
-                                          onClick={() => handleRemoveRepuestoTerreno(s.codigo, s.cantidad)}
-                                          className="text-slate-500 hover:text-rose-400 font-bold px-1"
-                                        >
-                                          ×
-                                        </button>
-                                      </div>
-                                    ))}
-                                  </div>
-                                )}
-                                
-                                <div className="flex gap-1.5 items-center mt-1">
-                                  <select
-                                    value={selectedRepuestoId}
-                                    onChange={(e) => setSelectedRepuestoId(e.target.value)}
-                                    className="flex-1 bg-slate-950 border border-slate-800 rounded px-1.5 py-0.5 text-xs text-white outline-none"
-                                  >
-                                    <option value="">-- Seleccionar repuesto --</option>
-                                    {loadInventory()
-                                      .filter(item => item.plantaNombre === selectedOt.plantaNombre)
-                                      .map(item => (
-                                        <option key={item.codigo} value={item.codigo}>
-                                          {item.codigo} - {item.descripcion} (Disp: {item.stockActual})
-                                        </option>
-                                      ))
-                                    }
-                                  </select>
-                                  <input
-                                    type="number"
-                                    min="1"
-                                    value={repuestoCantidad}
-                                    onChange={(e) => setRepuestoCantidad(Math.max(1, parseInt(e.target.value) || 1))}
-                                    className="w-10 bg-slate-950 border border-slate-800 rounded px-1 py-0.5 text-xs text-white text-center"
-                                  />
-                                  <button
-                                    onClick={handleAddRepuestoTerreno}
-                                    className="p-1 bg-amber-500 hover:bg-amber-600 text-slate-950 rounded"
-                                  >
-                                    <Plus className="h-3 w-3" />
-                                  </button>
-                                </div>
-                              </div>
-                            </div>
-
-                            <button
-                              onClick={handleSaveHHAndDiagnosis}
-                              className="w-full min-h-11 py-2 bg-emerald-500 hover:bg-emerald-600 text-slate-950 font-bold text-xs rounded-lg flex items-center justify-center gap-1"
-                            >
-                              Guardar Recursos <ChevronRight className="h-4 w-4" />
-                            </button>
-                          </div>
-                        )}
-
-                        {/* --- PASO 6: CIERRE DE OT O BLOQUEO DE CAMPO --- */}
-                        {executionStep === 6 && (
-                          <div className="space-y-4 animate-fade-in text-xs">
-                            <div className="text-center space-y-1">
-                              <Zap className="h-8 w-8 text-emerald-400 mx-auto animate-pulse" />
-                              <h4 className="text-xs font-bold text-slate-200">Paso 6: Finalización y Envío</h4>
-                              <p className="text-xs text-slate-400">Seleccione si propondrá el cierre técnico o registrará un bloqueo de terreno.</p>
-                            </div>
-
-                            {/* Alerta de validaciones de cumplimiento (Regla 2) */}
-                            <div className="bg-slate-900 p-2.5 rounded-xl border border-slate-850 space-y-1.5 text-xs">
-                              <span className="text-slate-500 uppercase block text-xs">Validaciones de Compliance</span>
-                              
-                              {selectedOt.requiereChecklist !== false && (
-                                <div className="flex items-center gap-1.5">
-                                  {tempChecklist.every(c => c.completado || c.noAplica) ? (
-                                    <Check className="h-3.5 w-3.5 text-emerald-400" />
-                                  ) : (
-                                    <X className="h-3.5 w-3.5 text-rose-500" />
-                                  )}
-                                  <span className={tempChecklist.every(c => c.completado || c.noAplica) ? 'text-slate-300' : 'text-rose-400'}>
-                                    Checklist 100% visado
-                                  </span>
-                                </div>
-                              )}
-
-                              {selectedOt.requiereEvidencia !== false && (
-                                <div className="flex items-center gap-1.5">
-                                  {tempEvidenceList.length > 0 ? (
-                                    <Check className="h-3.5 w-3.5 text-emerald-400" />
-                                  ) : (
-                                    <X className="h-3.5 w-3.5 text-rose-500" />
-                                  )}
-                                  <span className={tempEvidenceList.length > 0 ? 'text-slate-300' : 'text-rose-400'}>
-                                    Mínimo 1 evidencia fotográfica
-                                  </span>
-                                </div>
-                              )}
-
-                              {selectedOt.requiereAST && (
-                                <div className="flex items-center gap-1.5">
-                                  {selectedOt.astFirmado ? (
-                                    <Check className="h-3.5 w-3.5 text-emerald-400" />
-                                  ) : (
-                                    <X className="h-3.5 w-3.5 text-rose-500" />
-                                  )}
-                                  <span className={selectedOt.astFirmado ? 'text-slate-300' : 'text-rose-400'}>
-                                    AST Visado y firmado en terreno
-                                  </span>
-                                </div>
-                              )}
-
-                              {selectedOt.requierePermisoTrabajo && (
-                                <div className="flex items-center gap-1.5">
-                                  {tempPermisoTrabajoNum && tempPermisoTrabajoNum.trim() ? (
-                                    <Check className="h-3.5 w-3.5 text-emerald-400" />
-                                  ) : (
-                                    <X className="h-3.5 w-3.5 text-rose-500" />
-                                  )}
-                                  <span className={(tempPermisoTrabajoNum && tempPermisoTrabajoNum.trim()) ? 'text-slate-300' : 'text-rose-400'}>
-                                    Permiso de trabajo registrado
-                                  </span>
-                                </div>
-                              )}
-                            </div>
-
-                            {/* Acciones de entrega */}
-                            <div className="space-y-2.5">
-                              {/* Opción 1: Proponer Cierre */}
-                              <div className="bg-emerald-950/25 border border-emerald-500/20 p-2.5 rounded-xl space-y-2">
-                                <h5 className="font-bold text-emerald-400 text-xs">
-                                  {selectedOt.estado === 'Devuelta a ejecución' ? 'Opción A: Reenviar a Revisión de Cierre' : 'Opción A: Proponer Cierre Técnico'}
-                                </h5>
-                                <input
-                                  type="text"
-                                  placeholder={selectedOt.estado === 'Devuelta a ejecución' ? 'Comentarios sobre corrección realizada...' : 'Comentario para supervisor...'}
-                                  value={comentarioCierre}
-                                  onChange={(e) => setComentarioCierre(e.target.value)}
-                                  className="w-full bg-slate-950 border border-slate-800 rounded px-2 py-1 text-sm text-white outline-none"
-                                />
-                                <Button variant="primary" fullWidth onClick={handleProposeClosure}>
-                                  {selectedOt.estado === 'Devuelta a ejecución' ? 'Reenviar a revisión de cierre' : 'Solicitar cierre de OT'}
-                                </Button>
-                              </div>
-
-                              {/* Opción 2: Registrar Bloqueo */}
-                              <div className="bg-rose-950/25 border border-rose-500/20 p-2.5 rounded-xl space-y-1">
-                                <h5 className="font-bold text-rose-400 text-xs">Opción B: Reportar Bloqueo de Campo</h5>
-                                <p className="text-xs text-slate-400">Detenga la ejecución si se presenta alguna condición o carencia insuperable.</p>
-                                <Button variant="danger" fullWidth onClick={() => setShowBlockerModal(true)} icon={<AlertTriangle />}>
-                                  Registrar bloqueo
-                                </Button>
-                              </div>
-                            </div>
-                          </div>
-                        )}
-                      </div>
-                    )}
-                  </>
-                )}
-
-                {/* --- B. PANEL SUPERVISOR TERRENO --- */}
-                {activeTab === 'supervisor' && (
-                  <div className="space-y-4">
-                    <div className="flex justify-between items-center border-b border-slate-900 pb-2">
-                      <div>
-                        <h3 className="text-xs text-slate-500">Supervisor de Turno</h3>
-                        <h2 className="text-sm font-bold text-slate-100">Panel de Control Terreno</h2>
-                      </div>
-                      <Shield className="h-4 w-4 text-cyan-400 animate-pulse" />
-                    </div>
-
-                    {/* Buscador de Supervisor */}
-                    <div className="relative">
-                      <input
-                        type="text"
-                        placeholder="Buscar OT o supervisor..."
-                        value={searchQuery}
-                        onChange={(e) => setSearchQuery(e.target.value)}
-                        className="w-full bg-slate-900 border border-slate-800 rounded-lg py-1.5 pl-8 pr-3 text-xs text-white focus:outline-none focus:border-cyan-500"
-                      />
-                      <Search className="absolute left-2.5 top-2 h-3.5 w-3.5 text-slate-500" />
-                    </div>
-
-                    {/* Resumen rápido para Supervisor */}
-                    <div className="grid grid-cols-2 gap-2 text-center text-xs">
-                      <div className="bg-amber-500/10 border border-amber-500/20 p-1.5 rounded-lg">
-                        <span className="text-amber-400 font-bold block text-sm">{closureProposalOts.length}</span>
-                        <span className="text-slate-500 text-xs uppercase">Por revisar</span>
-                      </div>
-                      <div className="bg-rose-500/10 border border-rose-500/20 p-1.5 rounded-lg">
-                        <span className="text-rose-400 font-bold block text-sm">{blockedOts.length}</span>
-                        <span className="text-slate-500 text-xs uppercase">Bloqueos</span>
-                      </div>
-                    </div>
-
-                    {/* Lista de propuestas de cierre para el Supervisor */}
-                    <div className="space-y-2.5">
-                      <h4 className="text-xs text-slate-500">Propuestas de Cierre</h4>
-                      {closureProposalOts.map((ot) => (
-                        <div key={ot.codigo} className="bg-slate-900 border border-slate-800 rounded-xl p-3 space-y-2 text-xs">
-                          <div className="flex justify-between items-center">
-                            <span className="text-xs font-mono text-slate-500">{ot.codigo}</span>
-                            <span className="text-xs text-cyan-400 bg-cyan-950 px-1.5 rounded">Pendiente</span>
-                          </div>
-                          <div>
-                            <h5 className="font-bold text-slate-200 truncate">{ot.activo}</h5>
-                            <p className="text-xs text-slate-400">{ot.plantaNombre}</p>
-                          </div>
-
-                          <div className="bg-slate-950 p-2 rounded text-xs border border-slate-900 text-slate-300">
-                            <strong>Obs Técnico:</strong> {ot.comentarioPropuestaCierre || 'N/A'}
-                          </div>
-
-                          {/* Acciones del Supervisor en la OT */}
-                          <div className="grid grid-cols-2 gap-2 pt-2 border-t border-slate-950 text-xs">
-                            <button
-                              onClick={() => {
-                                const comm = prompt('Ingrese observaciones técnicas para devolver a ejecución:');
-                                if (comm !== null) handleSupervisorRejectToExecution(ot.codigo, comm);
-                              }}
-                              className={buttonClass('danger')}
-                            >
-                              <X className="h-4 w-4" aria-hidden="true" /> Devolver
-                            </button>
-                            <button
-                              onClick={() => {
-                                const comm = prompt('Ingrese comentarios finales de cierre técnico:');
-                                if (comm !== null) handleSupervisorApproveFinalClosure(ot.codigo, comm);
-                              }}
-                              className={buttonClass('primary')}
-                            >
-                              <Check className="h-4 w-4" aria-hidden="true" /> Aprobar cierre
-                            </button>
-                          </div>
-                        </div>
-                      ))}
-
-                      {closureProposalOts.length === 0 && (
-                        <div className="text-center py-6 text-xs text-slate-600 border border-dashed border-slate-900 rounded-xl">
-                          No hay propuestas de cierre técnico pendientes de revisión.
-                        </div>
-                      )}
-                    </div>
-
-                    {/* Lista de bloqueos activos */}
-                    <div className="space-y-2.5 pt-2">
-                      <h4 className="text-xs text-slate-500">Bloqueos de Sitio</h4>
-                      {blockedOts.map((ot) => (
-                        <div key={ot.codigo} className="bg-slate-900 border border-red-500/20 rounded-xl p-3 space-y-1.5 text-xs bg-red-950/5">
-                          <div className="flex justify-between items-center text-xs font-mono">
-                            <span className="text-slate-500">{ot.codigo}</span>
-                            <span className="text-red-400 font-bold">BLOQUEADA</span>
-                          </div>
-                          <h5 className="font-bold text-slate-200 truncate">{ot.activo}</h5>
-                          <p className="text-xs text-red-300 italic leading-tight">
-                            Motivo: {ot.motivoBloqueo}
-                          </p>
-                          <div className="pt-2">
-                            <button
-                              onClick={() => {
-                                const mot = prompt('Ingrese el detalle del escalamiento formal:');
-                                if (mot) handleSupervisorEscalate(ot.codigo, mot);
-                              }}
-                              className={buttonClass('danger', 'md', 'w-full')}
-                            >
-                              <Shield className="h-4 w-4" aria-hidden="true" /> Escalar a Coordinador O&M
-                            </button>
-                          </div>
-                        </div>
-                      ))}
-                      {blockedOts.length === 0 && (
-                        <div className="text-center py-6 text-xs text-slate-600 border border-dashed border-slate-900 rounded-xl">
-                          No hay bloqueos activos reportados desde terreno.
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                )}
-              </div>
-
-              {/* Home / Touch Bar inferior del Celular (solo en el teléfono dibujado del PC) */}
-              <div className="py-2.5 hidden sm:flex justify-center items-center bg-slate-900/20 border-t border-slate-900 shrink-0">
-                <button
-                  onClick={() => setSelectedOt(null)}
-                  aria-label="Volver a la bandeja"
-                  className="h-10 w-10 rounded-full border border-slate-800 bg-slate-950 flex items-center justify-center hover:border-emerald-500/30 transition-all shadow"
-                >
-                  <div className="h-3 w-3 bg-slate-800 rounded"></div>
-                </button>
-              </div>
-
-            </div>
-          </div>
-        </div>
-
-        {/* COLUMNA 2: DETALLES, AUDITORÍA DE CAMPO Y PANEL DE COMPLIANCE (8 COLS) */}
-        <div className="hidden sm:block lg:col-span-7 xl:col-span-8 space-y-6">
-          
-          {/* Bento-grid de simulación del Dispositivo e Integridad de Datos */}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-            
-            {/* Panel de Configuración del Dispositivo */}
-            <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-4">
-              <div className="flex items-center gap-2 text-white font-bold">
-                <Smartphone className="h-5 w-5 text-indigo-400" />
-                <h3>Simulador de Enlace Terrestre</h3>
-              </div>
-              <p className="text-xs text-slate-400">
-                Configure las condiciones simuladas del terminal del operario en terreno para comprobar la resiliencia offline de ORBI.
-              </p>
-
-              <div className="space-y-3 text-xs">
-                {/* Conectividad de Red */}
-                <div className="flex justify-between items-center p-2.5 bg-slate-950 rounded-lg border border-slate-850">
-                  <span>Enlace de Datos Movil</span>
-                  <div className="flex gap-1.5">
-                    <button
-                      onClick={() => setIsOnline(true)}
-                      className={`px-3 py-1 rounded text-xs font-bold ${
-                        isOnline ? 'bg-emerald-500 text-slate-950' : 'bg-slate-900 text-slate-500 border border-slate-800'
-                      }`}
-                    >
-                      ONLINE (4G)
-                    </button>
-                    <button
-                      onClick={() => setIsOnline(false)}
-                      className={`px-3 py-1 rounded text-xs font-bold ${
-                        !isOnline ? 'bg-rose-500 text-white' : 'bg-slate-900 text-slate-500 border border-slate-800'
-                      }`}
-                    >
-                      OFFLINE
-                    </button>
-                  </div>
-                </div>
-
-                {/* GPS */}
-                <div className="flex justify-between items-center p-2.5 bg-slate-950 rounded-lg border border-slate-850">
-                  <span>Antena GPS Diferencial</span>
-                  <div className="flex gap-1.5">
-                    <button
-                      onClick={() => setGpsLocked(true)}
-                      className={`px-3 py-1 rounded text-xs font-bold ${
-                        gpsLocked ? 'bg-cyan-500 text-slate-950' : 'bg-slate-900 text-slate-500 border border-slate-800'
-                      }`}
-                    >
-                      LOCK COMPLETO
-                    </button>
-                    <button
-                      onClick={() => setGpsLocked(false)}
-                      className={`px-3 py-1 rounded text-xs font-bold ${
-                        !gpsLocked ? 'bg-rose-500 text-white' : 'bg-slate-900 text-slate-500 border border-slate-800'
-                      }`}
-                    >
-                      SIN SEÑAL
-                    </button>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            {/* Panel de Estadísticas del O&M Field Ops */}
-            <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-4">
-              <div className="flex items-center gap-2 text-white font-bold">
-                <Activity className="h-5 w-5 text-emerald-400" />
-                <h3>Estadísticas de Sitio (O&M Field Ops)</h3>
-              </div>
-              <p className="text-xs text-slate-400">
-                Resumen de actividades operativas recolectadas a nivel nacional en las plantas fotovoltaicas chilenas.
-              </p>
-
-              <div className="grid grid-cols-2 gap-3 text-center">
-                <div className="bg-slate-950 p-2.5 rounded-xl border border-slate-850">
-                  <span className="text-xs text-slate-500 block">Porcentaje Checklist</span>
-                  <span className="text-2xl font-bold text-white">
-                    {Math.round(ots.reduce((acc, curr) => acc + (curr.avance || 0), 0) / ots.length)}%
-                  </span>
-                  <span className="text-xs text-emerald-400 block mt-1">Avance consolidado</span>
-                </div>
-
-                <div className="bg-slate-950 p-2.5 rounded-xl border border-slate-850">
-                  <span className="text-xs text-slate-500 block">Con Evidencias</span>
-                  <span className="text-2xl font-bold text-indigo-400">
-                    {ots.filter(o => o.evidencePack && o.evidencePack.length > 0).length}
-                  </span>
-                  <span className="text-xs text-indigo-300 block mt-1">Órdenes auditadas</span>
-                </div>
-              </div>
-            </div>
-
-          </div>
-
-          {/* Registro en Tiempo Real de Actividades desde Terreno (Live feed) */}
-          <div className="bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-4">
-            <div className="flex justify-between items-center">
-              <div className="flex items-center gap-2 text-white font-bold">
-                <FileText className="h-5 w-5 text-indigo-400" />
-                <h3>Live Feed: Auditoría de Campo</h3>
-              </div>
-              <span className="h-2 w-2 rounded-full bg-emerald-500 animate-ping"></span>
-            </div>
-            <p className="text-xs text-slate-400">
-              A continuación se listan las transacciones enviadas por los terminales móviles en terreno a la base central inmutable de ORBI.
-            </p>
-
-            <div className="bg-slate-950 border border-slate-850 rounded-xl p-4 text-sm leading-relaxed space-y-3 max-h-[220px] overflow-y-auto">
-              {ots.map((ot) => {
-                const logs: any[] = [];
-                if (ot.llegadaConfirmada) {
-                  logs.push({
-                    fecha: ot.fechaInicio + ' ' + (ot.horaLlegadaSimulada || '09:12'),
-                    tag: 'CHECK-IN',
-                    desc: `Arribo del técnico ${ot.responsable} a planta ${ot.plantaNombre}. Obs: ${ot.observacionLlegada || 'Ninguna'}`
-                  });
-                }
-                if (ot.astFirmado) {
-                  logs.push({
-                    fecha: ot.fechaInicio + ' ' + (ot.horaLlegadaSimulada || '09:15'),
-                    tag: 'AST-LOTO',
-                    desc: `Análisis Seguro de Trabajo y LOTO visados bajo firma electrónica: ${ot.firmaEjecutorSimulada}`
-                  });
-                }
-                if (ot.propuestaCierreTerreno) {
-                  logs.push({
-                    fecha: ot.fechaInicio + ' 16:15',
-                    tag: 'PROPUESTA-CIERRE',
-                    desc: `Técnico solicita revisión técnica formal de la OT ${ot.codigo}. Avance checklist 100%.`
-                  });
-                }
-                if (ot.estado === 'Cerrada' && ot.closeSummary) {
-                  logs.push({
-                    fecha: ot.fechaInicio + ' 17:00',
-                    tag: 'CIERRE-FINAL',
-                    desc: `Supervisor aprueba el cierre técnico formal. Resumen: ${ot.closeSummary}`
-                  });
-                }
-                if (ot.bloqueada) {
-                  logs.push({
-                    fecha: ot.fechaInicio + ' 11:22',
-                    tag: 'BLOQUEO',
-                    desc: `Trabajos detenidos en OT ${ot.codigo}. Motivo: ${ot.motivoBloqueo}`
-                  });
-                }
-
-                return logs;
-              }).flat().sort((a,b) => b.fecha.localeCompare(a.fecha)).map((log, idx) => (
-                <div key={idx} className="flex gap-2 items-start border-b border-slate-900 pb-2.5 last:border-0 last:pb-0">
-                  <span className="text-slate-500 shrink-0">{log.fecha}</span>
-                  <span className={`px-1.5 py-0.2 rounded shrink-0 font-bold text-xs uppercase ${
-                    log.tag === 'BLOQUEO' ? 'bg-red-500/15 text-red-400 border border-red-500/25' :
-                    log.tag === 'CHECK-IN' ? 'bg-cyan-500/15 text-cyan-400 border border-cyan-500/25' :
-                    log.tag === 'AST-LOTO' ? 'bg-rose-500/15 text-rose-400 border border-rose-500/25' :
-                    log.tag === 'PROPUESTA-CIERRE' ? 'bg-amber-500/15 text-amber-400 border border-amber-500/25' :
-                    'bg-emerald-500/15 text-emerald-400 border border-emerald-500/25'
-                  }`}>
-                    {log.tag}
-                  </span>
-                  <span className="text-slate-300">{log.desc}</span>
-                </div>
-              ))}
-
-              {ots.filter(o => o.llegadaConfirmada).length === 0 && (
-                <div className="text-slate-600 text-center py-4">
-                  No se registran transacciones recientes de terreno.
-                </div>
+              {activeTab === 'supervisor' && (
+                <PanelSupervisor
+                  porRevisar={closureProposalOts}
+                  bloqueadas={blockedOts}
+                  busqueda={searchQuery}
+                  onBusqueda={setSearchQuery}
+                  onDevolver={handleSupervisorRejectToExecution}
+                  onAprobar={handleSupervisorApproveFinalClosure}
+                  onEscalar={handleSupervisorEscalate}
+                />
               )}
             </div>
           </div>
-
         </div>
 
+        <div className="hidden sm:block lg:col-span-7 xl:col-span-8">
+          <PanelEscritorio ots={ots} />
+        </div>
       </div>
 
-      {/* --- MODAL DE BLOQUEO DE CAMPO --- */}
       {showBlockerModal && selectedOt && (
-        <div className="fixed inset-0 bg-black/80 backdrop-blur-sm flex justify-center items-center p-4 z-50">
-          <div className="bg-slate-900 border border-slate-800 rounded-2xl p-6 max-w-sm w-full space-y-4 animate-fade-in shadow-2xl">
-            <div className="flex justify-between items-start">
-              <div className="flex items-center gap-2 text-rose-400 font-bold">
-                <AlertOctagon className="h-5 w-5" />
-                <h3>Registrar Bloqueo de Sitio</h3>
-              </div>
-              <button
-                onClick={() => setShowBlockerModal(false)}
-                className="text-slate-400 hover:text-white"
-              >
-                <X className="h-5 w-5" />
-              </button>
-            </div>
-
-            <p className="text-xs text-slate-400">
-              Declare la causa de suspensión del trabajo. Esto cambiará el estado de la OT a <strong>Bloqueada</strong> y generará una alerta en el panel de escalamiento.
-            </p>
-
-            <div className="space-y-3 text-xs">
-              <div>
-                <label className="text-xs text-slate-500 block">Tipo de Bloqueo</label>
-                <select
-                  value={blockerType}
-                  onChange={(e) => setBlockerType(e.target.value)}
-                  className="w-full bg-slate-950 border border-slate-800 rounded px-2.5 py-1.5 text-xs text-white outline-none mt-1"
-                >
-                  <option value="Falta de repuesto">Falta de repuesto crítico</option>
-                  <option value="Falta de herramienta">Falta de herramienta / instrumento</option>
-                  <option value="Condición insegura">Condición insegura (HSE)</option>
-                  <option value="Clima adverso">Condición climática severa</option>
-                  <option value="Sin permiso de trabajo">Falta autorización / permiso</option>
-                  <option value="Acceso bloqueado">Acceso denegado a planta</option>
-                  <option value="Equipo no disponible">Activo indisponible por producción</option>
-                </select>
-              </div>
-
-              <div>
-                <label className="text-xs text-slate-500 block">Justificación Técnica</label>
-                <textarea
-                  rows={3}
-                  placeholder="Justifique el motivo detalladamente..."
-                  value={blockerComment}
-                  onChange={(e) => setBlockerComment(e.target.value)}
-                  className="w-full bg-slate-950 border border-slate-800 rounded p-2 text-xs text-white outline-none resize-none mt-1"
-                ></textarea>
-              </div>
-            </div>
-
-            <div className="flex gap-2.5 justify-end text-xs pt-2">
-              <button
-                onClick={() => setShowBlockerModal(false)}
-                className="px-4 py-2 bg-slate-800 text-slate-400 rounded-lg hover:bg-slate-750"
-              >
-                Cancelar
-              </button>
-              <button
-                onClick={handleRegisterBlocker}
-                className="px-4 py-2 bg-rose-500 text-white rounded-lg font-bold hover:bg-rose-600"
-              >
-                Suspender y Escalar
-              </button>
-            </div>
-          </div>
-        </div>
+        <ModalBloqueo
+          tipo={blockerType}
+          onTipo={setBlockerType}
+          comentario={blockerComment}
+          onComentario={setBlockerComment}
+          onCerrar={() => setShowBlockerModal(false)}
+          onRegistrar={handleRegisterBlocker}
+        />
       )}
-
     </div>
   );
 }

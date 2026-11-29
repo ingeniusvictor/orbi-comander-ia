@@ -65,8 +65,15 @@ export function canWriteCollection(name: string, role: RoleType): boolean {
 /** El cliente de solo lectura ve únicamente el catastro de plantas. */
 export function canReadCollection(name: string, role: RoleType): boolean {
   if (role === 'LECTURA_CLIENTE') return name === STORAGE_KEYS.PLANTAS;
+  // El técnico no recibe datos del personal, la planificación de todos, la flota ni los planes:
+  // su app no los usa y exponían datos de otras personas.
+  if (role === 'TECNICO_OM' && SIN_LECTURA_TECNICO.has(name)) return false;
   return isSharedCollection(name);
 }
+
+const SIN_LECTURA_TECNICO = new Set<string>([
+  STORAGE_KEYS.RECURSOS_PERSONAS, STORAGE_KEYS.PLANIFICACION, STORAGE_KEYS.VEHICULOS, CMMS_KEYS.PLANS,
+]);
 
 /** Verifica la regla "solo agregar": cada elemento existente debe seguir presente y sin cambios. */
 export function violatesAppendOnly(name: string, role: RoleType, previous: unknown, next: unknown[]): boolean {
@@ -84,4 +91,86 @@ export function violatesAppendOnly(name: string, role: RoleType, previous: unkno
     remaining.set(k, n - 1);
   }
   return false;
+}
+
+/** Campos de un ítem de inventario que un técnico cambia al consumir o devolver un repuesto. */
+const INVENTARIO_CAMPOS_TECNICO = new Set(['stockActual', 'estado', 'ultimaActualizacion']);
+
+/**
+ * Reglas del inventario O&M que el servidor revalida (antes solo las aplicaba la pantalla):
+ * - Ningún rol deja un stock negativo o no numérico ("Stock insuficiente en esta planta").
+ * - Un técnico solo cambia el stock de ítems de plantas donde tiene OTs asignadas; no agrega,
+ *   no borra ni modifica la ficha del ítem.
+ * Devuelve el error o null si el cambio es válido.
+ */
+export function validarEscrituraInventario(role: RoleType, previous: unknown, next: unknown[], plantasDelTecnico: Set<string>): string | null {
+  for (const it of next as Record<string, unknown>[]) {
+    const stock = it?.stockActual;
+    if (typeof stock !== 'number' || !Number.isFinite(stock) || stock < 0) {
+      return `Stock inválido para ${String(it?.codigo ?? 'un ítem')}: no puede quedar negativo.`;
+    }
+  }
+  if (role !== 'TECNICO_OM') return null;
+  const prev = (Array.isArray(previous) ? previous : []) as Record<string, unknown>[];
+  const nextById = new Map((next as Record<string, unknown>[]).map(i => [String(i.id ?? i.codigo), i]));
+  if (nextById.size !== next.length || next.length !== prev.length) return 'Un técnico no puede agregar ni quitar repuestos del inventario.';
+  for (const antes of prev) {
+    const despues = nextById.get(String(antes.id ?? antes.codigo));
+    if (!despues) return 'Un técnico no puede agregar ni quitar repuestos del inventario.';
+    const cambiados = [...new Set([...Object.keys(antes), ...Object.keys(despues)])]
+      .filter(k => JSON.stringify(antes[k]) !== JSON.stringify(despues[k]));
+    if (!cambiados.length) continue;
+    if (cambiados.some(k => !INVENTARIO_CAMPOS_TECNICO.has(k))) return 'Un técnico solo puede registrar consumos o devoluciones de stock.';
+    if (!plantasDelTecnico.has(String(antes.plantaId))) return 'Solo puedes mover stock de la planta de tus OTs asignadas.';
+  }
+  return null;
+}
+
+// ---------------- Permisos de trabajo (PTW) ----------------
+
+/** Firmas que solo puede poner o cambiar supervisión (abrir y cerrar el permiso es responsabilidad suya). */
+const PTW_FIRMAS_SUPERVISOR = ['firmaAperturaSupervisor', 'firmaAperturaSupervisorFecha', 'firmaCierreSupervisor', 'firmaCierreSupervisorFecha', 'listoSharePoint'];
+/** Lo único que un técnico puede cambiar de un permiso en el que participa. */
+const PTW_CAMPOS_TECNICO = new Set([
+  'tecnicoConfirmaEPP', 'tecnicoConfirmaRecomendaciones', 'tecnicoConfirmaHerramientas',
+  'firmaAperturaTecnico', 'firmaAperturaTecnicoFecha', 'firmaCierreTecnico', 'firmaCierreTecnicoFecha',
+  'comentariosFinales', 'estado',
+]);
+/** Estados a los que un técnico puede llevar un permiso (sus propias firmas; aprobar o rechazar es de supervisión). */
+const PTW_ESTADOS_TECNICO = new Set(['Apertura firmada', 'En ejecución', 'Pendiente cierre', 'Cierre firmado', 'En revisión supervisor']);
+
+const nombreNorm = (s: unknown) => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase();
+
+/**
+ * Antes cualquier rol operativo podía reescribir la lista completa de permisos: un técnico podía
+ * marcar firmas de supervisor, aprobar permisos o borrar los de otros. Reglas:
+ *  - Las firmas de supervisor y la aprobación solo las pone supervisión.
+ *  - Un técnico no crea ni borra permisos, y solo cambia sus confirmaciones, sus firmas y el avance
+ *    de los permisos en que figura en la cuadrilla.
+ */
+export function validarEscrituraPtw(role: RoleType, nombre: string, previous: unknown, next: unknown[]): string | null {
+  const prev = (Array.isArray(previous) ? previous : []) as Record<string, unknown>[];
+  const prevById = new Map(prev.map(p => [String(p.id ?? p.codigo), p]));
+  const esSupervision = SUPERVISION.includes(role);
+  for (const p of next as Record<string, unknown>[]) {
+    const antes = prevById.get(String(p?.id ?? p?.codigo)) ?? {};
+    const cambiados = [...new Set([...Object.keys(antes), ...Object.keys(p ?? {})])].filter(k => JSON.stringify(antes[k]) !== JSON.stringify(p[k]));
+    if (!esSupervision && cambiados.some(k => PTW_FIRMAS_SUPERVISOR.includes(k))) return 'Solo supervisión puede firmar la apertura o el cierre de un permiso como supervisor.';
+    if (!esSupervision && cambiados.includes('estado') && ['Aprobado', 'Rechazado / corregir'].includes(String(p.estado))) return 'Solo supervisión puede aprobar o devolver un permiso.';
+  }
+  if (role !== 'TECNICO_OM') return null;
+  const nextById = new Map((next as Record<string, unknown>[]).map(p => [String(p.id ?? p.codigo), p]));
+  if (nextById.size !== next.length || next.length !== prev.length || prev.some(p => !nextById.has(String(p.id ?? p.codigo)))) {
+    return 'Un técnico no puede crear ni borrar permisos de trabajo.';
+  }
+  for (const antes of prev) {
+    const despues = nextById.get(String(antes.id ?? antes.codigo))!;
+    const cambiados = [...new Set([...Object.keys(antes), ...Object.keys(despues)])].filter(k => JSON.stringify(antes[k]) !== JSON.stringify(despues[k]));
+    if (!cambiados.length) continue;
+    const cuadrilla = Array.isArray(antes.tecnicos) ? (antes.tecnicos as unknown[]).map(nombreNorm) : [];
+    if (!cuadrilla.includes(nombreNorm(nombre))) return 'Solo puedes firmar permisos en los que figuras en la cuadrilla.';
+    if (cambiados.some(k => !PTW_CAMPOS_TECNICO.has(k))) return 'Un técnico solo puede confirmar y firmar su parte del permiso.';
+    if (cambiados.includes('estado') && !PTW_ESTADOS_TECNICO.has(String(despues.estado))) return 'Ese cambio de estado del permiso corresponde a supervisión.';
+  }
+  return null;
 }

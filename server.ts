@@ -42,29 +42,24 @@ function isRateLimited(clientIp: string): boolean {
 }
 
 function buildExecutiveFallbackReport(contextData: Record<string, any> = {}, reasonNote: string): string {
-  const cumplimiento = contextData?.SLACompliance ?? contextData?.cumplimientoTotal ?? 85;
-  const desviacionHH = contextData?.desviacionHH ?? 0;
-  const totalOts = contextData?.totalOts ?? 0;
-  const otsCriticas = contextData?.otsCriticas ?? 0;
-  const disponibilidad = contextData?.plantAvailability ?? 98.4;
-  const propuestasCierre = contextData?.propuestasCierre ?? 0;
-
-  return `### 🤖 FOTON PRIME O&M IA — REPORTE EJECUTIVO DE CONTINGENCIA
+  // Solo cifras recibidas: sin valores por defecto ni recomendaciones inventadas
+  const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+  const filas: [string, number | null, string][] = [
+    ['Cumplimiento a tiempo', num(contextData?.SLACompliance ?? contextData?.cumplimientoTotal), '%'],
+    ['Disponibilidad de plantas', num(contextData?.plantAvailability), '%'],
+    ['Desviación de HH registradas', num(contextData?.desviacionHH), ' HH'],
+    ['OTs en el periodo', num(contextData?.totalOts), ''],
+    ['OTs de criticidad alta o crítica', num(contextData?.otsCriticas), ''],
+    ['Propuestas de cierre pendientes', num(contextData?.propuestasCierre), ''],
+  ];
+  const lineas = filas.filter(([, v]) => v !== null).map(([t, v, u]) => `- **${t}:** ${v}${u}`);
+  return `### Resumen de indicadores
 
 *(${reasonNote})*
 
-### 1. Análisis de Capacidad y Desviación Operacional
-- Se registra una tasa de cumplimiento contractual (SLA) global del **${cumplimiento}%** y disponibilidad promedio de cartera del **${disponibilidad}%**, con un desvío acumulado de **${desviacionHH} Horas Hombre (HH)** en el periodo en curso.
-- El portafolio activo concentra **${totalOts} Órdenes de Trabajo (OT)** (${otsCriticas} clasificadas en criticidad alta/crítica), con mayor presión operativa en la **Zona Centro**.
+${lineas.length ? lineas.join('\n') : '- No llegaron cifras para resumir.'}
 
-### 2. Diagnóstico de Activos y Riesgos Prioritarios
-- **Planta Solar Cantillana (PMGD 9.5 MW):** Requiere seguimiento coordinado entre el programa preventivo anual de inversores (**OT 26-29221**) y la intervención correctiva de tarjeta de control (**OT-26-29222**) con resguardo de stock mínimo de fusibles 250A.
-- **Trazabilidad HSE y PTW:** Se recomienda validar que el 100% de las maniobras en media tensión mantengan firmas cruzadas de apertura y cierre en **PTW Center** antes de su aprobación documental.
-
-### 3. Recomendaciones Estratégicas para Gerencia
-- **Equilibrio Dinámico de Cuadrillas:** Redistribuir capacidad preventiva desde zonas con holgura operativa hacia la Zona Centro para contener la saturación de Horas Hombre.
-- **Control Preventivo de Repuestos Críticos:** Activar reposición anticipada en bodegas con stock bajo mínimo (Cantillana y Alhué) para evitar compras urgentes por flete aéreo.
-- **Cierre Documental en un Click:** Priorizar la auditoría de **${propuestasCierre} propuestas de cierre** en **Report Center** para asegurar el respaldo auditado en SharePoint Router.`;
+Para un análisis con recomendaciones, configure el asistente de IA en el servidor.`;
 }
 
 async function startServer() {
@@ -106,24 +101,27 @@ async function startServer() {
   app.use(sessionMiddleware(db));
 
   // Cabeceras básicas de seguridad HTTP
-  app.use((_req, res, next) => {
+  app.use((req, res, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('X-Frame-Options', 'SAMEORIGIN');
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    if (process.env.NODE_ENV === 'production') {
+      // Solo recursos propios: si alguna vez se colara un script ajeno, el navegador no lo ejecuta.
+      // (En desarrollo no aplica: Vite inyecta scripts para recargar en caliente.)
+      res.setHeader('Content-Security-Policy', [
+        "default-src 'self'", "script-src 'self'", "style-src 'self' 'unsafe-inline'", "img-src 'self' data: blob:",
+        "font-src 'self' data:", "connect-src 'self'", "worker-src 'self'", "manifest-src 'self'",
+        "object-src 'none'", "base-uri 'self'", "form-action 'self'", "frame-ancestors 'self'",
+      ].join('; '));
+      if (req.secure) res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+    }
     next();
   });
 
   // Healthcheck operacional para monitoreo y verificación pre-demo
   app.get('/api/health', (_req: express.Request, res: express.Response) => {
-    const hasApiKey = Boolean(process.env.GEMINI_API_KEY && process.env.GEMINI_API_KEY !== 'MY_GEMINI_API_KEY');
-    res.status(200).json({
-      status: 'ok',
-      service: 'orbi-comander-ia',
-      version: '1.0.0',
-      aiMode: hasApiKey ? 'gemini-live' : 'sandbox-resilient',
-      model: GEMINI_MODEL,
-      timestamp: new Date().toISOString(),
-    });
+    // Público (lo usan el monitoreo y las pruebas): no expone configuración interna
+    res.status(200).json({ status: 'ok', timestamp: new Date().toISOString() });
   });
 
   // Endpoint analítico ejecutivo para Insight Center & Foton Prime IA
@@ -168,7 +166,7 @@ async function startServer() {
         model: 'local-heuristic-engine',
         text: buildExecutiveFallbackReport(
           contextData,
-          'Modo Sandbox Local activo: análisis ejecutivo generado localmente con métricas reales de la plataforma'
+          'Resumen generado en el servidor con las cifras de la plataforma (sin asistente de IA configurado)'
         ),
       });
     }
@@ -198,7 +196,7 @@ Consulta del usuario: ${rawPrompt || 'Generar Reporte Gerencial Integrado'}`,
           mode: 'fallback-empty-response',
           text: buildExecutiveFallbackReport(
             contextData,
-            'Contingencia automática activa: respuesta vacía del modelo, se entrega análisis ejecutivo local'
+            'El asistente de IA no entregó respuesta; se muestran las cifras de la plataforma'
           ),
         });
       }
@@ -215,7 +213,7 @@ Consulta del usuario: ${rawPrompt || 'Generar Reporte Gerencial Integrado'}`,
         mode: 'fallback-resilient',
         text: buildExecutiveFallbackReport(
           contextData,
-          'Contingencia automática activa ante indisponibilidad externa de API IA: análisis generado sobre datos reales locales'
+          'El asistente de IA no está disponible; se muestran las cifras de la plataforma'
         ),
       });
     }

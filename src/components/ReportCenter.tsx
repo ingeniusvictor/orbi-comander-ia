@@ -29,6 +29,9 @@ import {
 } from 'lucide-react';
 import { OT, Planta, OTEstado, OTEvidencia, OTEvidencePackItem, RoleType, Escalation } from '../types';
 import { transitionOT } from '../domain/otStateMachine';
+import Tabs from './ui/Tabs';
+import { buttonClass } from './ui/Button';
+import { inputClass, selectClass, textareaClass } from './ui/FormSection';
 
 interface ReportCenterProps {
   ots: OT[];
@@ -393,7 +396,7 @@ export default function ReportCenter({
   const REPORT_CENTER_ROLES = ['SUPER_ADMIN_ORBI', 'GERENCIA', 'JEFE_OM', 'COORDINADOR_OM', 'SUPERVISOR_TERRENO'];
   if (!REPORT_CENTER_ROLES.includes(userRole)) {
     return (
-      <div className="p-6 rounded-xl border border-slate-800 bg-slate-950 text-slate-300 text-sm">
+      <div className="p-6 rounded-[var(--radius-control)] border border-line bg-surface-raised text-ink text-sm">
         El Report Center está disponible solo para Supervisor, Coordinador, Jefe O&amp;M, Gerencia y Super Admin.
       </div>
     );
@@ -401,84 +404,40 @@ export default function ReportCenter({
 
   return (
     <div className="space-y-6 font-sans">
-      
-      {/* 1. SECTION BANNER HEADER */}
-      <div className="bg-slate-900/60 border border-slate-800 p-5 rounded-2xl flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
-        <div>
-          <div className="flex items-center gap-2">
-            <span className="bg-emerald-500/10 text-emerald-400 text-[10px] font-mono px-2 py-0.5 rounded border border-emerald-500/20 uppercase tracking-widest font-black">
-              MÓDULO 8
-            </span>
-            <span className="text-xs font-mono text-slate-500">Cierre Operativo y Report Packs</span>
-          </div>
-          <h2 className="text-xl font-bold text-white mt-1 flex items-center gap-2">
-            <FileCheck className="h-6 w-6 text-emerald-400" /> Report Center &amp; Cierre Documental
-          </h2>
-          <p className="text-xs text-slate-400 mt-1 max-w-xl">
-            Valida los checklists de campo, evidencias y PTW cargados por los técnicos. Genera el dossier final (Report Pack) y archívalo directamente en SharePoint de manera automatizada.
-          </p>
-        </div>
 
-        <div className="flex items-center gap-2 text-xs font-mono text-slate-400 bg-slate-950 p-3 rounded-xl border border-slate-900">
-          <Shield className="h-4 w-4 text-emerald-400" />
-          <div>
-            <div className="font-bold text-slate-200">ROL DE CONTROL: SUPERVISOR</div>
-            <div className="text-[10px] text-slate-500">Aprobación, Auditoría e Integridad O&amp;M</div>
-          </div>
-        </div>
+      {/* ENCABEZADO DE SECCIÓN (la página ya tiene título: Órdenes de trabajo) */}
+      <div className="min-w-0">
+        <h2 className="text-lg font-semibold text-ink">Cierre documental</h2>
+        <p className="mt-1 max-w-3xl text-sm text-ink-muted">
+          Revisa checklist, evidencias y permisos que cargaron los técnicos, genera el informe final de la OT y déjalo listo para respaldar en SharePoint.
+        </p>
       </div>
 
-      {/* Local floating notification */}
       {notification && (
-        <div className={`p-4 rounded-xl border flex items-start gap-3 animate-fade-in ${
-          notification.type === 'success' 
-            ? 'bg-emerald-500/10 border-emerald-500/20 text-emerald-400' 
-            : 'bg-rose-500/10 border-rose-500/20 text-rose-400'
+        <div role="status" className={`flex items-start gap-3 rounded-[var(--radius-control)] border px-4 py-3 text-sm text-ink ${
+          notification.type === 'success' ? 'border-ok/30 bg-ok/10' : 'border-danger/30 bg-danger/10'
         }`}>
-          <AlertTriangle className="h-5 w-5 shrink-0 mt-0.5" />
-          <p className="text-xs font-mono">{notification.message}</p>
+          <AlertTriangle className={`mt-0.5 h-4 w-4 shrink-0 ${notification.type === 'success' ? 'text-ok' : 'text-danger'}`} aria-hidden="true" />
+          <p>{notification.message}</p>
         </div>
       )}
 
-      {/* 2. TRAY NAVIGATOR (BANDEJAS OPERATIVAS) */}
-      <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-7 gap-2.5">
-        {[
-          { id: 'field-complete', label: 'Field Complete', color: 'border-sky-500/20 text-sky-400 bg-sky-500/5' },
-          { id: 'in-review', label: 'En Revisión', color: 'border-purple-500/20 text-purple-400 bg-purple-500/5' },
-          { id: 'ready-close', label: 'Listas p/Cerrar', color: 'border-emerald-500/20 text-emerald-400 bg-emerald-500/5' },
-          { id: 'closed', label: 'Cerradas', color: 'border-slate-800 text-slate-400 bg-slate-900/40' },
-          { id: 'returned', label: 'Devueltas', color: 'border-rose-500/20 text-rose-400 bg-rose-500/5' },
-          { id: 'pending-sharepoint', label: 'Pend. SharePoint', color: 'border-amber-500/20 text-amber-400 bg-amber-500/5' },
-          { id: 'observations', label: 'Observadas / Bloq.', color: 'border-amber-500/20 text-amber-500 bg-amber-500/5' }
-        ].map((tray) => {
-          const count = getTrayCount(tray.id as TrayType);
-          const isActive = activeTray === tray.id;
-          return (
-            <button
-              key={tray.id}
-              onClick={() => {
-                setActiveTray(tray.id as TrayType);
-                setSelectedOtCode(null);
-              }}
-              className={`flex flex-col justify-between items-start p-3 rounded-xl border text-left transition-all relative ${
-                isActive
-                  ? 'bg-emerald-500/10 border-emerald-500 text-emerald-400 shadow-lg shadow-emerald-500/5 scale-102 font-bold'
-                  : 'bg-slate-900/40 border-slate-850 hover:border-slate-800 text-slate-400 hover:text-slate-200'
-              }`}
-            >
-              <span className="text-[10px] font-mono tracking-wider block mb-2">{tray.label}</span>
-              <div className="flex justify-between items-center w-full">
-                <span className="text-xl font-black font-mono">{count}</span>
-                {count > 0 && !isActive && (
-                  <span className={`text-[8px] font-mono px-1.5 py-0.2 rounded-full border ${tray.color}`}>
-                    Pnd
-                  </span>
-                )}
-              </div>
-            </button>
-          );
-        })}
-      </div>
+      {/* BANDEJAS */}
+      <Tabs
+        ariaLabel="Bandejas de cierre documental"
+        idPrefix="cierre-doc"
+        value={activeTray}
+        onChange={(id) => { setActiveTray(id); setSelectedOtCode(null); }}
+        tabs={([
+          { id: 'field-complete', label: 'Ejecutadas en terreno' },
+          { id: 'in-review', label: 'En revisión' },
+          { id: 'ready-close', label: 'Listas para cerrar' },
+          { id: 'returned', label: 'Devueltas', alerta: true },
+          { id: 'observations', label: 'Con observaciones', alerta: true },
+          { id: 'pending-sharepoint', label: 'Pendientes de SharePoint' },
+          { id: 'closed', label: 'Cerradas' },
+        ] as { id: TrayType; label: string; alerta?: boolean }[]).map(t => ({ ...t, count: getTrayCount(t.id) }))}
+      />
 
       {/* 3. SEARCH & MAIN WORKSPACE */}
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-6">
@@ -486,46 +445,44 @@ export default function ReportCenter({
         {/* LEFT COLUMN: TRAYS AND OTS TABLE (7 columns) */}
         <div className="xl:col-span-7 space-y-4">
           
-          {/* SEARCH BAR & FILTERS */}
-          <div className="bg-slate-900/40 border border-slate-850 p-3.5 rounded-xl flex flex-col sm:flex-row gap-3">
-            <div className="relative flex-1">
-              <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-500" />
-              <input
-                type="text"
-                placeholder="Buscar por código, parque, técnico..."
-                value={searchTerm}
-                onChange={(e) => setSearchTerm(e.target.value)}
-                className="w-full bg-slate-950 border border-slate-800 rounded-lg py-2 pl-9 pr-4 text-xs text-white focus:border-emerald-500/50 outline-none font-mono"
-              />
-            </div>
-
-            <div className="flex items-center gap-2 bg-slate-950 border border-slate-800 px-3 py-1.5 rounded-lg min-w-[160px]">
-              <Filter className="h-4 w-4 text-slate-500" />
-              <select
-                value={selectedPlanta}
-                onChange={(e) => setSelectedPlanta(e.target.value)}
-                className="bg-transparent text-xs text-slate-300 font-mono outline-none border-none cursor-pointer flex-1"
-              >
-                <option value="Todas" className="bg-slate-950 text-white">Todos los Parques</option>
+          {/* BÚSQUEDA Y FILTRO */}
+          <div className="grid grid-cols-1 gap-3 rounded-[var(--radius-card)] border border-line bg-surface p-4 sm:grid-cols-3">
+            <label className="block sm:col-span-2">
+              <span className="mb-1 block text-xs font-medium text-ink-muted">Buscar</span>
+              <span className="relative block">
+                <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-muted" aria-hidden="true" />
+                <input
+                  type="search"
+                  placeholder="Código, planta o técnico"
+                  value={searchTerm}
+                  onChange={(e) => setSearchTerm(e.target.value)}
+                  className={`${inputClass} pl-9`}
+                />
+              </span>
+            </label>
+            <label className="block">
+              <span className="mb-1 block text-xs font-medium text-ink-muted">Planta</span>
+              <select value={selectedPlanta} onChange={(e) => setSelectedPlanta(e.target.value)} className={selectClass}>
+                <option value="Todas">Todas</option>
                 {uniquePlantNames.map(p => (
-                  <option key={p} value={p} className="bg-slate-950 text-white">{p}</option>
+                  <option key={p} value={p}>{p}</option>
                 ))}
               </select>
-            </div>
+            </label>
           </div>
 
           {/* TABLE / LIST OF OTS */}
-          <div className="bg-slate-900/20 border border-slate-850 rounded-xl overflow-hidden">
-            <div className="p-4 bg-slate-950/40 border-b border-slate-850 flex justify-between items-center">
-              <h3 className="text-xs font-mono font-bold text-slate-300 uppercase tracking-wide">
-                Órdenes de Trabajo en bandeja — {activeTray.toUpperCase()}
+          <div className="bg-surface border border-line rounded-[var(--radius-control)] overflow-hidden">
+            <div className="p-4 bg-surface-raised border-b border-line flex justify-between items-center">
+              <h3 className="text-xs font-bold text-ink">
+                OTs en la bandeja
               </h3>
-              <span className="text-[10px] font-mono text-slate-500">
-                Mostrando {getOtsInTray(activeTray).length} ítems
+              <span className="text-xs text-ink-muted">
+                {getOtsInTray(activeTray).length} OTs
               </span>
             </div>
 
-            <div className="divide-y divide-slate-850/60 max-h-[580px] overflow-y-auto">
+            <div className="divide-y divide-line max-h-[580px] overflow-y-auto">
               {getOtsInTray(activeTray).map((ot) => {
                 const isSelected = selectedOtCode === ot.codigo;
                 const statusInfo = getDocumentaryStatus(ot);
@@ -533,90 +490,90 @@ export default function ReportCenter({
                 return (
                   <div
                     key={ot.codigo}
-                    className={`p-4 flex flex-col md:flex-row justify-between items-start md:items-center gap-4 transition-all hover:bg-slate-900/60 cursor-pointer ${
-                      isSelected ? 'bg-emerald-500/5 border-l-2 border-emerald-500' : ''
+                    className={`p-4 flex flex-col 2xl:flex-row justify-between items-start 2xl:items-center gap-4 transition-all hover:bg-surface cursor-pointer ${
+                      isSelected ? 'bg-accent/5 border-l-[3px] border-accent' : ''
                     }`}
                     onClick={() => setSelectedOtCode(ot.codigo)}
                   >
                     {/* OT Core Info */}
-                    <div className="space-y-1 max-w-sm">
+                    <div className="space-y-1 min-w-0">
                       <div className="flex items-center gap-2">
-                        <span className="text-[11px] font-mono text-emerald-400 font-bold bg-slate-950 px-2 py-0.5 rounded border border-slate-850">
+                        <span className="whitespace-nowrap font-mono text-sm font-semibold text-ink">
                           {ot.codigo}
                         </span>
-                        <span className="text-[9px] font-mono text-slate-500 uppercase">
+                        <span className="text-xs text-ink-muted">
                           {ot.tipo}
                         </span>
-                        <span className={`text-[8px] font-mono px-1.5 py-0.2 rounded ${
-                          ot.prioridad === 'Crítica' ? 'bg-rose-500/20 text-rose-400 font-bold' : 'bg-slate-950 text-slate-400'
+                        <span className={`text-xs px-1.5 py-0.5 rounded ${
+                          ot.prioridad === 'Crítica' ? 'bg-danger/20 text-danger font-bold' : 'bg-surface-raised text-ink-muted'
                         }`}>
                           {ot.prioridad}
                         </span>
                       </div>
-                      <h4 className="text-xs font-bold text-slate-200">{ot.activo}</h4>
-                      <p className="text-[11px] text-slate-500 truncate max-w-xs">{ot.plantaNombre} &bull; {ot.responsable}</p>
+                      <h4 className="text-sm font-medium text-ink">{ot.activo}</h4>
+                      <p className="text-xs text-ink-muted truncate max-w-xs">{ot.plantaNombre} &bull; {ot.responsable}</p>
                     </div>
 
                     {/* Documentary Semaphore Grid */}
                     <div className="space-y-1.5">
-                      <span className="text-[9px] font-mono text-slate-500 block uppercase font-bold">Semáforo Documental:</span>
-                      <div className="grid grid-cols-3 sm:grid-cols-6 gap-1 text-[8px] font-mono">
+                      <span className="text-xs font-medium text-ink-muted block">Estado de la documentación</span>
+                      <div className="grid grid-cols-3 sm:grid-cols-6 gap-1 text-xs">
                         
                         {/* Checklist Indicator */}
-                        <div className="flex flex-col items-center p-1 rounded bg-slate-950/60 border border-slate-900 min-w-[54px]">
-                          <span className="text-[7px] text-slate-500 uppercase">Checklist</span>
+                        <div className="flex flex-col items-center p-1 rounded bg-surface-raised border border-line min-w-[72px]">
+                          <span className="text-xs text-ink-muted">Checklist</span>
                           <span className={`mt-0.5 font-bold ${
-                            statusInfo.checklist.status === 'green' ? 'text-emerald-400' : statusInfo.checklist.status === 'amber' ? 'text-amber-400' : 'text-slate-600'
+                            statusInfo.checklist.status === 'green' ? 'text-ok' : statusInfo.checklist.status === 'amber' ? 'text-warn' : 'text-ink-muted'
                           }`}>
                             {statusInfo.checklist.label}
                           </span>
                         </div>
 
                         {/* Evidence Indicator */}
-                        <div className="flex flex-col items-center p-1 rounded bg-slate-950/60 border border-slate-900 min-w-[54px]">
-                          <span className="text-[7px] text-slate-500 uppercase">Evidencia</span>
+                        <div className="flex flex-col items-center p-1 rounded bg-surface-raised border border-line min-w-[72px]">
+                          <span className="text-xs text-ink-muted">Evidencia</span>
                           <span className={`mt-0.5 font-bold ${
-                            statusInfo.evidences.status === 'green' ? 'text-emerald-400' : statusInfo.evidences.status === 'red' ? 'text-rose-400 animate-pulse' : statusInfo.evidences.status === 'amber' ? 'text-amber-400' : 'text-slate-600'
+                            statusInfo.evidences.status === 'green' ? 'text-ok' : statusInfo.evidences.status === 'red' ? 'text-danger' : statusInfo.evidences.status === 'amber' ? 'text-warn' : 'text-ink-muted'
                           }`}>
                             {statusInfo.evidences.label}
                           </span>
                         </div>
 
                         {/* PTW Indicator */}
-                        <div className="flex flex-col items-center p-1 rounded bg-slate-950/60 border border-slate-900 min-w-[54px]">
-                          <span className="text-[7px] text-slate-500 uppercase">PTW</span>
+                        <div className="flex flex-col items-center p-1 rounded bg-surface-raised border border-line min-w-[72px]">
+                          <span className="text-xs text-ink-muted">Permiso</span>
                           <span className={`mt-0.5 font-bold ${
-                            statusInfo.ptwStatus.status === 'green' ? 'text-emerald-400' : statusInfo.ptwStatus.status === 'amber' ? 'text-amber-400' : 'text-slate-600'
+                            statusInfo.ptwStatus.status === 'green' ? 'text-ok' : statusInfo.ptwStatus.status === 'amber' ? 'text-warn' : 'text-ink-muted'
                           }`}>
                             {statusInfo.ptwStatus.label}
                           </span>
                         </div>
 
                         {/* Inventory Indicator */}
-                        <div className="flex flex-col items-center p-1 rounded bg-slate-950/60 border border-slate-900 min-w-[54px]">
-                          <span className="text-[7px] text-slate-500 uppercase">Repuesto</span>
+                        <div className="flex flex-col items-center p-1 rounded bg-surface-raised border border-line min-w-[72px]">
+                          <span className="text-xs text-ink-muted">Repuesto</span>
                           <span className={`mt-0.5 font-bold ${
-                            statusInfo.inventory.status === 'green' ? 'text-emerald-400' : statusInfo.inventory.status === 'amber' ? 'text-amber-400' : 'text-slate-600'
+                            statusInfo.inventory.status === 'green' ? 'text-ok' : statusInfo.inventory.status === 'amber' ? 'text-warn' : 'text-ink-muted'
                           }`}>
                             {statusInfo.inventory.label}
                           </span>
                         </div>
 
                         {/* Technical Diagnosis Indicator */}
-                        <div className="flex flex-col items-center p-1 rounded bg-slate-950/60 border border-slate-900 min-w-[54px]">
-                          <span className="text-[7px] text-slate-500 uppercase">Diagnóst.</span>
+                        <div className="flex flex-col items-center p-1 rounded bg-surface-raised border border-line min-w-[72px]">
+                          <span className="text-xs text-ink-muted">Diagnóstico</span>
                           <span className={`mt-0.5 font-bold ${
-                            statusInfo.diagnosis.status === 'green' ? 'text-emerald-400' : 'text-amber-400'
+                            statusInfo.diagnosis.status === 'green' ? 'text-ok' : 'text-warn'
                           }`}>
                             {statusInfo.diagnosis.label}
                           </span>
                         </div>
 
                         {/* SharePoint Sync Indicator */}
-                        <div className="flex flex-col items-center p-1 rounded bg-slate-950/60 border border-slate-900 min-w-[54px]">
-                          <span className="text-[7px] text-slate-500 uppercase">SPoint</span>
+                        <div className="flex flex-col items-center p-1 rounded bg-surface-raised border border-line min-w-[72px]">
+                          <span className="text-xs text-ink-muted">SharePoint</span>
                           <span className={`mt-0.5 font-bold ${
-                            statusInfo.sharepoint.status === 'green' ? 'text-teal-400' : 'text-amber-400'
+                            statusInfo.sharepoint.status === 'green' ? 'text-ok' : 'text-warn'
                           }`}>
                             {statusInfo.sharepoint.label}
                           </span>
@@ -627,12 +584,12 @@ export default function ReportCenter({
                     {/* Quick Button Actions */}
                     <div className="flex items-center gap-1.5 self-end md:self-auto">
                       <button
-                        title="Ver Preview del Reporte"
+                        title="Ver vista previa" aria-label="Ver vista previa del informe"
                         onClick={(e) => {
                           e.stopPropagation();
                           setSelectedOtCode(ot.codigo);
                         }}
-                        className="p-1.5 bg-slate-950 hover:bg-slate-900 rounded-lg border border-slate-850 text-slate-400 hover:text-white"
+                        className="p-1.5 bg-surface-raised hover:bg-surface rounded-lg border border-line text-ink-muted hover:text-ink"
                       >
                         <Eye className="h-3.5 w-3.5" />
                       </button>
@@ -642,7 +599,7 @@ export default function ReportCenter({
               })}
 
               {getOtsInTray(activeTray).length === 0 && (
-                <div className="p-12 text-center text-slate-500 font-mono text-xs italic">
+                <div className="p-12 text-center text-ink-muted text-xs">
                   No hay órdenes de trabajo registradas en esta bandeja.
                 </div>
               )}
@@ -650,12 +607,12 @@ export default function ReportCenter({
           </div>
 
           {/* DOCUMENTATION INFO CARD */}
-          <div className="bg-slate-900/40 border border-slate-850 p-4 rounded-xl space-y-2">
-            <h4 className="text-xs font-mono font-black text-slate-300 uppercase tracking-wider flex items-center gap-1.5">
-              <FolderSync className="h-4 w-4 text-emerald-400" /> Cierre Documental Automatizado
+          <div className="bg-surface border border-line p-4 rounded-[var(--radius-control)] space-y-2">
+            <h4 className="text-xs font-semibold text-ink flex items-center gap-1.5">
+              <FolderSync className="h-4 w-4 text-ink-muted" aria-hidden="true" /> Cómo funciona
             </h4>
-            <p className="text-xs text-slate-400 leading-relaxed">
-              El Report Center unifica el dossier técnico exigido por auditoría. Al oprimir <strong>"Generar Report Pack"</strong>, ORBI indexa los PDF técnicos, checklists y fotos, renombrando los archivos según la nomenclatura reglamentaria e insertándolos en la carpeta correcta del SharePoint virtual.
+            <p className="text-xs text-ink-muted leading-relaxed">
+              Al presionar <strong>Generar informe</strong>, ORBI reúne checklist, fotos y permisos de la OT, nombra los archivos según la norma de la empresa y los deja en la carpeta que corresponde. Por ahora la carpeta de SharePoint es una simulación: todavía no se sube nada.
             </p>
           </div>
         </div>
@@ -666,50 +623,50 @@ export default function ReportCenter({
             <div className="space-y-4">
               
               {/* BUTTONS BAR ABOVE THE REPORT CARD */}
-              <div className="bg-slate-900/40 border border-slate-850 p-3.5 rounded-xl space-y-3.5">
-                <span className="text-[10px] font-mono text-emerald-400 font-bold block uppercase tracking-wider">
-                  Acciones del Supervisor sobre {activeOt.codigo}
+              <div className="bg-surface border border-line p-3.5 rounded-[var(--radius-control)] space-y-3.5">
+                <span className="text-sm font-semibold text-ink block">
+                  Acciones sobre la OT <span className="font-mono">{activeOt.codigo}</span>
                 </span>
 
                 <div className="grid grid-cols-2 gap-2">
                   <button
                     onClick={() => handleGenerateReportPack(activeOt)}
-                    className="py-2.5 px-3 rounded-lg bg-indigo-500/10 hover:bg-indigo-500 text-indigo-400 hover:text-slate-950 font-black text-xs font-mono border border-indigo-500/20 transition-all flex items-center justify-center gap-1.5"
+                    className={buttonClass('secondary')}
                   >
-                    <FolderSync className="h-3.5 w-3.5" /> Generar Report Pack
+                    <FolderSync className="h-4 w-4" aria-hidden="true" /> Generar informe
                   </button>
 
                   <button
                     onClick={() => handleSendToClose(activeOt)}
                     disabled={activeOt.estado === 'Cerrada'}
-                    className="py-2.5 px-3 rounded-lg bg-emerald-500 hover:bg-emerald-600 disabled:bg-slate-800 disabled:text-slate-600 text-slate-950 font-black text-xs font-mono transition-all flex items-center justify-center gap-1.5 shadow-lg shadow-emerald-500/10"
+                    className={buttonClass('primary')}
                   >
-                    <CheckCircle className="h-3.5 w-3.5" /> Enviar a Cierre
+                    <CheckCircle className="h-4 w-4" aria-hidden="true" /> Enviar a cierre
                   </button>
                 </div>
 
-                <div className="border-t border-slate-850/60 pt-3 flex justify-between items-center gap-2">
-                  <span className="text-[10px] font-mono text-slate-500 leading-tight">
+                <div className="border-t border-line pt-3 flex justify-between items-center gap-2">
+                  <span className="text-xs text-ink-muted leading-tight">
                     ¿La documentación técnica tiene errores o faltan fotos?
                   </span>
                   
                   <button
                     onClick={() => openDevolutionModal(activeOt)}
                     disabled={activeOt.estado === 'Cerrada' || activeOt.estado === 'Devuelta a ejecución'}
-                    className="py-1.5 px-3 rounded-lg bg-rose-500/10 hover:bg-rose-500 text-rose-400 hover:text-slate-950 font-black text-[10px] font-mono border border-rose-500/20 transition-all flex items-center gap-1.5 shrink-0"
+                    className={buttonClass('danger', 'sm', 'shrink-0')}
                   >
-                    <ArrowLeftRight className="h-3.5 w-3.5" /> Devolver a Terreno
+                    <ArrowLeftRight className="h-4 w-4" aria-hidden="true" /> Devolver a terreno
                   </button>
                 </div>
               </div>
 
               {/* DRAFT PREVIEW HEADER */}
               <div className="flex justify-between items-center">
-                <span className="text-xs font-mono font-black text-slate-300 uppercase tracking-widest flex items-center gap-1.5">
-                  <Eye className="h-4 w-4 text-emerald-400" /> Preview del Reporte O&amp;M (A4)
+                <span className="text-xs font-semibold text-ink flex items-center gap-1.5">
+                  <Eye className="h-4 w-4 text-ink-muted" aria-hidden="true" /> Vista previa del informe (A4)
                 </span>
-                <span className="bg-slate-950 text-slate-500 text-[9px] font-mono px-2 py-0.5 rounded border border-slate-900">
-                  Estado Doc: <span className="text-emerald-400 font-bold">{activeOt.sharepointStatus || 'Pendiente'}</span>
+                <span className="bg-surface-raised text-ink-muted text-xs px-2 py-0.5 rounded border border-line">
+                  Respaldo: <span className="font-semibold text-ink">{activeOt.sharepointStatus || 'Pendiente'}</span>
                 </span>
               </div>
 
@@ -924,27 +881,27 @@ export default function ReportCenter({
                 </div>
 
                 {/* Footer and Security Stamp */}
-                <div className="mt-6 border-t border-slate-300 pt-3 text-[8px] font-mono text-slate-400 flex justify-between items-center">
-                  <span>ORBI OT Center v0.X - Todos los derechos reservados.</span>
+                <div className="mt-6 border-t border-slate-300 pt-3 text-[10px] text-slate-500 flex justify-between items-center">
+                  <span>ORBI O&amp;M Work Center · Informe de cierre de OT</span>
                   <span className="bg-slate-100 text-slate-600 px-2 py-0.5 rounded border border-slate-200">
-                    Certificado SHA-256 Sincronizado
+                    Vista previa
                   </span>
                 </div>
 
               </div>
 
               {/* Extra Document Details (SharePoint Folder Path) */}
-              <div className="bg-slate-900/40 border border-slate-850 p-4 rounded-xl space-y-2">
-                <span className="text-[10px] font-mono text-indigo-400 uppercase font-bold block">
-                  📁 Ruta SharePoint Sincronizada (Virtual):
+              <div className="bg-surface border border-line p-4 rounded-[var(--radius-control)] space-y-2">
+                <span className="text-sm font-semibold text-ink block">
+                  Carpeta de SharePoint (simulada)
                 </span>
-                <p className="text-xs text-slate-300 font-mono bg-slate-950 p-2.5 rounded border border-slate-900 break-all leading-normal">
+                <p className="text-xs font-mono text-ink bg-surface-raised p-2.5 rounded border border-line break-all leading-normal">
                   {activeOt.sharepointPath || `01 - Reportes OT/Planta_${activeOt.plantaNombre}_${activeOt.codigo}_PENDIENTE.pdf`}
                 </p>
                 {activeOt.sharepointFiles && (
                   <div className="space-y-1">
-                    <span className="text-[9px] font-mono text-slate-500 uppercase block">Archivos indexados en el Report Pack:</span>
-                    <ul className="text-[10px] font-mono text-emerald-400 list-disc list-inside pl-1 space-y-0.5">
+                    <span className="text-xs text-ink-muted block">Archivos del informe:</span>
+                    <ul className="text-xs font-mono text-ink list-disc list-inside pl-1 space-y-0.5">
                       {activeOt.sharepointFiles.map((file, i) => (
                         <li key={i}>{file}</li>
                       ))}
@@ -955,8 +912,8 @@ export default function ReportCenter({
 
             </div>
           ) : (
-            <div className="bg-slate-900/20 border border-dashed border-slate-800 rounded-2xl p-12 text-center text-slate-500 font-mono text-xs italic">
-              Seleccione una orden de trabajo de la bandeja de la izquierda para ver su previsualización en formato A4 y realizar acciones de cierre documental.
+            <div className="bg-surface border border-dashed border-line rounded-[var(--radius-card)] p-12 text-center text-ink-muted text-xs">
+              Selecciona una OT de la bandeja para ver la vista previa del informe y sus acciones de cierre.
             </div>
           )}
         </div>
@@ -965,22 +922,22 @@ export default function ReportCenter({
 
       {/* 4. DEVOLUTION TO TERRAIN MODAL/OVERLAY */}
       {devolvingOt && (
-        <div className="fixed inset-0 bg-slate-950/75 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <div className="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-lg shadow-2xl overflow-hidden animate-scale-up font-mono text-xs text-slate-300">
+        <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
+          <div className="bg-surface border border-line rounded-[var(--radius-card)] w-full max-w-lg shadow-2xl overflow-hidden animate-scale-up text-sm text-ink">
             
             {/* Modal Header */}
-            <div className="bg-slate-950 p-5 border-b border-slate-850 flex justify-between items-center">
+            <div className="bg-surface-raised p-5 border-b border-line flex justify-between items-center">
               <div>
-                <span className="text-[10px] font-mono text-rose-400 bg-rose-500/10 px-2 py-0.5 rounded border border-rose-500/20 uppercase tracking-wider font-bold">
-                  Devolver a Ejecución
+                <span className="text-xs text-danger bg-danger/10 px-2 py-0.5 rounded border border-danger/20 font-bold">
+                  Devolver a ejecución
                 </span>
-                <h3 className="text-sm font-black text-white mt-1">
-                  Rechazo de Reporte Documental de {devolvingOt.codigo}
+                <h3 className="text-sm font-semibold text-ink mt-1">
+                  Devolver la OT {devolvingOt.codigo} a terreno
                 </h3>
               </div>
               <button
                 onClick={() => setDevolvingOt(null)}
-                className="text-slate-400 hover:text-white p-1 rounded-lg border border-slate-800 hover:bg-slate-900"
+                className="text-ink-muted hover:text-ink p-1 rounded-lg border border-line hover:bg-surface"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -990,11 +947,11 @@ export default function ReportCenter({
             <div className="p-6 space-y-4">
               
               <div className="space-y-1.5">
-                <label className="text-[10px] text-slate-400 uppercase font-bold">1. Motivo Principal del Rechazo:</label>
+                <label className="block text-xs font-medium text-ink-muted">Motivo principal</label>
                 <select
                   value={motivoDevolucion}
                   onChange={(e) => setMotivoDevolucion(e.target.value)}
-                  className="w-full bg-slate-950 border border-slate-800 rounded-lg p-2.5 text-xs text-white focus:border-emerald-500 outline-none"
+                  className={inputClass}
                 >
                   <option value="Evidencia insuficiente">Evidencia fotográfica insuficiente o borrosa</option>
                   <option value="Checklist incompleto">Checklist técnico de campo incompleto</option>
@@ -1006,51 +963,51 @@ export default function ReportCenter({
               </div>
 
               <div className="space-y-1.5">
-                <label className="text-[10px] text-slate-400 uppercase font-bold">2. Comentarios y Justificación del Supervisor:</label>
+                <label className="block text-xs font-medium text-ink-muted">Qué debe corregir el técnico</label>
                 <textarea
                   rows={3}
                   placeholder="Escriba comentarios claros para el técnico en terreno sobre qué debe corregir..."
                   value={comentarioDevolucion}
                   onChange={(e) => setComentarioDevolucion(e.target.value)}
-                  className="w-full bg-slate-950 border border-slate-800 rounded-lg p-2.5 text-xs text-white focus:border-emerald-500 outline-none resize-none"
+                  className={textareaClass}
                 ></textarea>
               </div>
 
               <div className="space-y-1.5">
-                <label className="text-[10px] text-slate-400 uppercase font-bold">3. Elementos Faltantes Específicos:</label>
+                <label className="block text-xs font-medium text-ink-muted">Elementos que faltan</label>
                 <input
                   type="text"
                   placeholder="Ej: Foto 'Después' de filtros limpios en Inversor INV-02"
                   value={detallesFaltantes}
                   onChange={(e) => setDetallesFaltantes(e.target.value)}
-                  className="w-full bg-slate-950 border border-slate-800 rounded-lg p-2.5 text-xs text-white focus:border-emerald-500 outline-none"
+                  className={inputClass}
                 />
               </div>
 
               {/* Informative warning */}
-              <div className="bg-rose-500/10 border border-rose-500/20 p-3 rounded-lg flex items-start gap-2 text-[11px] text-rose-400">
-                <AlertTriangle className="h-4.5 w-4.5 shrink-0 mt-0.5 animate-pulse" />
+              <div className="bg-danger/10 border border-danger/20 p-3 rounded-lg flex items-start gap-2 text-sm text-ink">
+                <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5 text-danger" aria-hidden="true" />
                 <p>
-                  <strong>ATENCIÓN:</strong> Al confirmar, la OT cambiará de estado a <strong>"Devuelta a ejecución"</strong>. El técnico Víctor León verá instantáneamente las correcciones indicadas en su sección de Pendientes en "Mi Agenda Técnica".
+                  Al confirmar, la OT pasa a <strong>Devuelta a ejecución</strong> y el técnico responsable ve las correcciones en su bandeja de terreno.
                 </p>
               </div>
 
             </div>
 
             {/* Modal Footer */}
-            <div className="bg-slate-950 p-4 border-t border-slate-850 flex gap-3">
+            <div className="bg-surface-raised p-4 border-t border-line flex gap-3">
               <button
                 onClick={() => setDevolvingOt(null)}
-                className="flex-1 py-2 rounded-lg border border-slate-800 hover:bg-slate-900 text-slate-400 text-xs font-mono transition-colors"
+                className={buttonClass('ghost', 'md', 'flex-1')}
               >
                 Cancelar
               </button>
               
               <button
                 onClick={handleDevolveConfirm}
-                className="flex-1 py-2 rounded-lg bg-rose-500 hover:bg-rose-600 text-slate-950 font-black text-xs font-mono transition-all flex items-center justify-center gap-1 shadow-lg shadow-rose-500/10"
+                className={buttonClass('danger', 'md', 'flex-1')}
               >
-                <Send className="h-4 w-4" /> Devolver a Terreno
+                <Send className="h-4 w-4" aria-hidden="true" /> Devolver a terreno
               </button>
             </div>
 

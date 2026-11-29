@@ -1,3 +1,5 @@
+import Button from './ui/Button';
+import Tabs from './ui/Tabs';
 import React, { useState, useEffect } from 'react';
 import { notify } from './Toaster';
 import { 
@@ -751,105 +753,53 @@ export default function OMInventory({
   return (
     <div className="space-y-6">
       
-      {/* HEADER SECTION WITH TITLE AND MAIN CONTROLS */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-slate-900/60 p-4 rounded-xl border border-slate-800/80">
-        <div className="flex items-center gap-3">
-          <div className="h-10 w-10 rounded-lg bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center text-emerald-400">
-            <Boxes className="h-5 w-5" />
-          </div>
-          <div>
-            <h2 className="text-sm font-black text-white font-mono tracking-tight flex items-center gap-2">
-              ORBI Inventario O&M <span className="text-[10px] bg-emerald-500/20 text-emerald-400 px-2 py-0.5 rounded font-mono font-bold">BAJO MOVIMIENTO</span>
-            </h2>
-            <p className="text-[10px] text-slate-500 leading-normal max-w-xl">
-              Control simplificado de repuestos e insumos de plantas solares de mantenimiento. Sincronizado automáticamente con OTs correctivas y ajustes Excel.
-            </p>
-          </div>
+      {/* ENCABEZADO DE SECCIÓN (la página ya tiene título: Órdenes de trabajo) */}
+      <div className="flex flex-col items-start justify-between gap-4 lg:flex-row lg:items-end">
+        <div className="min-w-0">
+          <h2 className="text-lg font-semibold text-ink">Inventario O&amp;M por planta</h2>
+          <p className="mt-1 max-w-3xl text-sm text-ink-muted">
+            Repuestos e insumos de cada planta, sus movimientos y alertas de stock. Los consumos de las OTs correctivas descuentan de la planta de la OT.
+          </p>
         </div>
 
-        {/* TOP BUTTONS */}
         <div className="flex flex-wrap items-center gap-2">
-          <button
+          <Button
+            variant="ghost"
+            icon={<RefreshCw />}
             onClick={handleAutoSyncCorrectives}
-            className="px-3 py-1.5 bg-slate-950 hover:bg-slate-900 border border-slate-850 rounded-lg text-[10px] font-mono font-bold text-slate-300 flex items-center gap-1.5 transition-colors"
-            title="Escanea OTs correctivas para detectar consumos no registrados en inventario"
+            title="Busca consumos de repuestos en OTs correctivas que aún no están en el inventario"
           >
-            <RefreshCw className="h-3.5 w-3.5 text-emerald-400" /> Sincronizar OTs Correctivas
-          </button>
-          
-          <button
+            Revisar consumos de correctivas
+          </Button>
+          <Button
+            icon={<ArrowRightLeft />}
             onClick={() => {
-              // Pre-fill select options for manual movement
-              if(inventory.length > 0) {
+              if (inventory.length > 0) {
                 setNewMovement(prev => ({ ...prev, itemCodigo: inventory[0].codigo }));
               }
               setIsManualMovementModalOpen(true);
             }}
-            className="px-3 py-1.5 bg-indigo-500/10 hover:bg-indigo-500/20 border border-indigo-500/20 rounded-lg text-[10px] font-mono font-bold text-indigo-400 flex items-center gap-1.5 transition-colors"
           >
-            <ArrowRightLeft className="h-3.5 w-3.5" /> Registrar Movimiento
-          </button>
-
-          <button
-            onClick={() => setIsNewItemModalOpen(true)}
-            className="px-3 py-1.5 bg-emerald-500 hover:bg-emerald-600 rounded-lg text-[10px] font-mono font-bold text-slate-950 flex items-center gap-1.5 transition-colors"
-          >
-            <PlusCircle className="h-3.5 w-3.5" /> Agregar Repuesto Catalogado
-          </button>
+            Registrar movimiento
+          </Button>
+          <Button variant="primary" icon={<PlusCircle />} onClick={() => setIsNewItemModalOpen(true)}>
+            Agregar repuesto
+          </Button>
         </div>
       </div>
 
-      {/* TABS NAVIGATION */}
-      <div className="flex gap-2 border-b border-slate-900 pb-2">
-        <button
-          onClick={() => setActiveTab('stock')}
-          className={`px-4 py-2 rounded-lg text-xs font-mono font-bold transition-all flex items-center gap-1.5 ${
-            activeTab === 'stock'
-              ? 'bg-slate-900 text-emerald-400 border border-slate-800'
-              : 'text-slate-400 hover:text-white'
-          }`}
-        >
-          <Database className="h-4 w-4" /> Stock por Planta
-        </button>
-
-        <button
-          onClick={() => setActiveTab('movements')}
-          className={`px-4 py-2 rounded-lg text-xs font-mono font-bold transition-all flex items-center gap-1.5 ${
-            activeTab === 'movements'
-              ? 'bg-slate-900 text-emerald-400 border border-slate-800'
-              : 'text-slate-400 hover:text-white'
-          }`}
-        >
-          <ArrowRightLeft className="h-4 w-4" /> Registro de Movimientos ({movements.length})
-        </button>
-
-        <button
-          onClick={() => setActiveTab('alerts')}
-          className={`px-4 py-2 rounded-lg text-xs font-mono font-bold transition-all flex items-center gap-1.5 relative ${
-            activeTab === 'alerts'
-              ? 'bg-slate-900 text-emerald-400 border border-slate-800'
-              : 'text-slate-400 hover:text-white'
-          }`}
-        >
-          <AlertTriangle className="h-4 w-4" /> Alertas del Ecosistema
-          {activeAlerts.length > 0 && (
-            <span className="absolute -top-1 -right-1 flex h-4 w-4 items-center justify-center rounded-full bg-rose-500 text-[8px] font-bold text-white">
-              {activeAlerts.length}
-            </span>
-          )}
-        </button>
-
-        <button
-          onClick={() => setActiveTab('excel')}
-          className={`px-4 py-2 rounded-lg text-xs font-mono font-bold transition-all flex items-center gap-1.5 ${
-            activeTab === 'excel'
-              ? 'bg-slate-900 text-emerald-400 border border-slate-800'
-              : 'text-slate-400 hover:text-white'
-          }`}
-        >
-          <FileSpreadsheet className="h-4 w-4" /> Importación Excel Mensual
-        </button>
-      </div>
+      <Tabs
+        ariaLabel="Secciones del inventario"
+        idPrefix="inventario"
+        value={activeTab}
+        onChange={setActiveTab}
+        tabs={[
+          { id: 'stock', label: 'Stock por planta', icon: <Database /> },
+          { id: 'movements', label: 'Movimientos', icon: <ArrowRightLeft />, count: movements.length },
+          { id: 'alerts', label: 'Alertas', icon: <AlertTriangle />, count: activeAlerts.length, alerta: true },
+          { id: 'excel', label: 'Conciliación mensual (Excel)', icon: <FileSpreadsheet /> },
+        ]}
+      />
 
       {/* TAB CONTENT: STOCK POR PLANTA */}
       {activeTab === 'stock' && (
@@ -857,17 +807,15 @@ export default function OMInventory({
           
           {/* QUICK ALERTS TICKER */}
           {activeAlerts.filter(a => a.severity === 'high').length > 0 && (
-            <div className="bg-rose-500/5 border border-rose-500/20 p-3 rounded-xl flex items-center justify-between gap-3 animate-fade-in">
-              <div className="flex items-center gap-2 text-rose-400">
-                <AlertTriangle className="h-4 w-4 shrink-0" />
-                <span className="text-[10px] font-mono font-bold uppercase">Alertas Críticas de Disponibilidad:</span>
-                <marquee className="text-xs text-rose-200/90 w-full max-w-2xl font-sans" scrollamount="3">
-                  {activeAlerts.filter(a => a.severity === 'high').map(a => `${a.title} — ${a.desc}`).join(' | ')}
-                </marquee>
+            <div className="bg-danger/5 border border-danger/20 p-3 rounded-[var(--radius-control)] flex items-center justify-between gap-3 animate-fade-in">
+              <div className="flex min-w-0 flex-1 items-center gap-2">
+                <AlertTriangle className="h-4 w-4 shrink-0 text-danger" aria-hidden="true" />
+                <span className="shrink-0 text-sm font-semibold text-danger">{activeAlerts.filter(a => a.severity === 'high').length} alertas críticas:</span>
+                <span className="min-w-0 truncate text-sm text-ink" title={activeAlerts.filter(a => a.severity === 'high').map(a => a.title).join(' · ')}>{activeAlerts.filter(a => a.severity === 'high').map(a => a.title).join(' · ')}</span>
               </div>
               <button 
                 onClick={() => setActiveTab('alerts')}
-                className="text-[9px] font-mono font-bold text-rose-400 hover:underline shrink-0"
+                className="text-xs font-bold text-danger hover:underline shrink-0"
               >
                 Ver Alertas
               </button>
@@ -875,24 +823,24 @@ export default function OMInventory({
           )}
 
           {/* FILTERS BAR */}
-          <div className="grid grid-cols-1 md:grid-cols-4 gap-4 bg-slate-900/40 p-4 rounded-xl border border-slate-900">
+          <div className="grid grid-cols-1 md:grid-cols-4 gap-4 bg-surface p-4 rounded-[var(--radius-control)] border border-line">
             <div className="relative">
-              <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-500" />
+              <Search className="absolute left-3 top-2.5 h-4 w-4 text-ink-muted" />
               <input
                 type="text"
                 placeholder="Buscar por código, repuesto, proveedor..."
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
-                className="w-full bg-slate-950 border border-slate-800 rounded-lg py-2 pl-9 pr-4 text-xs text-white focus:border-emerald-500/50 outline-none"
+                className="w-full bg-surface-raised border border-line rounded-lg py-2 pl-9 pr-4 text-xs text-ink focus:border-ok/50 outline-none"
               />
             </div>
 
             <div>
-              <label className="text-[9px] font-mono text-slate-500 uppercase font-black block mb-1">Filtrar Planta</label>
+              <label className="text-xs text-ink-muted font-semibold block mb-1">Filtrar Planta</label>
               <select
                 value={selectedPlanta}
                 onChange={(e) => setSelectedPlanta(e.target.value)}
-                className="w-full bg-slate-950 border border-slate-800 rounded-lg p-2 text-xs text-white focus:border-emerald-500 outline-none"
+                className="w-full bg-surface-raised border border-line rounded-lg p-2 text-xs text-ink focus:border-accent outline-none"
               >
                 <option value="Todas">Todas las Plantas</option>
                 {plantas.map(p => (
@@ -902,11 +850,11 @@ export default function OMInventory({
             </div>
 
             <div>
-              <label className="text-[9px] font-mono text-slate-500 uppercase font-black block mb-1">Filtrar Categoría</label>
+              <label className="text-xs text-ink-muted font-semibold block mb-1">Filtrar Categoría</label>
               <select
                 value={selectedCategoria}
                 onChange={(e) => setSelectedCategoria(e.target.value)}
-                className="w-full bg-slate-950 border border-slate-800 rounded-lg p-2 text-xs text-white focus:border-emerald-500 outline-none"
+                className="w-full bg-surface-raised border border-line rounded-lg p-2 text-xs text-ink focus:border-accent outline-none"
               >
                 <option value="Todas">Todas las Categorías</option>
                 <option value="Inversores">Inversores</option>
@@ -923,31 +871,31 @@ export default function OMInventory({
 
             <div className="flex items-end">
               <div className="text-right w-full">
-                <span className="text-[10px] font-mono text-slate-500 block">TOTAL FILTRADO:</span>
-                <span className="text-sm font-black text-white font-mono">{filteredInventory.length} ítems</span>
+                <span className="text-xs text-ink-muted block">Total filtrado</span>
+                <span className="text-sm font-semibold text-ink">{filteredInventory.length} ítems</span>
               </div>
             </div>
           </div>
 
           {/* STOCK GRID */}
-          <div className="bg-slate-900/20 border border-slate-900 rounded-xl overflow-hidden">
-            <table className="w-full text-left text-xs font-mono">
-              <thead className="bg-slate-950/80 border-b border-slate-900 text-slate-400">
+          <div className="bg-surface border border-line rounded-[var(--radius-control)] overflow-hidden">
+            <table className="w-full text-left text-xs">
+              <thead className="bg-surface-raised border-b border-line text-ink-muted">
                 <tr>
-                  <th className="p-3 text-[10px] uppercase font-bold tracking-wider">Código / Repuesto</th>
-                  <th className="p-3 text-[10px] uppercase font-bold tracking-wider">Planta</th>
-                  <th className="p-3 text-[10px] uppercase font-bold tracking-wider">Categoría / Ubicación</th>
-                  <th className="p-3 text-[10px] uppercase font-bold tracking-wider text-center">Stock Actual</th>
-                  <th className="p-3 text-[10px] uppercase font-bold tracking-wider text-center">Mínimo</th>
-                  <th className="p-3 text-[10px] uppercase font-bold tracking-wider text-center">Criticidad</th>
-                  <th className="p-3 text-[10px] uppercase font-bold tracking-wider text-right">Actualizado</th>
-                  <th className="p-3 text-[10px] uppercase font-bold tracking-wider text-center">Estado</th>
+                  <th className="p-3 text-xs font-bold">Código / Repuesto</th>
+                  <th className="p-3 text-xs font-bold">Planta</th>
+                  <th className="p-3 text-xs font-bold">Categoría / Ubicación</th>
+                  <th className="p-3 text-xs font-bold text-center">Stock Actual</th>
+                  <th className="p-3 text-xs font-bold text-center">Mínimo</th>
+                  <th className="p-3 text-xs font-bold text-center">Criticidad</th>
+                  <th className="p-3 text-xs font-bold text-right">Actualizado</th>
+                  <th className="p-3 text-xs font-bold text-center">Estado</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-900">
+              <tbody className="divide-y divide-line">
                 {filteredInventory.length === 0 ? (
                   <tr>
-                    <td colSpan={8} className="p-8 text-center text-slate-500 italic">
+                    <td colSpan={8} className="p-8 text-center text-ink-muted">
                       No se encontraron repuestos catalogados con los filtros seleccionados.
                     </td>
                   </tr>
@@ -956,58 +904,58 @@ export default function OMInventory({
                     // Styles for states
                     const stateStyles = 
                       item.estado === 'Disponible' 
-                        ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20' 
+                        ? 'bg-ok/10 text-ok border-ok/20' 
                         : item.estado === 'Bajo Mínimo' 
-                          ? 'bg-amber-500/10 text-amber-400 border-amber-500/20' 
-                          : 'bg-rose-500/10 text-rose-400 border-rose-500/20';
+                          ? 'bg-warn/10 text-warn border-warn/20' 
+                          : 'bg-danger/10 text-danger border-danger/20';
 
                     const critStyles = 
                       item.criticidad === 'Crítica' 
-                        ? 'bg-rose-500/10 text-rose-400 border border-rose-500/25 font-bold'
+                        ? 'bg-danger/10 text-danger border border-danger/25 font-bold'
                         : item.criticidad === 'Alta' 
-                          ? 'bg-amber-500/10 text-amber-400' 
-                          : 'bg-slate-950 text-slate-400';
+                          ? 'bg-warn/10 text-warn' 
+                          : 'bg-surface-raised text-ink-muted';
 
                     return (
-                      <tr key={item.id} className="hover:bg-slate-900/35 transition-colors">
+                      <tr key={item.id} className="hover:bg-surface transition-colors">
                         <td className="p-3">
-                          <div className="font-bold text-white text-[11px]">{item.codigo}</div>
-                          <div className="text-[10px] text-slate-400 max-w-[280px] truncate">{item.descripcion}</div>
+                          <div className="font-bold text-ink text-xs">{item.codigo}</div>
+                          <div className="text-xs text-ink-muted max-w-[280px] truncate">{item.descripcion}</div>
                         </td>
                         <td className="p-3">
                           <span className="flex items-center gap-1">
-                            <Building className="h-3 w-3 text-slate-500" />
-                            <span className="text-slate-300 font-bold text-[11px]">{item.plantaNombre}</span>
+                            <Building className="h-3 w-3 text-ink-muted" />
+                            <span className="text-ink font-bold text-xs">{item.plantaNombre}</span>
                           </span>
                         </td>
                         <td className="p-3">
-                          <div className="text-slate-300 text-[10px]">{item.categoria}</div>
-                          <div className="text-[9px] text-slate-500 truncate max-w-[200px]">{item.bodegaUbicacion}</div>
+                          <div className="text-ink text-xs">{item.categoria}</div>
+                          <div className="text-xs text-ink-muted truncate max-w-[200px]">{item.bodegaUbicacion}</div>
                         </td>
                         <td className="p-3 text-center">
-                          <span className={`text-xs font-black px-2 py-1 rounded font-mono ${
+                          <span className={`text-xs font-semibold px-2 py-1 rounded ${
                             item.stockActual === 0 
-                              ? 'text-rose-400 bg-rose-500/5' 
+                              ? 'text-danger bg-danger/5' 
                               : item.stockActual <= item.stockMinimo 
-                                ? 'text-amber-400 bg-amber-500/5' 
-                                : 'text-emerald-400'
+                                ? 'text-warn bg-warn/5' 
+                                : 'text-ok'
                           }`}>
-                            {item.stockActual} <span className="text-[9px] font-normal text-slate-500">{item.unidad}</span>
+                            {item.stockActual} <span className="text-xs font-normal text-ink-muted">{item.unidad}</span>
                           </span>
                         </td>
-                        <td className="p-3 text-center text-slate-400">
+                        <td className="p-3 text-center text-ink-muted">
                           {item.stockMinimo} {item.unidad}
                         </td>
                         <td className="p-3 text-center">
-                          <span className={`text-[9px] px-2 py-0.5 rounded ${critStyles}`}>
+                          <span className={`text-xs px-2 py-0.5 rounded ${critStyles}`}>
                             {item.criticidad}
                           </span>
                         </td>
-                        <td className="p-3 text-right text-[10px] text-slate-500">
+                        <td className="p-3 text-right text-xs text-ink-muted">
                           {item.ultimaActualizacion}
                         </td>
                         <td className="p-3 text-center">
-                          <span className={`text-[9px] px-2 py-1 rounded border ${stateStyles}`}>
+                          <span className={`whitespace-nowrap text-xs px-2 py-1 rounded border ${stateStyles}`}>
                             {item.estado}
                           </span>
                         </td>
@@ -1026,34 +974,34 @@ export default function OMInventory({
       {activeTab === 'movements' && (
         <div className="space-y-4">
           
-          <div className="flex items-center justify-between bg-slate-900/40 p-4 rounded-xl border border-slate-900">
+          <div className="flex items-center justify-between bg-surface p-4 rounded-[var(--radius-control)] border border-line">
             <div>
-              <span className="text-[10px] font-mono text-slate-500 uppercase font-black block">Trazabilidad de Consumos & Entradas</span>
-              <p className="text-xs text-slate-300">Detalle cronológico de todos los movimientos de repuestos registrados en el sistema de O&M.</p>
+              <span className="text-xs text-ink-muted font-semibold block">Trazabilidad de Consumos & Entradas</span>
+              <p className="text-xs text-ink">Detalle cronológico de todos los movimientos de repuestos registrados en el sistema de O&M.</p>
             </div>
             <div className="text-right">
-              <span className="text-[10px] font-mono text-slate-500 block">TOTAL REGISTRADOS:</span>
-              <span className="text-sm font-black text-white font-mono">{movements.length} transacciones</span>
+              <span className="text-xs text-ink-muted block">Total registrados</span>
+              <span className="text-sm font-semibold text-ink">{movements.length} transacciones</span>
             </div>
           </div>
 
-          <div className="bg-slate-900/20 border border-slate-900 rounded-xl overflow-hidden">
-            <table className="w-full text-left text-xs font-mono">
-              <thead className="bg-slate-950/80 border-b border-slate-900 text-slate-400">
+          <div className="bg-surface border border-line rounded-[var(--radius-control)] overflow-hidden">
+            <table className="w-full text-left text-xs">
+              <thead className="bg-surface-raised border-b border-line text-ink-muted">
                 <tr>
-                  <th className="p-3 text-[10px] uppercase font-bold tracking-wider">Fecha / ID Mov</th>
-                  <th className="p-3 text-[10px] uppercase font-bold tracking-wider">Repuesto / Item</th>
-                  <th className="p-3 text-[10px] uppercase font-bold tracking-wider">Planta</th>
-                  <th className="p-3 text-[10px] uppercase font-bold tracking-wider text-center">Tipo Movimiento</th>
-                  <th className="p-3 text-[10px] uppercase font-bold tracking-wider text-center">Cantidad</th>
-                  <th className="p-3 text-[10px] uppercase font-bold tracking-wider text-center">Stock Traza</th>
-                  <th className="p-3 text-[10px] uppercase font-bold tracking-wider">Detalle / OT Asociada</th>
+                  <th className="p-3 text-xs font-bold">Fecha / ID Mov</th>
+                  <th className="p-3 text-xs font-bold">Repuesto / Item</th>
+                  <th className="p-3 text-xs font-bold">Planta</th>
+                  <th className="p-3 text-xs font-bold text-center">Tipo Movimiento</th>
+                  <th className="p-3 text-xs font-bold text-center">Cantidad</th>
+                  <th className="p-3 text-xs font-bold text-center">Stock Traza</th>
+                  <th className="p-3 text-xs font-bold">Detalle / OT Asociada</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-900">
+              <tbody className="divide-y divide-line">
                 {movements.length === 0 ? (
                   <tr>
-                    <td colSpan={7} className="p-8 text-center text-slate-500 italic">
+                    <td colSpan={7} className="p-8 text-center text-ink-muted">
                       No se han registrado movimientos de inventario en este período.
                     </td>
                   </tr>
@@ -1062,57 +1010,57 @@ export default function OMInventory({
                     // Type styling
                     const typeColors = 
                       mov.tipoMovimiento === 'Consumo por OT' 
-                        ? 'text-rose-400 bg-rose-500/5 border-rose-500/10' 
+                        ? 'text-danger bg-danger/5 border-danger/10' 
                         : mov.tipoMovimiento === 'Ingreso de repuesto'
-                          ? 'text-emerald-400 bg-emerald-500/5 border-emerald-500/10'
+                          ? 'text-ok bg-ok/5 border-ok/10'
                           : mov.tipoMovimiento === 'Traslado entre plantas'
-                            ? 'text-indigo-400 bg-indigo-500/5 border-indigo-500/10'
-                            : 'text-amber-400 bg-amber-500/5 border-amber-500/10';
+                            ? 'text-info bg-info/5 border-info/10'
+                            : 'text-warn bg-warn/5 border-warn/10';
 
                     return (
-                      <tr key={mov.id} className="hover:bg-slate-900/35 transition-colors">
+                      <tr key={mov.id} className="hover:bg-surface transition-colors">
                         <td className="p-3">
-                          <div className="font-bold text-white text-[11px]">{mov.fecha}</div>
-                          <div className="text-[9px] text-slate-500">{mov.id}</div>
+                          <div className="font-bold text-ink text-xs">{mov.fecha}</div>
+                          <div className="text-xs text-ink-muted">{mov.id}</div>
                         </td>
                         <td className="p-3">
-                          <div className="font-bold text-slate-300 text-[11px]">{mov.itemCodigo}</div>
-                          <div className="text-[10px] text-slate-500 truncate max-w-[220px]">{mov.itemDescripcion}</div>
+                          <div className="font-bold text-ink text-xs">{mov.itemCodigo}</div>
+                          <div className="text-xs text-ink-muted truncate max-w-[220px]">{mov.itemDescripcion}</div>
                         </td>
                         <td className="p-3">
-                          <span className="text-slate-300 font-bold text-[11px]">{mov.plantaNombre}</span>
+                          <span className="text-ink font-bold text-xs">{mov.plantaNombre}</span>
                         </td>
                         <td className="p-3 text-center">
-                          <span className={`text-[9px] px-2 py-1 rounded border ${typeColors}`}>
+                          <span className={`text-xs px-2 py-1 rounded border ${typeColors}`}>
                             {mov.tipoMovimiento}
                           </span>
                         </td>
-                        <td className="p-3 text-center font-bold text-white">
+                        <td className="p-3 text-center font-bold text-ink">
                           {mov.tipoMovimiento === 'Consumo por OT' || mov.tipoMovimiento === 'Baja por daño' || mov.tipoMovimiento === 'Traslado entre plantas' ? '-' : '+'}{mov.cantidad}
                         </td>
-                        <td className="p-3 text-center text-[10px] text-slate-500">
-                          {mov.stockAnterior} → <span className="text-slate-300 font-bold">{mov.stockFinal}</span>
+                        <td className="p-3 text-center text-xs text-ink-muted">
+                          {mov.stockAnterior} → <span className="text-ink font-bold">{mov.stockFinal}</span>
                         </td>
                         <td className="p-3">
                           {mov.otAsociada ? (
                             <div className="flex items-center gap-1.5 mb-1">
-                              <span className="text-[9px] bg-emerald-500/10 text-emerald-400 px-1.5 py-0.5 rounded border border-emerald-500/20 font-bold">
+                              <span className="text-xs bg-ok/10 text-ok px-1.5 py-0.5 rounded border border-ok/20 font-bold">
                                 OT: {mov.otAsociada}
                               </span>
                               {mov.tecnico && (
-                                <span className="text-[9px] text-slate-400 flex items-center gap-1">
+                                <span className="text-xs text-ink-muted flex items-center gap-1">
                                   <User className="h-2.5 w-2.5" /> {mov.tecnico}
                                 </span>
                               )}
                             </div>
                           ) : (
                             mov.tecnico && (
-                              <div className="text-[9px] text-slate-500 mb-1 flex items-center gap-1">
+                              <div className="text-xs text-ink-muted mb-1 flex items-center gap-1">
                                 <User className="h-2.5 w-2.5" /> Registró: {mov.tecnico}
                               </div>
                             )
                           )}
-                          <div className="text-[10px] text-slate-400 max-w-[320px] truncate" title={mov.observacion}>
+                          <div className="text-xs text-ink-muted max-w-[320px] truncate" title={mov.observacion}>
                             {mov.observacion}
                           </div>
                         </td>
@@ -1131,38 +1079,38 @@ export default function OMInventory({
       {activeTab === 'alerts' && (
         <div className="space-y-4">
           
-          <div className="bg-slate-900/40 p-4 rounded-xl border border-slate-900">
-            <h3 className="text-xs font-mono font-bold text-white uppercase">Tablero de Alertas Tempranas O&M</h3>
-            <p className="text-[11px] text-slate-400">Detección predictiva de quiebres de stock, abandono de actualización documental y discrepancias físicas.</p>
+          <div className="bg-surface p-4 rounded-[var(--radius-control)] border border-line">
+            <h3 className="text-xs font-bold text-ink">Tablero de Alertas Tempranas O&M</h3>
+            <p className="text-xs text-ink-muted">Detección predictiva de quiebres de stock, abandono de actualización documental y discrepancias físicas.</p>
           </div>
 
           {activeAlerts.length === 0 ? (
-            <div className="p-12 text-center bg-slate-900/10 border border-slate-900 rounded-xl">
-              <ShieldCheck className="h-10 w-10 text-emerald-400 mx-auto mb-3" />
-              <h4 className="text-white font-bold text-sm">Ecosistema Seguro & Abastecido</h4>
-              <p className="text-xs text-slate-500 mt-1">No se detectaron alertas operacionales ni desviaciones en los inventarios de las 5 plantas.</p>
+            <div className="p-12 text-center bg-surface border border-line rounded-[var(--radius-control)]">
+              <ShieldCheck className="h-10 w-10 text-ok mx-auto mb-3" />
+              <h4 className="text-ink font-bold text-sm">Sin alertas de inventario</h4>
+              <p className="text-xs text-ink-muted mt-1">No hay stock en cero, bajo el mínimo ni diferencias pendientes en las plantas.</p>
             </div>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               {activeAlerts.map((alert, index) => {
                 const isHigh = alert.severity === 'high';
-                const cardBorder = isHigh ? 'border-rose-500/25 bg-rose-500/5' : 'border-slate-850 bg-slate-900/30';
-                const badgeStyle = isHigh ? 'bg-rose-500/20 text-rose-400 border border-rose-500/30' : 'bg-amber-500/20 text-amber-400 border border-amber-500/30';
+                const cardBorder = isHigh ? 'border-danger/25 bg-danger/5' : 'border-line bg-surface';
+                const badgeStyle = isHigh ? 'bg-danger/20 text-danger border border-danger/30' : 'bg-warn/20 text-warn border border-warn/30';
 
                 return (
-                  <div key={index} className={`p-4 rounded-xl border flex gap-3.5 transition-all hover:scale-101 ${cardBorder}`}>
-                    <div className={`h-8 w-8 rounded-lg flex items-center justify-center shrink-0 ${isHigh ? 'bg-rose-500/10 text-rose-400' : 'bg-amber-500/10 text-amber-400'}`}>
+                  <div key={index} className={`p-4 rounded-[var(--radius-control)] border flex gap-3.5 transition-all hover:scale-101 ${cardBorder}`}>
+                    <div className={`h-8 w-8 rounded-lg flex items-center justify-center shrink-0 ${isHigh ? 'bg-danger/10 text-danger' : 'bg-warn/10 text-warn'}`}>
                       <AlertTriangle className="h-4 w-4" />
                     </div>
                     <div className="space-y-1">
                       <div className="flex items-center gap-2">
-                        <span className={`text-[8px] font-mono font-bold tracking-wider uppercase px-2 py-0.5 rounded ${badgeStyle}`}>
+                        <span className={`text-xs font-bold px-2 py-0.5 rounded ${badgeStyle}`}>
                           {isHigh ? 'Crítica' : 'Precaución'}
                         </span>
-                        <span className="text-[9px] font-mono text-slate-500">ID: {alert.type}</span>
+                        <span className="text-xs text-ink-muted">ID: {alert.type}</span>
                       </div>
-                      <h4 className="text-xs font-bold text-white font-mono">{alert.title}</h4>
-                      <p className="text-[10px] text-slate-400 leading-normal">{alert.desc}</p>
+                      <h4 className="text-xs font-bold text-ink">{alert.title}</h4>
+                      <p className="text-xs text-ink-muted leading-normal">{alert.desc}</p>
                     </div>
                   </div>
                 );
@@ -1175,26 +1123,26 @@ export default function OMInventory({
 
       {/* TAB CONTENT: IMPORTACIÓN EXCEL MOCK */}
       {activeTab === 'excel' && (
-        <div className="bg-slate-900/20 border border-slate-900 rounded-xl p-6 space-y-6">
+        <div className="bg-surface border border-line rounded-[var(--radius-control)] p-6 space-y-6">
           
           {/* HEADER DEL WIZARD */}
-          <div className="border-b border-slate-850 pb-4 flex justify-between items-center">
+          <div className="border-b border-line pb-4 flex justify-between items-center">
             <div>
-              <h3 className="text-xs font-mono font-black text-white uppercase flex items-center gap-2">
-                <FileSpreadsheet className="h-4 w-4 text-emerald-400" /> Conciliación Mensual por Carga Excel
+              <h3 className="text-xs font-semibold text-ink flex items-center gap-2">
+                <FileSpreadsheet className="h-4 w-4 text-ok" /> Conciliación Mensual por Carga Excel
               </h3>
-              <p className="text-[10px] text-slate-500">Permite simular la subida mensual del consolidado de bodega O&M para cotejar y actualizar stock físico.</p>
+              <p className="text-xs text-ink-muted">Permite simular la subida mensual del consolidado de bodega O&M para cotejar y actualizar stock físico.</p>
             </div>
             
             {/* STEPS INDICATOR */}
-            <div className="flex items-center gap-2 font-mono text-[10px]">
-              <span className={`px-2 py-0.5 rounded ${excelStep === 1 ? 'bg-emerald-500 text-slate-950 font-bold' : 'bg-slate-950 text-slate-500'}`}>1. Carga</span>
-              <ChevronRight className="h-3 w-3 text-slate-600" />
-              <span className={`px-2 py-0.5 rounded ${excelStep === 2 ? 'bg-emerald-500 text-slate-950 font-bold' : 'bg-slate-950 text-slate-500'}`}>2. Mapeo</span>
-              <ChevronRight className="h-3 w-3 text-slate-600" />
-              <span className={`px-2 py-0.5 rounded ${excelStep === 3 ? 'bg-emerald-500 text-slate-950 font-bold' : 'bg-slate-950 text-slate-500'}`}>3. Análisis</span>
-              <ChevronRight className="h-3 w-3 text-slate-600" />
-              <span className={`px-2 py-0.5 rounded ${excelStep === 4 ? 'bg-emerald-500 text-slate-950 font-bold' : 'bg-slate-950 text-slate-500'}`}>4. Aplicado</span>
+            <div className="flex items-center gap-2 text-xs">
+              <span className={`px-2 py-0.5 rounded ${excelStep === 1 ? 'bg-accent-strong text-slate-950 font-bold' : 'bg-surface-raised text-ink-muted'}`}>1. Carga</span>
+              <ChevronRight className="h-3 w-3 text-ink-muted" />
+              <span className={`px-2 py-0.5 rounded ${excelStep === 2 ? 'bg-accent-strong text-slate-950 font-bold' : 'bg-surface-raised text-ink-muted'}`}>2. Mapeo</span>
+              <ChevronRight className="h-3 w-3 text-ink-muted" />
+              <span className={`px-2 py-0.5 rounded ${excelStep === 3 ? 'bg-accent-strong text-slate-950 font-bold' : 'bg-surface-raised text-ink-muted'}`}>3. Análisis</span>
+              <ChevronRight className="h-3 w-3 text-ink-muted" />
+              <span className={`px-2 py-0.5 rounded ${excelStep === 4 ? 'bg-accent-strong text-slate-950 font-bold' : 'bg-surface-raised text-ink-muted'}`}>4. Aplicado</span>
             </div>
           </div>
 
@@ -1206,21 +1154,21 @@ export default function OMInventory({
                 onDragOver={handleExcelDrag}
                 onDragLeave={handleExcelDrag}
                 onDrop={handleExcelDrop}
-                className={`border-2 border-dashed rounded-xl p-10 text-center transition-all ${
+                className={`border-2 border-dashed rounded-[var(--radius-control)] p-10 text-center transition-all ${
                   excelDragActive 
-                    ? 'border-emerald-500 bg-emerald-500/5' 
-                    : 'border-slate-800 hover:border-slate-750 bg-slate-950/40'
+                    ? 'border-emerald-500 bg-ok/5' 
+                    : 'border-line hover:border-slate-750 bg-surface-raised'
                 }`}
               >
-                <div className="h-12 w-12 rounded-full bg-slate-900 border border-slate-800 flex items-center justify-center mx-auto mb-4 text-slate-400">
+                <div className="h-12 w-12 rounded-full bg-surface border border-line flex items-center justify-center mx-auto mb-4 text-ink-muted">
                   <Upload className="h-6 w-6" />
                 </div>
-                <h4 className="text-xs font-bold text-white font-mono">Arrastre el consolidado mensual Excel aquí</h4>
-                <p className="text-[10px] text-slate-500 mt-1">Formato soportado: .xlsx, .xls, .csv recopilado por bodegueros en terreno</p>
+                <h4 className="text-xs font-bold text-ink">Arrastre el consolidado mensual Excel aquí</h4>
+                <p className="text-xs text-ink-muted mt-1">Formato soportado: .xlsx, .xls, .csv recopilado por bodegueros en terreno</p>
                 
                 <div className="mt-5">
-                  <label className="px-4 py-2 bg-slate-900 border border-slate-800 hover:bg-slate-850 rounded-lg text-xs font-mono font-bold text-slate-300 cursor-pointer inline-flex items-center gap-1.5">
-                    <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-400" /> Seleccionar Archivo...
+                  <label className="px-4 py-2 bg-surface border border-line hover:bg-surface-raised rounded-lg text-xs font-bold text-ink cursor-pointer inline-flex items-center gap-1.5">
+                    <FileSpreadsheet className="h-3.5 w-3.5 text-ok" /> Seleccionar Archivo...
                     <input 
                       type="file" 
                       accept=".xlsx,.xls,.csv" 
@@ -1232,14 +1180,14 @@ export default function OMInventory({
               </div>
 
               {/* MOCK DOWNLOAD TEMPLATE */}
-              <div className="bg-slate-950 p-4 rounded-xl border border-slate-900/60 flex items-center justify-between">
+              <div className="bg-surface-raised p-4 rounded-[var(--radius-control)] border border-line flex items-center justify-between">
                 <div className="flex items-center gap-2.5">
-                  <div className="h-8 w-8 rounded bg-emerald-500/10 text-emerald-400 flex items-center justify-center">
+                  <div className="h-8 w-8 rounded bg-ok/10 text-ok flex items-center justify-center">
                     <Download className="h-4 w-4" />
                   </div>
                   <div>
-                    <h5 className="text-[11px] font-bold text-white">Plantilla_Inventario_Consolidado_OM.xlsx</h5>
-                    <p className="text-[9px] text-slate-500">Contiene los campos base requeridos para carga sin errores de mapeo.</p>
+                    <h5 className="text-xs font-bold text-ink">Plantilla_Inventario_Consolidado_OM.xlsx</h5>
+                    <p className="text-xs text-ink-muted">Contiene los campos base requeridos para carga sin errores de mapeo.</p>
                   </div>
                 </div>
                 <button 
@@ -1251,7 +1199,7 @@ export default function OMInventory({
                     a.download = 'Plantilla_Inventario_Consolidado_OM.xlsx';
                     a.click();
                   }}
-                  className="px-3 py-1.5 bg-slate-900 hover:bg-slate-850 text-[10px] font-mono text-slate-400 rounded border border-slate-800"
+                  className="px-3 py-1.5 bg-surface hover:bg-surface-raised text-xs text-ink-muted rounded border border-line"
                 >
                   Descargar Plantilla
                 </button>
@@ -1262,57 +1210,57 @@ export default function OMInventory({
           {/* STEP 2: MAPEO DE COLUMNAS */}
           {excelStep === 2 && (
             <div className="space-y-4 animate-fade-in">
-              <div className="p-4 bg-slate-950 rounded-xl border border-slate-900 space-y-3">
-                <h4 className="text-xs font-bold text-white font-mono flex items-center gap-1.5">
-                  <Sparkles className="h-4 w-4 text-emerald-400" /> Inteligencia ORBI: Columnas Detectadas
+              <div className="p-4 bg-surface-raised rounded-[var(--radius-control)] border border-line space-y-3">
+                <h4 className="text-xs font-bold text-ink flex items-center gap-1.5">
+                  <Sparkles className="h-4 w-4 text-ok" /> Inteligencia ORBI: Columnas Detectadas
                 </h4>
-                <p className="text-[10px] text-slate-400">Verifique el emparejamiento automático detectado por el motor de importación.</p>
+                <p className="text-xs text-ink-muted">Verifique el emparejamiento automático detectado por el motor de importación.</p>
                 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2">
                   <div>
-                    <label className="text-[9px] font-mono text-slate-500 uppercase font-black">Código de Ítem</label>
+                    <label className="text-xs text-ink-muted font-semibold">Código de Ítem</label>
                     <select
                       value={excelMapping.codigo}
                       onChange={(e) => setExcelMapping({ ...excelMapping, codigo: e.target.value })}
-                      className="w-full bg-slate-900 border border-slate-800 rounded p-2 text-xs text-white focus:border-emerald-500 outline-none"
+                      className="w-full bg-surface border border-line rounded p-2 text-xs text-ink focus:border-accent outline-none"
                     >
-                      <option value="CODIGO_ITEM">CODIGO_ITEM (Detectado ✓)</option>
+                      <option value="CODIGO_ITEM">CODIGO_ITEM (detectada)</option>
                       <option value="ID_REPUESTO">ID_REPUESTO</option>
                     </select>
                   </div>
 
                   <div>
-                    <label className="text-[9px] font-mono text-slate-500 uppercase font-black">Descripción</label>
+                    <label className="text-xs text-ink-muted font-semibold">Descripción</label>
                     <select
                       value={excelMapping.descripcion}
                       onChange={(e) => setExcelMapping({ ...excelMapping, descripcion: e.target.value })}
-                      className="w-full bg-slate-900 border border-slate-800 rounded p-2 text-xs text-white focus:border-emerald-500 outline-none"
+                      className="w-full bg-surface border border-line rounded p-2 text-xs text-ink focus:border-accent outline-none"
                     >
-                      <option value="DESCRIPCION_ITEM">DESCRIPCION_ITEM (Detectado ✓)</option>
+                      <option value="DESCRIPCION_ITEM">DESCRIPCION_ITEM (detectada)</option>
                       <option value="NOMBRE">NOMBRE</option>
                     </select>
                   </div>
 
                   <div>
-                    <label className="text-[9px] font-mono text-slate-500 uppercase font-black">Stock Físico</label>
+                    <label className="text-xs text-ink-muted font-semibold">Stock Físico</label>
                     <select
                       value={excelMapping.stock}
                       onChange={(e) => setExcelMapping({ ...excelMapping, stock: e.target.value })}
-                      className="w-full bg-slate-900 border border-slate-800 rounded p-2 text-xs text-white focus:border-emerald-500 outline-none"
+                      className="w-full bg-surface border border-line rounded p-2 text-xs text-ink focus:border-accent outline-none"
                     >
-                      <option value="STOCK_FISICO">STOCK_FISICO (Detectado ✓)</option>
+                      <option value="STOCK_FISICO">STOCK_FISICO (detectada)</option>
                       <option value="CANTIDAD">CANTIDAD</option>
                     </select>
                   </div>
 
                   <div>
-                    <label className="text-[9px] font-mono text-slate-500 uppercase font-black">Planta Destino</label>
+                    <label className="text-xs text-ink-muted font-semibold">Planta Destino</label>
                     <select
                       value={excelMapping.planta}
                       onChange={(e) => setExcelMapping({ ...excelMapping, planta: e.target.value })}
-                      className="w-full bg-slate-900 border border-slate-800 rounded p-2 text-xs text-white focus:border-emerald-500 outline-none"
+                      className="w-full bg-surface border border-line rounded p-2 text-xs text-ink focus:border-accent outline-none"
                     >
-                      <option value="CENTRO_PLANTA">CENTRO_PLANTA (Detectado ✓)</option>
+                      <option value="CENTRO_PLANTA">CENTRO_PLANTA (detectada)</option>
                       <option value="BODEGA_PLANTA">BODEGA_PLANTA</option>
                     </select>
                   </div>
@@ -1321,23 +1269,23 @@ export default function OMInventory({
 
               {/* PREVIEW IN MAPPING STEP */}
               <div className="space-y-2">
-                <h5 className="text-[10px] font-mono text-slate-500 uppercase font-black">Vista Previa Datos (Filas de Ejemplo)</h5>
-                <div className="bg-slate-950 p-3 rounded-lg border border-slate-900 overflow-x-auto">
-                  <table className="w-full text-left text-[10px] text-slate-400">
+                <h5 className="text-xs text-ink-muted font-semibold">Vista Previa Datos (Filas de Ejemplo)</h5>
+                <div className="bg-surface-raised p-3 rounded-lg border border-line overflow-x-auto">
+                  <table className="w-full text-left text-xs text-ink-muted">
                     <thead>
-                      <tr className="border-b border-slate-800 font-bold">
+                      <tr className="border-b border-line font-bold">
                         <th className="pb-1">{excelMapping.codigo}</th>
                         <th className="pb-1">{excelMapping.descripcion}</th>
                         <th className="pb-1">{excelMapping.stock}</th>
                         <th className="pb-1">{excelMapping.planta}</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-slate-900 font-mono">
+                    <tbody className="divide-y divide-line">
                       {simulatedExcelRows.slice(0, 3).map((r, i) => (
                         <tr key={i}>
-                          <td className="py-1.5 text-white">{r.CODIGO_ITEM}</td>
+                          <td className="py-1.5 text-ink">{r.CODIGO_ITEM}</td>
                           <td className="py-1.5">{r.DESCRIPCION_ITEM}</td>
-                          <td className="py-1.5 text-emerald-400 font-bold">{r.STOCK_FISICO}</td>
+                          <td className="py-1.5 text-ok font-bold">{r.STOCK_FISICO}</td>
                           <td className="py-1.5">{r.CENTRO_PLANTA}</td>
                         </tr>
                       ))}
@@ -1349,13 +1297,13 @@ export default function OMInventory({
               <div className="flex justify-between items-center pt-2">
                 <button 
                   onClick={handleResetExcelImport}
-                  className="px-4 py-2 border border-slate-800 text-xs font-mono text-slate-400 hover:bg-slate-950 rounded-lg"
+                  className="px-4 py-2 border border-line text-xs text-ink-muted hover:bg-surface-raised rounded-lg"
                 >
                   Cancelar
                 </button>
                 <button 
                   onClick={handleCompareExcel}
-                  className="px-5 py-2 bg-emerald-500 hover:bg-emerald-600 text-slate-950 font-bold text-xs font-mono rounded-lg flex items-center gap-1.5"
+                  className="px-5 py-2 bg-accent-strong hover:bg-accent text-slate-950 font-bold text-xs rounded-lg flex items-center gap-1.5"
                 >
                   Procesar & Comparar Stocks <ArrowRight className="h-3.5 w-3.5" />
                 </button>
@@ -1366,19 +1314,19 @@ export default function OMInventory({
           {/* STEP 3: COMPARACION Y ANALISIS DE DIFERENCIAS */}
           {excelStep === 3 && (
             <div className="space-y-4 animate-fade-in">
-              <div className="p-4 bg-slate-950 rounded-xl border border-slate-900">
-                <h4 className="text-xs font-bold text-white font-mono flex items-center gap-2">
-                  <Info className="h-4 w-4 text-indigo-400" /> Resultados del Análisis de Discrepancias
+              <div className="p-4 bg-surface-raised rounded-[var(--radius-control)] border border-line">
+                <h4 className="text-xs font-bold text-ink flex items-center gap-2">
+                  <Info className="h-4 w-4 text-info" /> Resultados del Análisis de Discrepancias
                 </h4>
-                <p className="text-[10px] text-slate-400 mt-1">
+                <p className="text-xs text-ink-muted mt-1">
                   Se cruzaron los datos físicos del archivo contra la base activa. Revise los cambios sugeridos antes de confirmar.
                 </p>
               </div>
 
               {/* TABLE OF COMPARISONS */}
-              <div className="bg-slate-950 rounded-xl border border-slate-900 overflow-hidden">
-                <table className="w-full text-left text-xs font-mono">
-                  <thead className="bg-slate-900/50 border-b border-slate-850 text-slate-400">
+              <div className="bg-surface-raised rounded-[var(--radius-control)] border border-line overflow-hidden">
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-surface border-b border-line text-ink-muted">
                     <tr>
                       <th className="p-2.5">Item</th>
                       <th className="p-2.5 text-center">Planta</th>
@@ -1388,33 +1336,33 @@ export default function OMInventory({
                       <th className="p-2.5 text-center">Diagnóstico</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-900">
+                  <tbody className="divide-y divide-line">
                     {comparisonResults.map((res, i) => {
                       // Diagnostico Styling
-                      let badge = 'bg-slate-900 text-slate-400 border-slate-800';
-                      if (res.diferenciaText === 'Ingreso') badge = 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20';
-                      if (res.diferenciaText === 'Consumo') badge = 'bg-rose-500/10 text-rose-400 border-rose-500/20';
-                      if (res.diferenciaText === 'Ítem nuevo') badge = 'bg-indigo-500/10 text-indigo-400 border-indigo-500/20';
-                      if (res.diferenciaText === 'Stock bajo') badge = 'bg-amber-500/10 text-amber-400 border-amber-500/20';
-                      if (res.diferenciaText === 'Requiere revisión') badge = 'bg-rose-500 text-slate-950 font-bold border-transparent';
+                      let badge = 'bg-surface text-ink-muted border-line';
+                      if (res.diferenciaText === 'Ingreso') badge = 'bg-ok/10 text-ok border-ok/20';
+                      if (res.diferenciaText === 'Consumo') badge = 'bg-danger/10 text-danger border-danger/20';
+                      if (res.diferenciaText === 'Ítem nuevo') badge = 'bg-info/10 text-info border-info/20';
+                      if (res.diferenciaText === 'Stock bajo') badge = 'bg-warn/10 text-warn border-warn/20';
+                      if (res.diferenciaText === 'Requiere revisión') badge = 'bg-danger/15 text-danger font-semibold border-danger/30';
 
                       const diffVal = res.qtyDiff;
                       const formattedDiff = diffVal > 0 ? `+${diffVal}` : diffVal;
 
                       return (
-                        <tr key={i} className="hover:bg-slate-900/30">
+                        <tr key={i} className="hover:bg-surface">
                           <td className="p-2.5">
-                            <div className="font-bold text-white text-[11px]">{res.CODIGO_ITEM}</div>
-                            <div className="text-[10px] text-slate-400">{res.DESCRIPCION_ITEM}</div>
+                            <div className="font-bold text-ink text-xs">{res.CODIGO_ITEM}</div>
+                            <div className="text-xs text-ink-muted">{res.DESCRIPCION_ITEM}</div>
                           </td>
-                          <td className="p-2.5 text-center text-slate-300 font-bold">{res.CENTRO_PLANTA}</td>
-                          <td className="p-2.5 text-center text-slate-400">{res.stockAnterior}</td>
-                          <td className="p-2.5 text-center font-bold text-white">{res.STOCK_FISICO}</td>
-                          <td className={`p-2.5 text-center font-bold ${diffVal > 0 ? 'text-emerald-400' : diffVal < 0 ? 'text-rose-400' : 'text-slate-500'}`}>
+                          <td className="p-2.5 text-center text-ink font-bold">{res.CENTRO_PLANTA}</td>
+                          <td className="p-2.5 text-center text-ink-muted">{res.stockAnterior}</td>
+                          <td className="p-2.5 text-center font-bold text-ink">{res.STOCK_FISICO}</td>
+                          <td className={`p-2.5 text-center font-bold ${diffVal > 0 ? 'text-ok' : diffVal < 0 ? 'text-danger' : 'text-ink-muted'}`}>
                             {formattedDiff}
                           </td>
                           <td className="p-2.5 text-center">
-                            <span className={`text-[9px] px-2 py-0.5 rounded border ${badge}`}>
+                            <span className={`text-xs px-2 py-0.5 rounded border ${badge}`}>
                               {res.diferenciaText}
                             </span>
                           </td>
@@ -1428,13 +1376,13 @@ export default function OMInventory({
               <div className="flex justify-between items-center pt-2">
                 <button 
                   onClick={() => setExcelStep(2)}
-                  className="px-4 py-2 border border-slate-800 text-xs font-mono text-slate-400 hover:bg-slate-950 rounded-lg"
+                  className="px-4 py-2 border border-line text-xs text-ink-muted hover:bg-surface-raised rounded-lg"
                 >
                   Volver al Mapeo
                 </button>
                 <button 
                   onClick={handleApplyExcelChanges}
-                  className="px-6 py-2 bg-emerald-500 hover:bg-emerald-600 text-slate-950 font-black text-xs font-mono rounded-lg flex items-center gap-1.5 shadow-lg shadow-emerald-500/10"
+                  className="px-6 py-2 bg-accent-strong hover:bg-accent text-slate-950 font-semibold text-xs rounded-lg flex items-center gap-1.5 "
                 >
                   <Check className="h-4 w-4" /> Conciliar e Inyectar Stocks
                 </button>
@@ -1445,11 +1393,11 @@ export default function OMInventory({
           {/* STEP 4: CARGA EXITOSA */}
           {excelStep === 4 && (
             <div className="p-8 text-center space-y-4 animate-fade-in max-w-md mx-auto">
-              <div className="h-12 w-12 rounded-full bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center text-emerald-400 mx-auto">
+              <div className="h-12 w-12 rounded-full bg-ok/10 border border-ok/20 flex items-center justify-center text-ok mx-auto">
                 <Check className="h-6 w-6" />
               </div>
-              <h4 className="text-sm font-black text-white font-mono">¡Conciliación Completada Exitosamente!</h4>
-              <p className="text-xs text-slate-400 leading-relaxed">
+              <h4 className="text-sm font-semibold text-ink">¡Conciliación Completada Exitosamente!</h4>
+              <p className="text-xs text-ink-muted leading-relaxed">
                 El consolidado de bodega fue procesado y cruzado de forma segura. El stock físico actual fue inyectado en el sistema y se generaron los asientos contables en el registro de movimientos.
               </p>
               <div className="pt-2">
@@ -1460,7 +1408,7 @@ export default function OMInventory({
                     setActiveTab('stock');
                     handleResetExcelImport();
                   }}
-                  className="px-5 py-2.5 bg-slate-900 border border-slate-800 text-xs font-mono text-slate-200 hover:bg-slate-850 rounded-lg transition-colors"
+                  className="px-5 py-2.5 bg-surface border border-line text-xs text-ink hover:bg-surface-raised rounded-lg transition-colors"
                 >
                   Volver a Stock de Planta
                 </button>
@@ -1473,29 +1421,29 @@ export default function OMInventory({
 
       {/* MODAL: REGISTRAR MANUALMENTE UN MOVIMIENTO */}
       {isManualMovementModalOpen && (
-        <div className="fixed inset-0 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center z-50 p-4">
-          <div className="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-lg p-6 space-y-4 shadow-2xl relative">
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
+          <div className="bg-surface border border-line rounded-[var(--radius-card)] w-full max-w-lg p-6 space-y-4 shadow-2xl relative">
             <button 
               onClick={() => setIsManualMovementModalOpen(false)}
-              className="absolute top-4 right-4 text-slate-400 hover:text-white"
+              className="absolute top-4 right-4 text-ink-muted hover:text-ink"
             >
               <X className="h-4 w-4" />
             </button>
             
-            <div className="border-b border-slate-800 pb-3">
-              <h3 className="text-xs font-mono font-bold text-white uppercase flex items-center gap-2">
-                <ArrowRightLeft className="h-4 w-4 text-indigo-400" /> Registrar Movimiento de Stock
+            <div className="border-b border-line pb-3">
+              <h3 className="text-xs font-bold text-ink flex items-center gap-2">
+                <ArrowRightLeft className="h-4 w-4 text-info" /> Registrar Movimiento de Stock
               </h3>
-              <p className="text-[10px] text-slate-500">Afecta la disponibilidad física del repuesto seleccionado en tiempo real.</p>
+              <p className="text-xs text-ink-muted">Afecta la disponibilidad física del repuesto seleccionado en tiempo real.</p>
             </div>
 
             <form onSubmit={handleRegisterManualMovement} className="space-y-4">
               <div>
-                <label className="text-[10px] font-mono text-slate-400 uppercase font-black block mb-1">Repuesto / Insumo</label>
+                <label className="text-xs text-ink-muted font-semibold block mb-1">Repuesto / Insumo</label>
                 <select
                   value={newMovement.itemCodigo}
                   onChange={(e) => setNewMovement({ ...newMovement, itemCodigo: e.target.value })}
-                  className="w-full bg-slate-950 border border-slate-850 rounded p-2 text-xs text-white focus:border-emerald-500 outline-none font-mono"
+                  className="w-full bg-surface-raised border border-line rounded p-2 text-xs text-ink focus:border-accent outline-none"
                 >
                   {inventory.map(item => (
                     <option key={item.id} value={item.codigo}>
@@ -1507,11 +1455,11 @@ export default function OMInventory({
 
               <div className="grid grid-cols-2 gap-4">
                 <div>
-                  <label className="text-[10px] font-mono text-slate-400 uppercase font-black block mb-1">Tipo de Operación</label>
+                  <label className="text-xs text-ink-muted font-semibold block mb-1">Tipo de Operación</label>
                   <select
                     value={newMovement.tipoMovimiento}
                     onChange={(e) => setNewMovement({ ...newMovement, tipoMovimiento: e.target.value as any })}
-                    className="w-full bg-slate-950 border border-slate-850 rounded p-2 text-xs text-white focus:border-emerald-500 outline-none"
+                    className="w-full bg-surface-raised border border-line rounded p-2 text-xs text-ink focus:border-accent outline-none"
                   >
                     <option value="Ingreso de repuesto">Ingreso de repuesto</option>
                     <option value="Consumo por OT">Consumo por OT</option>
@@ -1522,25 +1470,25 @@ export default function OMInventory({
                 </div>
 
                 <div>
-                  <label className="text-[10px] font-mono text-slate-400 uppercase font-black block mb-1">Cantidad</label>
+                  <label className="text-xs text-ink-muted font-semibold block mb-1">Cantidad</label>
                   <input
                     type="number"
                     min="1"
                     value={newMovement.cantidad}
                     onChange={(e) => setNewMovement({ ...newMovement, cantidad: Number(e.target.value) })}
-                    className="w-full bg-slate-950 border border-slate-850 rounded p-2 text-xs text-white focus:border-emerald-500 outline-none font-mono"
+                    className="w-full bg-surface-raised border border-line rounded p-2 text-xs text-ink focus:border-accent outline-none"
                   />
                 </div>
               </div>
 
               {/* DESTINATION PLANT FOR TRANSLATIONS */}
               {newMovement.tipoMovimiento === 'Traslado entre plantas' && (
-                <div className="bg-indigo-500/5 p-3 rounded-lg border border-indigo-500/10 space-y-2 animate-fade-in">
-                  <label className="text-[10px] font-mono text-indigo-400 uppercase font-black block">Planta Destino del Traslado</label>
+                <div className="bg-info/5 p-3 rounded-lg border border-info/10 space-y-2 animate-fade-in">
+                  <label className="text-xs text-info font-semibold block">Planta Destino del Traslado</label>
                   <select
                     value={newMovement.plantaDestinoId}
                     onChange={(e) => setNewMovement({ ...newMovement, plantaDestinoId: e.target.value })}
-                    className="w-full bg-slate-950 border border-indigo-500/20 rounded p-2 text-xs text-white focus:border-indigo-400 outline-none"
+                    className="w-full bg-surface-raised border border-info/20 rounded p-2 text-xs text-ink focus:border-indigo-400 outline-none"
                     required
                   >
                     <option value="">-- Seleccionar planta destino --</option>
@@ -1548,17 +1496,17 @@ export default function OMInventory({
                       <option key={p.id} value={p.id}>{p.name} ({p.zona})</option>
                     ))}
                   </select>
-                  <p className="text-[9px] text-slate-500 italic">Si el repuesto no está catalogado en la planta destino, el sistema creará un ítem automáticamente con el stock trasladado.</p>
+                  <p className="text-xs text-ink-muted">Si el repuesto no está catalogado en la planta destino, el sistema creará un ítem automáticamente con el stock trasladado.</p>
                 </div>
               )}
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <label className="text-[10px] font-mono text-slate-400 uppercase font-black block mb-1">OT Asociada (Opcional)</label>
+                  <label className="text-xs text-ink-muted font-semibold block mb-1">OT Asociada (Opcional)</label>
                   <select
                     value={newMovement.otAsociada}
                     onChange={(e) => setNewMovement({ ...newMovement, otAsociada: e.target.value })}
-                    className="w-full bg-slate-950 border border-slate-850 rounded p-2 text-xs text-white focus:border-emerald-500 outline-none font-mono"
+                    className="w-full bg-surface-raised border border-line rounded p-2 text-xs text-ink focus:border-accent outline-none"
                   >
                     <option value="">-- Sin OT --</option>
                     {ots.map(o => (
@@ -1570,23 +1518,23 @@ export default function OMInventory({
                 </div>
 
                 <div>
-                  <label className="text-[10px] font-mono text-slate-400 uppercase font-black block mb-1">Registra</label>
+                  <label className="text-xs text-ink-muted font-semibold block mb-1">Registra</label>
                   <input
                     type="text"
                     disabled
                     value={`${activeUserName} (${userRole})`}
-                    className="w-full bg-slate-950 border border-slate-850 rounded p-2 text-xs text-slate-500 outline-none font-mono"
+                    className="w-full bg-surface-raised border border-line rounded p-2 text-xs text-ink-muted outline-none"
                   />
                 </div>
               </div>
 
               <div>
-                <label className="text-[10px] font-mono text-slate-400 uppercase font-black block mb-1">Observaciones</label>
+                <label className="text-xs text-ink-muted font-semibold block mb-1">Observaciones</label>
                 <textarea
                   value={newMovement.observacion}
                   onChange={(e) => setNewMovement({ ...newMovement, observacion: e.target.value })}
                   placeholder="Detalle el motivo técnico de la operación o despacho..."
-                  className="w-full bg-slate-950 border border-slate-850 rounded p-2 text-xs text-white focus:border-emerald-500 outline-none min-h-[60px]"
+                  className="w-full bg-surface-raised border border-line rounded p-2 text-xs text-ink focus:border-accent outline-none min-h-[60px]"
                 />
               </div>
 
@@ -1594,13 +1542,13 @@ export default function OMInventory({
                 <button
                   type="button"
                   onClick={() => setIsManualMovementModalOpen(false)}
-                  className="px-4 py-2 border border-slate-800 text-xs font-mono text-slate-400 hover:bg-slate-950 rounded-lg"
+                  className="px-4 py-2 border border-line text-xs text-ink-muted hover:bg-surface-raised rounded-lg"
                 >
                   Cancelar
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2 bg-emerald-500 hover:bg-emerald-600 text-slate-950 font-bold text-xs font-mono rounded-lg flex items-center gap-1"
+                  className="px-5 py-2 bg-accent-strong hover:bg-accent text-slate-950 font-bold text-xs rounded-lg flex items-center gap-1"
                 >
                   <Check className="h-4 w-4" /> Registrar Transacción
                 </button>
@@ -1612,42 +1560,42 @@ export default function OMInventory({
 
       {/* MODAL: AGREGAR NUEVO REPUESTO AL CATALOGO */}
       {isNewItemModalOpen && (
-        <div className="fixed inset-0 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center z-50 p-4">
-          <div className="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-xl p-6 space-y-4 shadow-2xl relative">
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
+          <div className="bg-surface border border-line rounded-[var(--radius-card)] w-full max-w-xl p-6 space-y-4 shadow-2xl relative">
             <button 
               onClick={() => setIsNewItemModalOpen(false)}
-              className="absolute top-4 right-4 text-slate-400 hover:text-white"
+              className="absolute top-4 right-4 text-ink-muted hover:text-ink"
             >
               <X className="h-4 w-4" />
             </button>
             
-            <div className="border-b border-slate-800 pb-3">
-              <h3 className="text-xs font-mono font-bold text-white uppercase flex items-center gap-2">
-                <PlusCircle className="h-4 w-4 text-emerald-400" /> Ingresar Repuesto Catalogado
+            <div className="border-b border-line pb-3">
+              <h3 className="text-xs font-bold text-ink flex items-center gap-2">
+                <PlusCircle className="h-4 w-4 text-ok" /> Ingresar Repuesto Catalogado
               </h3>
-              <p className="text-[10px] text-slate-500">Crea un nuevo ítem de catálogo asignado a una bodega física por planta.</p>
+              <p className="text-xs text-ink-muted">Crea un nuevo ítem de catálogo asignado a una bodega física por planta.</p>
             </div>
 
             <form onSubmit={handleCreateNewItem} className="space-y-4">
               <div className="grid grid-cols-2 gap-4">
                 <div>
-                  <label className="text-[10px] font-mono text-slate-400 uppercase font-black block mb-1">Código del Item *</label>
+                  <label className="text-xs text-ink-muted font-semibold block mb-1">Código del Item *</label>
                   <input
                     type="text"
                     required
                     placeholder="e.g. FUS-CANT-05"
                     value={newItem.codigo}
                     onChange={(e) => setNewItem({ ...newItem, codigo: e.target.value })}
-                    className="w-full bg-slate-950 border border-slate-850 rounded p-2 text-xs text-white focus:border-emerald-500 outline-none font-mono uppercase"
+                    className="w-full bg-surface-raised border border-line rounded p-2 text-xs text-ink focus:border-accent outline-none"
                   />
                 </div>
 
                 <div>
-                  <label className="text-[10px] font-mono text-slate-400 uppercase font-black block mb-1">Categoría *</label>
+                  <label className="text-xs text-ink-muted font-semibold block mb-1">Categoría *</label>
                   <select
                     value={newItem.categoria}
                     onChange={(e) => setNewItem({ ...newItem, categoria: e.target.value as any })}
-                    className="w-full bg-slate-950 border border-slate-850 rounded p-2 text-xs text-white focus:border-emerald-500 outline-none"
+                    className="w-full bg-surface-raised border border-line rounded p-2 text-xs text-ink focus:border-accent outline-none"
                   >
                     <option value="Inversores">Inversores</option>
                     <option value="CCTV / comunicaciones">CCTV / comunicaciones</option>
@@ -1663,25 +1611,25 @@ export default function OMInventory({
               </div>
 
               <div>
-                <label className="text-[10px] font-mono text-slate-400 uppercase font-black block mb-1">Descripción del Repuesto *</label>
+                <label className="text-xs text-ink-muted font-semibold block mb-1">Descripción del Repuesto *</label>
                 <input
                   type="text"
                   required
                   placeholder="e.g. Fusible DC cilíndrico gPV 1000V 15A"
                   value={newItem.descripcion}
                   onChange={(e) => setNewItem({ ...newItem, descripcion: e.target.value })}
-                  className="w-full bg-slate-950 border border-slate-850 rounded p-2 text-xs text-white focus:border-emerald-500 outline-none"
+                  className="w-full bg-surface-raised border border-line rounded p-2 text-xs text-ink focus:border-accent outline-none"
                 />
               </div>
 
               <div className="grid grid-cols-2 gap-4">
                 <div>
-                  <label className="text-[10px] font-mono text-slate-400 uppercase font-black block mb-1">Planta *</label>
+                  <label className="text-xs text-ink-muted font-semibold block mb-1">Planta *</label>
                   <select
                     required
                     value={newItem.plantaId}
                     onChange={(e) => setNewItem({ ...newItem, plantaId: e.target.value })}
-                    className="w-full bg-slate-950 border border-slate-850 rounded p-2 text-xs text-white focus:border-emerald-500 outline-none"
+                    className="w-full bg-surface-raised border border-line rounded p-2 text-xs text-ink focus:border-accent outline-none"
                   >
                     <option value="">-- Seleccionar Planta --</option>
                     {plantas.map(p => (
@@ -1691,59 +1639,59 @@ export default function OMInventory({
                 </div>
 
                 <div>
-                  <label className="text-[10px] font-mono text-slate-400 uppercase font-black block mb-1">Ubicación Bodega / Estante</label>
+                  <label className="text-xs text-ink-muted font-semibold block mb-1">Ubicación Bodega / Estante</label>
                   <input
                     type="text"
                     placeholder="e.g. Bodega Principal - Estante B2"
                     value={newItem.bodegaUbicacion}
                     onChange={(e) => setNewItem({ ...newItem, bodegaUbicacion: e.target.value })}
-                    className="w-full bg-slate-950 border border-slate-850 rounded p-2 text-xs text-white focus:border-emerald-500 outline-none"
+                    className="w-full bg-surface-raised border border-line rounded p-2 text-xs text-ink focus:border-accent outline-none"
                   />
                 </div>
               </div>
 
               <div className="grid grid-cols-3 gap-4">
                 <div>
-                  <label className="text-[10px] font-mono text-slate-400 uppercase font-black block mb-1">Stock Inicial</label>
+                  <label className="text-xs text-ink-muted font-semibold block mb-1">Stock Inicial</label>
                   <input
                     type="number"
                     min="0"
                     value={newItem.stockActual}
                     onChange={(e) => setNewItem({ ...newItem, stockActual: Number(e.target.value) })}
-                    className="w-full bg-slate-950 border border-slate-850 rounded p-2 text-xs text-white focus:border-emerald-500 outline-none font-mono"
+                    className="w-full bg-surface-raised border border-line rounded p-2 text-xs text-ink focus:border-accent outline-none"
                   />
                 </div>
 
                 <div>
-                  <label className="text-[10px] font-mono text-slate-400 uppercase font-black block mb-1">Stock Mínimo</label>
+                  <label className="text-xs text-ink-muted font-semibold block mb-1">Stock Mínimo</label>
                   <input
                     type="number"
                     min="1"
                     value={newItem.stockMinimo}
                     onChange={(e) => setNewItem({ ...newItem, stockMinimo: Number(e.target.value) })}
-                    className="w-full bg-slate-950 border border-slate-850 rounded p-2 text-xs text-white focus:border-emerald-500 outline-none font-mono"
+                    className="w-full bg-surface-raised border border-line rounded p-2 text-xs text-ink focus:border-accent outline-none"
                   />
                 </div>
 
                 <div>
-                  <label className="text-[10px] font-mono text-slate-400 uppercase font-black block mb-1">Unidad</label>
+                  <label className="text-xs text-ink-muted font-semibold block mb-1">Unidad</label>
                   <input
                     type="text"
                     placeholder="e.g. Unidad, Caja, Mt"
                     value={newItem.unidad}
                     onChange={(e) => setNewItem({ ...newItem, unidad: e.target.value })}
-                    className="w-full bg-slate-950 border border-slate-850 rounded p-2 text-xs text-white focus:border-emerald-500 outline-none"
+                    className="w-full bg-surface-raised border border-line rounded p-2 text-xs text-ink focus:border-accent outline-none"
                   />
                 </div>
               </div>
 
               <div className="grid grid-cols-2 gap-4">
                 <div>
-                  <label className="text-[10px] font-mono text-slate-400 uppercase font-black block mb-1">Criticidad O&M</label>
+                  <label className="text-xs text-ink-muted font-semibold block mb-1">Criticidad O&M</label>
                   <select
                     value={newItem.criticidad}
                     onChange={(e) => setNewItem({ ...newItem, criticidad: e.target.value as any })}
-                    className="w-full bg-slate-950 border border-slate-850 rounded p-2 text-xs text-white focus:border-emerald-500 outline-none"
+                    className="w-full bg-surface-raised border border-line rounded p-2 text-xs text-ink focus:border-accent outline-none"
                   >
                     <option value="Baja">Baja (Consumibles comunes)</option>
                     <option value="Media">Media (Repuestos comunes)</option>
@@ -1753,13 +1701,13 @@ export default function OMInventory({
                 </div>
 
                 <div>
-                  <label className="text-[10px] font-mono text-slate-400 uppercase font-black block mb-1">Proveedor Predeterminado</label>
+                  <label className="text-xs text-ink-muted font-semibold block mb-1">Proveedor Predeterminado</label>
                   <input
                     type="text"
                     placeholder="ABB, Suntech, Staubli..."
                     value={newItem.proveedor}
                     onChange={(e) => setNewItem({ ...newItem, proveedor: e.target.value })}
-                    className="w-full bg-slate-950 border border-slate-850 rounded p-2 text-xs text-white focus:border-emerald-500 outline-none"
+                    className="w-full bg-surface-raised border border-line rounded p-2 text-xs text-ink focus:border-accent outline-none"
                   />
                 </div>
               </div>
@@ -1768,13 +1716,13 @@ export default function OMInventory({
                 <button
                   type="button"
                   onClick={() => setIsNewItemModalOpen(false)}
-                  className="px-4 py-2 border border-slate-800 text-xs font-mono text-slate-400 hover:bg-slate-950 rounded-lg"
+                  className="px-4 py-2 border border-line text-xs text-ink-muted hover:bg-surface-raised rounded-lg"
                 >
                   Cancelar
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2 bg-emerald-500 hover:bg-emerald-600 text-slate-950 font-bold text-xs font-mono rounded-lg flex items-center gap-1"
+                  className="px-5 py-2 bg-accent-strong hover:bg-accent text-slate-950 font-bold text-xs rounded-lg flex items-center gap-1"
                 >
                   <Check className="h-4 w-4" /> Registrar en Catálogo
                 </button>

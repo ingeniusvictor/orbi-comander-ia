@@ -26,11 +26,13 @@ export function notify(message: unknown, kind?: NotifyKind): void {
 
 interface Toast { id: number; text: string; kind: NotifyKind }
 
+// Tokens: se leen bien en tema claro, oscuro y Modo sol
 const STYLES: Record<NotifyKind, string> = {
-  success: 'bg-emerald-950 border-emerald-500/50 text-emerald-50',
-  error: 'bg-rose-950 border-rose-500/60 text-rose-50',
-  info: 'bg-slate-900 border-slate-600 text-slate-50',
+  success: 'border-ok/50 border-l-4 border-l-ok',
+  error: 'border-danger/60 border-l-4 border-l-danger',
+  info: 'border-line border-l-4 border-l-info',
 };
+const ICON_COLOR: Record<NotifyKind, string> = { success: 'text-ok', error: 'text-danger', info: 'text-info' };
 
 export default function Toaster() {
   const [toasts, setToasts] = useState<Toast[]>([]);
@@ -50,21 +52,22 @@ export default function Toaster() {
 
   if (!toasts.length) return null;
   return (
-    <div className="fixed inset-x-0 bottom-4 z-[60] flex flex-col items-center gap-2 px-3 pointer-events-none">
+    // En teléfono los avisos van arriba (bajo la cabecera) para no tapar la barra de acciones de Vista Terreno
+    <div className="fixed inset-x-0 top-16 z-[60] flex flex-col items-center gap-2 px-3 pointer-events-none sm:top-auto sm:bottom-4">
       {toasts.map(t => {
         const Icon = t.kind === 'success' ? CheckCircle2 : t.kind === 'error' ? AlertTriangle : Info;
         return (
           <div
             key={t.id}
             role={t.kind === 'error' ? 'alert' : 'status'}
-            className={`pointer-events-auto w-full max-w-md flex items-start gap-3 rounded-xl border px-4 py-3 text-sm shadow-2xl shadow-black/40 ${STYLES[t.kind]}`}
+            className={`pointer-events-auto w-full max-w-md flex items-start gap-3 rounded-xl border bg-surface px-4 py-3 text-sm text-ink shadow-xl shadow-black/20 ${STYLES[t.kind]}`}
           >
-            <Icon className="h-5 w-5 shrink-0 mt-0.5" aria-hidden="true" />
+            <Icon className={`h-5 w-5 shrink-0 mt-0.5 ${ICON_COLOR[t.kind]}`} aria-hidden="true" />
             <span className="flex-1 leading-snug">{t.text}</span>
             <button
               onClick={() => setToasts(prev => prev.filter(x => x.id !== t.id))}
               aria-label="Cerrar aviso"
-              className="shrink-0 -m-1 p-2 rounded-lg opacity-80 hover:opacity-100"
+              className="shrink-0 -m-1 p-2 rounded-lg text-ink-muted hover:text-ink"
             >
               <X className="h-4 w-4" />
             </button>

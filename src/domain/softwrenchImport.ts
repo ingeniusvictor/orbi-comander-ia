@@ -13,6 +13,7 @@
  */
 import type { OT, OTEstado, OTType } from '../types';
 import { softwrenchCodeOf } from './otStateMachine';
+import { diaOperacion } from './plazos';
 import {
   buildChecklistFromTemplates, TOLERANCIA_POR_DEFECTO, addDaysIso, PERIODICIDADES,
   type Asset, type ChecklistTemplate, type PmPlan, type Periodicidad,
@@ -205,7 +206,7 @@ export function construirImportacion(snap: SwSnapshot, existentes: Existentes, a
   const omitidos: string[] = [];
   const periodicidadPorPlan = new Map<string, Periodicidad>();
   const planIdDe = new Map<string, string>();
-  const hoy = importado.slice(0, 10);
+  const hoy = diaOperacion(importado);
   for (const p of snap.planes) {
     if (!(p.periodicidad in PERIODICIDADES)) {
       omitidos.push(`${p.pmnum} (periodicidad "${p.periodicidad}" no soportada)`);
@@ -323,7 +324,7 @@ export function construirImportacion(snap: SwSnapshot, existentes: Existentes, a
       requiereEvidencia: !ejecutada,
       checklistExecution: ejecutada ? [] : buildChecklistFromTemplates(unicas),
       motivoEsperaCodigo: estado === 'Bloqueada' ? 'OTRO' : undefined,
-      softwrench: { wonum: w.wonum, workorderid: w.workorderid, estado: w.status, enlace: w.link, importadoEl: importado },
+      softwrench: { wonum: w.wonum, workorderid: w.workorderid, estado: w.status, enlace: w.link, importadoEl: importado, programada: fecha(w.schedstart) },
       lifecycleHistory: historial,
       historialCambios: [{ fecha: importado, usuario: 'Importación', accion: 'Importación', detalle: `OT ${w.wonum} importada desde SoftWrench (estado ${w.status}).` }],
       approvals: [],
@@ -363,12 +364,15 @@ export function actualizarDesdeSw(
 ): { ot: OT; cambios: string[] } | null {
   if (!actual.softwrench) return null;
   const cambios: string[] = [];
-  const ot: OT = { ...actual, softwrench: { ...actual.softwrench, estado: w.status, enlace: w.link ?? actual.softwrench.enlace } };
+  const ot: OT = { ...actual, softwrench: { ...actual.softwrench, estado: w.status, enlace: w.link ?? actual.softwrench.enlace, programada: fecha(w.schedstart) ?? actual.softwrench.programada } };
+  // Solo se aplica lo que cambió en SoftWrench desde la última extracción: si ORBI reabrió, devolvió
+  // o reprogramó la OT y en SoftWrench sigue igual, manda lo hecho en ORBI.
+  const estadoCambioEnSw = w.status !== actual.softwrench.estado;
   const historial = [...(actual.lifecycleHistory ?? [])];
 
   // Estado
   const destino = estadoDestino(w.status);
-  if (destino && (RANGO_SW[w.status] ?? 0) > rangoOrbi(actual.estado)) {
+  if (destino && estadoCambioEnSw && (RANGO_SW[w.status] ?? 0) > rangoOrbi(actual.estado)) {
     const ejecuta = (RANGO_SW[w.status] ?? 0) >= 4 && w.status !== 'CAN';
     if (ejecuta && !historial.some(h => softwrenchCodeOf(h.estadoNuevo) === 'FDCOMP') && fecha(w.fechaTerreno)) {
       historial.push({ estadoAnterior: actual.estado, estadoNuevo: 'Finalizada', fecha: w.fechaTerreno!, usuario: nombreDesdeCorreo(w.tecnicosConHoras?.[0]) || 'SoftWrench', comentario: 'Ejecutada en terreno (dato de SoftWrench)' });
@@ -384,7 +388,7 @@ export function actualizarDesdeSw(
       ot.requiereChecklist = false;
       ot.requiereEvidencia = false;
     }
-    if (destino === 'Cerrada') ot.fechaCierre = fecha(w.statusdate) ?? ahoraIso.slice(0, 10);
+    if (destino === 'Cerrada') ot.fechaCierre = fecha(w.statusdate) ?? diaOperacion(ahoraIso);
     if (destino === 'Bloqueada' && !ot.motivoEsperaCodigo) ot.motivoEsperaCodigo = 'OTRO';
     cambios.push(`estado ${actual.estado} → ${destino}`);
   } else if (destino && (RANGO_SW[w.status] ?? 0) < rangoOrbi(actual.estado)) {
@@ -393,7 +397,8 @@ export function actualizarDesdeSw(
 
   // Fechas programadas (solo si aún no empieza)
   const nuevaFecha = fecha(w.schedstart);
-  if (nuevaFecha && rangoOrbi(ot.estado) <= 2 && nuevaFecha !== actual.fechaInicio) {
+  const fechaCambioEnSw = actual.softwrench.programada === undefined || nuevaFecha !== actual.softwrench.programada;
+  if (nuevaFecha && fechaCambioEnSw && rangoOrbi(ot.estado) <= 2 && nuevaFecha !== actual.fechaInicio) {
     ot.fechaInicio = nuevaFecha;
     ot.fechaProgramada = nuevaFecha;
     cambios.push(`reprogramada ${actual.fechaInicio || 'sin fecha'} → ${nuevaFecha}`);
@@ -427,7 +432,7 @@ export function actualizarDesdeSw(
   }
 
   const relevantes = cambios.filter(c => !c.startsWith('estado se mantiene'));
-  if (!relevantes.length && actual.softwrench.estado === w.status) {
+  if (!relevantes.length && actual.softwrench.estado === w.status && actual.softwrench.programada === ot.softwrench!.programada) {
     return null;
   }
   if (!relevantes.length) {

@@ -85,16 +85,30 @@ export interface EstadoAlarmas {
   configurada: boolean;
   plantas: string[];
   ultimaRevision?: string;
-  ultimoResultado?: { creadas: number; agregadas: number; revisadas: number };
+  ultimoResultado?: { creadas: number; agregadas: number; revisadas: number; ignoradas: number; noReconocidas: number };
   error?: string;
+  /** Plantas cuya consulta falló en la última revisión (las demás se procesan igual). */
+  plantasConError?: string[];
+  /** Advertencia visible: p. ej. llegaron alarmas pero ninguna tenía un formato reconocible. */
+  advertencia?: string;
 }
 
 export const estadoAlarmas: EstadoAlarmas = { configurada: false, plantas: [] };
 
-export async function revisarPortal(db: Db, config: ConfigPortal, aplicar = true): Promise<ResultadoAlarmas> {
+export async function revisarPortal(db: Db, config: ConfigPortal, aplicar = true): Promise<ResultadoAlarmas & { plantasConError: string[] }> {
   const entradas: EntradaAlarmas[] = [];
-  for (const p of config.plantas) entradas.push({ ...p, alarmas: await alarmasAbiertas(config, p.systemKey) });
-  return procesarAlarmas(db, entradas, { aplicar });
+  const plantasConError: string[] = [];
+  // Una planta que falla no impide revisar las demás
+  for (const p of config.plantas) {
+    try {
+      entradas.push({ ...p, alarmas: await alarmasAbiertas(config, p.systemKey) });
+    } catch (error) {
+      plantasConError.push(p.plantaId);
+      console.error(`[ORBI] Alarmas VCOM de ${p.systemKey}: ${(error as Error).message}`);
+    }
+  }
+  if (!entradas.length && plantasConError.length) throw new Error('No se pudo consultar ninguna planta en el portal O&M.');
+  return { ...procesarAlarmas(db, entradas, { aplicar }), plantasConError };
 }
 
 /** Programa la revisión periódica si el portal está configurado. Devuelve false si no lo está. */
@@ -114,7 +128,13 @@ export function programarAlarmas(db: Db): boolean {
     try {
       const r = await revisarPortal(db, config!);
       estadoAlarmas.ultimaRevision = new Date().toISOString();
-      estadoAlarmas.ultimoResultado = { creadas: r.creadas.length, agregadas: r.agregadas.length, revisadas: r.revisadas };
+      estadoAlarmas.ultimoResultado = { creadas: r.creadas.length, agregadas: r.agregadas.length, revisadas: r.revisadas, ignoradas: r.ignoradas.length, noReconocidas: r.noReconocidas };
+      estadoAlarmas.plantasConError = r.plantasConError;
+      // Si VCOM cambia el formato, todas las alarmas quedarían "no reconocidas" y nadie lo notaría
+      estadoAlarmas.advertencia = r.noReconocidas > 0
+        ? `${r.noReconocidas} alarma(s) llegaron en un formato no reconocido y no se procesaron.`
+        : r.plantasConError.length ? `No se pudo revisar: ${r.plantasConError.join(', ')}.` : undefined;
+      if (estadoAlarmas.advertencia) console.warn(`[ORBI] Alarmas VCOM: ${estadoAlarmas.advertencia}`);
       estadoAlarmas.error = undefined;
       if (r.creadas.length || r.agregadas.length) console.log(`[ORBI] Alarmas VCOM: ${r.creadas.length} correctivo(s) nuevo(s), ${r.agregadas.length} actualizado(s).`);
     } catch (error) {

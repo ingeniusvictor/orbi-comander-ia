@@ -3,10 +3,14 @@ import {createRoot} from 'react-dom/client';
 import App from './App.tsx';
 import ErrorBoundary from './components/ErrorBoundary';
 import Toaster from './components/Toaster';
+import { aplicarTemaGuardado } from './components/ui/ThemeToggle';
 import '@fontsource-variable/inter';
 import '@fontsource-variable/space-grotesk';
 import '@fontsource-variable/jetbrains-mono';
 import './index.css';
+
+// Tema claro por defecto; el oscuro se recuerda en este equipo. Se aplica antes de dibujar para que no parpadee.
+aplicarTemaGuardado();
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

@@ -65,14 +65,14 @@ test('1. el técnico inicia sesión y ve solo sus OTs', async () => {
   await login(tecnico, E2E_USERS.tecnico);
   // En el teléfono la bandeja de terreno ocupa la pantalla completa
   await expect(tecnico.getByText('Mis OT Asignadas')).toBeVisible();
-  await expect(tecnico.getByText(OT_PM)).toBeVisible();
+  await expect(tecnico.getByText(OT_PM, { exact: true }).first()).toBeVisible();
   const visibles = await tecnico.request.get('/api/ots', { headers: { 'X-ORBI-Request': '1' } }).then(r => r.json());
   expect(visibles.ots.every((o: any) => /v[ií]ctor le[oó]n/i.test(`${o.responsable} ${o.tecnicoAsignado ?? ''}`))).toBeTruthy();
   await shot(tecnico, '01-tecnico-bandeja');
 });
 
 test('2. abre la OT preventiva generada por el plan y confirma su llegada', async () => {
-  await tecnico.getByText(OT_PM).click();
+  await tecnico.getByText(OT_PM, { exact: true }).first().click();
   await tecnico.getByRole('button', { name: 'Confirmar llegada' }).click();
   await expect.poll(async () => (await apiOT(tecnico, OT_PM))?.estado, { timeout: 10_000 }).toBe('En terreno');
 });
@@ -145,7 +145,7 @@ test('6. el Jefe O&M ve los planes y el trabajo del técnico', async ({ browser 
 
 test('7. terreno legible: botones de 44 px, sin letra menor a 12 px y modo sol que se recuerda', async () => {
   await tecnico.goto('/');
-  await tecnico.getByText(OT_PM).click();
+  await tecnico.getByText(OT_PM, { exact: true }).first().click();
   await tecnico.getByRole('button', { name: 'Checklist', exact: true }).click();
   // Botones de estado del checklist: al menos 44 px de alto (uso con guantes)
   const hecho = tecnico.getByRole('button', { name: /Hecho/ }).first();
@@ -188,13 +188,13 @@ test('8. sin señal desde el inicio: la app y Vista Terreno (cargada aparte) abr
   await tecnicoCtx.setOffline(true);
   await tecnico.reload();
   await expect(tecnico.getByText('Mis OT Asignadas')).toBeVisible({ timeout: 15_000 });
-  await expect(tecnico.getByText(OT_PM)).toBeVisible();
+  await expect(tecnico.getByText(OT_PM, { exact: true }).first()).toBeVisible();
   await tecnicoCtx.setOffline(false);
 });
 
 test('9. hallazgo del checklist: el técnico crea un correctivo de seguimiento vinculado (17B)', async () => {
   await tecnico.goto('/');
-  await tecnico.getByText(OT_PM).click();
+  await tecnico.getByText(OT_PM, { exact: true }).first().click();
   await tecnico.getByRole('button', { name: 'Checklist', exact: true }).click();
   // La irradiancia fuera de rango quedó marcada como hallazgo en el paso 3
   await tecnico.getByRole('button', { name: 'Crear correctivo por este hallazgo' }).first().click();
@@ -219,13 +219,16 @@ test('10. el Jefe O&M aprueba el correctivo desde "Por aprobar" y lo asigna (17B
   await login(jefe, E2E_USERS.jefe);
   await jefe.getByRole('button', { name: 'ORBI OT Center' }).click();
   await jefe.getByRole('tab', { name: /Por aprobar/ }).click();
-  const tarjeta = jefe.getByRole('listitem').filter({ hasText: `Hallazgo en la OT ${OT_PM}` }).first();
-  await expect(tarjeta).toBeVisible();
-  await expect(tarjeta.getByText(/Hoy|día/)).toBeVisible();
-  await tarjeta.getByRole('button', { name: 'Revisar' }).click();
-  await tarjeta.getByLabel('Técnico responsable').selectOption({ label: 'Víctor León' });
+  // La bandeja es una tabla: la fila muestra el origen (hallazgo) y los días de espera
+  const fila = jefe.getByRole('row').filter({ hasText: `Hallazgo en la OT ${OT_PM}` }).first();
+  await expect(fila).toBeVisible();
+  await expect(fila.getByText(/^(Hoy|\d+ días?)$/)).toBeVisible();
+  await fila.getByRole('button', { name: 'Revisar' }).click();
+  // "Revisar" despliega las acciones bajo la fila
+  const revision = jefe.getByRole('region', { name: /Revisión de la OT/ });
+  await revision.getByLabel('Técnico responsable').selectOption({ label: 'Víctor León' });
   await shot(jefe, '08-por-aprobar');
-  await tarjeta.getByRole('button', { name: 'Aprobar y asignar' }).click();
+  await revision.getByRole('button', { name: 'Aprobar y asignar' }).click();
 
   await expect.poll(async () => {
     const res = await jefe.request.get('/api/ots', { headers: { 'X-ORBI-Request': '1' } });
@@ -283,7 +286,7 @@ test('13. al programar una visita se suma el correctivo pendiente de la planta (
   const jefe = await ctx.newPage();
   await login(jefe, E2E_USERS.jefe);
   await jefe.getByRole('button', { name: 'ORBI Workspace' }).click();
-  await jefe.getByRole('button', { name: 'Lista de Despacho' }).click();
+  await jefe.getByRole('tab', { name: 'Lista' }).click();
   await jefe.getByRole('row').filter({ hasText: OT_PM }).getByRole('button', { name: /Programar|Reprogramar/ }).click();
 
   // El correctivo creado en el paso 9 y aprobado en el 10 aparece para resolverlo en el mismo viaje

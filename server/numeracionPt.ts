@@ -39,16 +39,24 @@ export interface DependenciasPt {
   acronimos: Map<string, string>;
   formato: string;
   ahora?: Date;
+  /** Hay variables del portal pero mal configuradas: no se debe emitir con el contador local (chocaría con la serie oficial). */
+  errorConfig?: string;
 }
 
 export function dependenciasDesdeEntorno(env: NodeJS.ProcessEnv = process.env): DependenciasPt {
   let portal: ConfigPortal | null = null;
+  let errorConfig: string | undefined;
   try {
     portal = leerConfigPortal(env);
-  } catch {
-    portal = null;
+    // Algunas variables del portal sí, otras no: es un error de configuración, no "sin portal"
+    if (!portal && Object.keys(env).some(k => k.startsWith('ORBI_PORTAL_OM_') && env[k])) {
+      errorConfig = 'faltan variables ORBI_PORTAL_OM_* (URL, TENANT, CLIENT_ID, CLIENT_SECRET y SCOPE)';
+    }
+  } catch (error) {
+    errorConfig = (error as Error).message;
   }
-  return { portal, acronimos: leerMapaAcronimos(env.ORBI_PT_ACRONIMOS ?? ''), formato: env.ORBI_PT_FORMATO || FORMATO_PT_POR_DEFECTO };
+  if (errorConfig) console.error(`[ORBI] Numeración de PT: configuración del portal inválida: ${errorConfig}`);
+  return { portal, errorConfig, acronimos: leerMapaAcronimos(env.ORBI_PT_ACRONIMOS ?? ''), formato: env.ORBI_PT_FORMATO || FORMATO_PT_POR_DEFECTO };
 }
 
 const fechaPortal = (s?: string) => (s && /^\d{4}-\d{2}-\d{2}/.test(s) ? `${s.slice(0, 10)}T${(s.slice(11, 16) || '00:00')}:00` : undefined);
@@ -62,6 +70,9 @@ export class ErrorNumeroPt extends Error {
 /** Reserva (y en el portal, registra) el número de un PT nuevo. */
 export async function emitirNumeroPt(db: Db, s: SolicitudNumeroPt, usuario: string, deps: DependenciasPt): Promise<NumeroPt> {
   db.exec(SCHEMA_PT);
+  if (deps.errorConfig) {
+    throw new ErrorNumeroPt('La conexión con la numeración oficial de PT está mal configurada. Avisa a administración (no se emitió un número para no chocar con la serie oficial).', 503);
+  }
   const anio = Number(((deps.ahora ?? new Date()).toLocaleString('en-CA', { timeZone: process.env.ORBI_TZ || 'America/Santiago', year: 'numeric' })));
   const ots = s.otCodigos.map(c => repo.getOT(db, c)?.ot).filter((o): o is OT => Boolean(o));
   if (ots.length !== s.otCodigos.length) throw new ErrorNumeroPt('Alguna OT vinculada no existe.', 404);
@@ -86,8 +97,12 @@ export async function emitirNumeroPt(db: Db, s: SolicitudNumeroPt, usuario: stri
       });
     } catch (error) {
       // No quedó registrado: se devuelve el número para no dejar huecos
-      await liberarCorrelativo(deps.portal, acronimo, anio, correlativo).catch(() => undefined);
-      throw new ErrorNumeroPt(`No se pudo registrar el PT en el portal: ${(error as Error).message}`, 502);
+      // El detalle queda en el registro del servidor; al usuario solo se le explica qué pasó
+      console.error(`[ORBI] No se registró el PT ${codigo} en el portal: ${(error as Error).message}`);
+      await liberarCorrelativo(deps.portal, acronimo, anio, correlativo).catch((e) => {
+        console.error(`[ORBI] El número ${codigo} quedó reservado sin usar en el portal (no se pudo liberar): ${(e as Error).message}`);
+      });
+      throw new ErrorNumeroPt('No se pudo registrar el permiso en la numeración oficial. Inténtalo de nuevo en unos minutos.', 502);
     }
     return { codigo, correlativo, acronimo, anio, fuente: 'portal' };
   }

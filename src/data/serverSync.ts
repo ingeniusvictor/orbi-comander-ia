@@ -11,6 +11,7 @@
  */
 import type { OT, OTEstado } from '../types';
 import { setCollectionWriteListener, notifyStorageError } from './storage';
+import { reintentoTrasRechazo, esRechazoTransitorio, rebasarSiguientes } from './outboxRules';
 import { queuePhoto, listQueuedPhotos, removeQueuedPhoto, replacePlaceholders, LOCAL_ID_PREFIX, rememberResolvedPhotos, resolvePlaceholders, stripDeadPhotoRefs, clearPhotoQueue } from './photoQueue';
 
 export const SYNC_EVENTS = {
@@ -346,29 +347,33 @@ async function processPhotoQueue(): Promise<void> {
   if (!queued.length) return;
   const resolved = new Map<string, { id: string; url: string }>();
   for (const p of queued) {
+    let res: { id: string; url: string };
     try {
-      const res = await api<{ id: string; url: string }>(`/ots/${encodeURIComponent(p.codigo)}/files`, {
+      res = await api<{ id: string; url: string }>(`/ots/${encodeURIComponent(p.codigo)}/files`, {
         method: 'POST', headers: { 'Content-Type': 'image/jpeg' }, body: p.blob,
       });
-      resolved.set(p.localId, res);
-      try {
-        await removeQueuedPhoto(p.localId);
-      } catch {
-        /* la foto ya está en el servidor; si no se pudo borrar del teléfono se reintenta luego */
-      }
     } catch (error) {
-      if (isNetworkError(error) || (error instanceof ApiError && error.status === 401)) break;
+      // Sin señal, sesión vencida o servidor ocupado (429): la foto se queda en el teléfono y se reintenta
+      if (isNetworkError(error) || (error instanceof ApiError && (error.status === 401 || error.status === 429))) break;
       // Rechazada por el servidor (p. ej. la OT ya no existe): se descarta y se avisa
       notifyStorageError(`Una foto de la OT ${p.codigo} no se pudo guardar: ${(error as Error).message}`);
+      try { await removeQueuedPhoto(p.localId); } catch { /* se reintenta en el próximo ciclo */ }
+      continue;
+    }
+    // Se registra el id definitivo ANTES de borrar la foto del teléfono: si la app se cierra aquí,
+    // el cambio de la OT igual apunta a la foto ya subida (antes se perdía el vínculo)
+    const una = new Map([[p.localId, res]]);
+    resolved.set(p.localId, res);
+    rememberResolvedPhotos(una);
+    outbox = JSON.parse(replacePlaceholders(JSON.stringify(outbox), una));
+    writeJson(OUTBOX_KEY, outbox);
+    try {
       await removeQueuedPhoto(p.localId);
+    } catch {
+      /* la foto ya está en el servidor; si no se pudo borrar del teléfono se reintenta luego */
     }
   }
-  if (resolved.size) {
-    rememberResolvedPhotos(resolved);
-    outbox = JSON.parse(replacePlaceholders(JSON.stringify(outbox), resolved));
-    writeJson(OUTBOX_KEY, outbox);
-    onPhotosResolved(resolved);
-  }
+  if (resolved.size) onPhotosResolved(resolved);
   queuedPhotoCount = (await listQueuedPhotos()).length;
   emitPending();
 }
@@ -443,13 +448,40 @@ export async function processOutbox(): Promise<void> {
               body: JSON.stringify({ baseVersion: op.baseVersion, changes: op.changes, transition: op.transition }),
             });
         remember(res.ot);
+        // Los cambios siguientes de la misma OT (hechos sin señal sobre la misma versión) pasan a basarse
+        // en la versión recién guardada: si no, el servidor los tomaba como conflicto con "otro usuario"
+        // (que era el mismo técnico) y los descartaba.
+        rebasarSiguientes(outbox, op.codigo, res.ot._version);
         if (!outbox.slice(1).some(o => o.codigo === op.codigo)) onServerOT(res.ot);
         const conflicts = (res as { conflicts?: string[] }).conflicts;
         if (conflicts && conflicts.length) {
           notifyStorageError(`OT ${op.codigo}: otro usuario cambió antes ${conflicts.join(', ')}; se mantuvo su versión. El resto de tus cambios sí se guardó.`);
         }
       } catch (error) {
-        if (error instanceof ApiError && error.status >= 400 && error.status < 500 && error.status !== 401 && error.status !== 408 && error.status !== 429) {
+        // La OT nueva ya llegó al servidor pero se perdió la respuesta (señal que se cortó): el reintento
+        // recibe 409. Se adopta la versión del servidor para que las ediciones siguientes no queden huérfanas.
+        if (op.kind === 'create' && error instanceof ApiError && error.status === 409) {
+          const enServidor = (await fetchOTs().catch(() => [] as OT[])).find(o => o.codigo === op.codigo);
+          if (enServidor) {
+            remember(enServidor);
+            rebasarSiguientes(outbox, op.codigo, enServidor._version);
+            if (!outbox.slice(1).some(o => o.codigo === op.codigo)) onServerOT(enServidor);
+            outbox.shift();
+            writeJson(OUTBOX_KEY, outbox);
+            emitPending();
+            continue;
+          }
+        }
+        if (error instanceof ApiError && error.status >= 400 && error.status < 500 && error.status !== 401 && error.status !== 408 && error.status !== 429
+          && !esRechazoTransitorio(op, error.status)) {
+          const retry = reintentoTrasRechazo(op, error.status);
+          if (retry) {
+            // Se rechazó el cambio de estado: se guarda el resto del trabajo (checklist, diagnóstico, HH…)
+            notifyStorageError(`OT ${op.codigo}: no cambió de estado (${error.message}). Tus demás datos se guardan igual.`);
+            outbox[0] = retry;
+            writeJson(OUTBOX_KEY, outbox);
+            continue;
+          }
           // Rechazo de negocio o permiso: se descarta el cambio y se muestra la versión del servidor
           notifyStorageError(`OT ${op.codigo}: ${error.message}`);
           if (error.body?.ot) {

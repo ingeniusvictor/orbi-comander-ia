@@ -83,6 +83,20 @@ const ROLES_CIERRE: RoleType[] = ['SUPER_ADMIN_ORBI', 'JEFE_OM', 'COORDINADOR_OM
 const ROLES_REAPERTURA: RoleType[] = ['SUPER_ADMIN_ORBI', 'JEFE_OM'];
 const ROLES_CANCELACION: RoleType[] = ['SUPER_ADMIN_ORBI', 'JEFE_OM', 'COORDINADOR_OM'];
 const JEFE_OM_APPROVAL_ROLES = ['JefeOM', 'JEFE_OM', 'Jefe O&M', 'Jefe de O&M'];
+/**
+ * Etapas de firma del cierre (Supervisor → Coordinador → Jefe O&M): pasar a la etapa siguiente
+ * equivale a firmar la anterior, así que solo lo hace quien puede firmarla (ver src/domain/cierre.ts).
+ */
+const ROLES_ENTRAR_ETAPA: Partial<Record<OTEstado, RoleType[]>> = {
+  'En revisión Coordinador': ['SUPERVISOR_TERRENO', 'COORDINADOR_OM', 'JEFE_OM', 'SUPER_ADMIN_ORBI'],
+  'Pendiente aprobación Jefe O&M': ['COORDINADOR_OM', 'JEFE_OM', 'SUPER_ADMIN_ORBI'],
+};
+
+/** Fecha de la última reapertura: las firmas anteriores corresponden al cierre ya deshecho. */
+function ultimaReapertura(ot: OT): string | undefined {
+  const h = [...(ot.lifecycleHistory || [])].reverse().find(e => e.estadoNuevo === 'Reabierta');
+  return h?.fecha;
+}
 
 export interface TransitionContext {
   usuario: string;
@@ -178,7 +192,8 @@ export function closureBlockers(ot: OT, ctx: Pick<TransitionContext, 'escalacion
     }
   }
   const esCritica = ot.criticidad === 'Crítica' || ot.prioridad === 'Crítica';
-  if (esCritica && !ot.approvals?.some(a => JEFE_OM_APPROVAL_ROLES.includes(a.rol))) {
+  const reabierta = ultimaReapertura(ot);
+  if (esCritica && !ot.approvals?.some(a => JEFE_OM_APPROVAL_ROLES.includes(a.rol) && (!reabierta || String(a.fecha) >= reabierta))) {
     errors.push('Una OT crítica requiere la aprobación del Jefe de O&M.');
   }
   return errors;
@@ -213,6 +228,14 @@ export function transitionOT(
     return { ok: false, error: 'Tu rol no puede cancelar OTs.' };
   }
   const fromCode = softwrenchCodeOf(from)!;
+  const rolesEtapa = ROLES_ENTRAR_ETAPA[to];
+  if (rolesEtapa && !rolesEtapa.includes(ctx.rol)) {
+    return { ok: false, error: `Tu rol no puede firmar la etapa anterior a "${to}".` };
+  }
+  // Volver a "Espera aprobación" deshace la aprobación: solo quien puede aprobar
+  if (toCode === 'WAPPR' && fromCode !== 'WAPPR' && !ROLES_APROBACION.includes(ctx.rol)) {
+    return { ok: false, error: 'Solo coordinación, planificación o jefatura pueden devolver una OT a espera de aprobación.' };
+  }
   // 17B: aprobar = salir de "Espera aprobación" hacia el trabajo (no cancelar)
   if (fromCode === 'WAPPR' && toCode !== 'WAPPR' && toCode !== 'CAN') {
     if (!ROLES_APROBACION.includes(ctx.rol)) {
@@ -234,6 +257,9 @@ export function transitionOT(
     const code = candidate.motivoEsperaCodigo || implicitWaitCode(to);
     if (!code) return { ok: false, error: 'Indica el motivo de la espera (código) antes de pasar la OT a espera.' };
     candidate.motivoEsperaCodigo = code;
+  } else if (fromCode === 'HOLD') {
+    // Al retomar el trabajo, el motivo de la espera queda en el historial; la próxima espera pide uno nuevo
+    candidate.motivoEsperaCodigo = undefined;
   }
   if (toCode === 'CLOSED') {
     if (!ROLES_CIERRE.includes(ctx.rol)) {
@@ -244,7 +270,9 @@ export function transitionOT(
   }
 
   const now = (ctx.ahora ?? new Date()).toISOString();
-  const comentario = ctx.comentario || `Cambio de estado a ${to}`;
+  const comentarioBase = ctx.comentario || `Cambio de estado a ${to}`;
+  const comentario = toCode === 'HOLD' && candidate.motivoEsperaCodigo && !comentarioBase.includes(candidate.motivoEsperaCodigo)
+    ? `${comentarioBase} (motivo: ${candidate.motivoEsperaCodigo})` : comentarioBase;
 
   const updated: OT = {
     ...candidate,

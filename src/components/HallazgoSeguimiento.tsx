@@ -23,7 +23,7 @@ interface Props {
   onCreate: (ot: OT) => void;
 }
 
-const campo = 'w-full min-h-11 bg-slate-950 border border-slate-700 rounded-lg px-3 text-sm text-white outline-none focus:border-emerald-500';
+const campo = 'w-full min-h-11 rounded-[var(--radius-control)] border border-line bg-surface px-3 text-base text-ink placeholder:text-ink-muted outline-none focus:border-accent';
 
 export default function HallazgoSeguimiento({ origin, pregunta, observacion, fotos = [], ots, userName, onCreate }: Props) {
   const existentes = ots.filter(o => o.otOrigen === origin.codigo && o.hallazgoOrigen?.item === pregunta);
@@ -46,9 +46,9 @@ export default function HallazgoSeguimiento({ origin, pregunta, observacion, fot
   };
 
   return (
-    <div className="rounded-lg border border-amber-500/30 bg-amber-500/5 p-3 space-y-2">
+    <div className="space-y-3 rounded-[var(--radius-card)] bg-warn/10 p-3">
       {existentes.map(o => (
-        <div key={o.codigo} className="flex items-center gap-2 text-sm text-slate-200">
+        <div key={o.codigo} className="flex items-center gap-2 text-sm text-ink">
           <Check className="h-4 w-4 text-ok shrink-0" aria-hidden="true" />
           <span>Correctivo <span className="font-mono">{o.codigo}</span> · {o.estado}</span>
         </div>
@@ -58,29 +58,29 @@ export default function HallazgoSeguimiento({ origin, pregunta, observacion, fot
           {existentes.length ? 'Crear otro correctivo' : 'Crear correctivo por este hallazgo'}
         </Button>
       ) : (
-        <div className="space-y-2">
+        <div className="space-y-3">
           <label className="block space-y-1">
-            <span className="text-sm text-slate-300">¿Qué falla encontraste y qué hay que hacer?</span>
+            <span className="block text-sm font-medium text-ink-muted">¿Qué falla encontraste y qué hay que hacer?</span>
             <textarea
-              className={`${campo} py-2 min-h-20`}
+              className={`${campo} py-2.5 min-h-24 resize-none`}
               value={descripcion}
               onChange={e => setDescripcion(e.target.value)}
               placeholder="Ej.: conector MC4 quemado en string 4, reemplazar"
             />
           </label>
           <label className="block space-y-1">
-            <span className="text-sm text-slate-300">Prioridad</span>
+            <span className="block text-sm font-medium text-ink-muted">Prioridad</span>
             <select className={campo} value={prioridad} onChange={e => setPrioridad(e.target.value as OTPrioridad)}>
               {FOLLOW_UP_PRIORITIES.map(p => <option key={p} value={p}>{p}</option>)}
             </select>
           </label>
-          {fotos.length > 0 && <p className="text-xs text-slate-400">Se adjuntan {fotos.length} foto(s) de esta pregunta.</p>}
+          {fotos.length > 0 && <p className="text-sm text-ink-muted">Se adjuntan {fotos.length} foto(s) de esta pregunta.</p>}
           {error && <p role="alert" className="text-sm text-danger">{error}</p>}
           <div className="grid grid-cols-2 gap-2">
             <Button variant="ghost" onClick={() => { setAbierto(false); setError(null); }}>Cancelar</Button>
             <Button variant="primary" onClick={crear}>Crear correctivo</Button>
           </div>
-          <p className="text-xs text-slate-400">Se crea en la misma planta y activo, esperando aprobación. Lo asigna coordinación.</p>
+          <p className="text-sm text-ink-muted">Se crea en la misma planta y activo, esperando aprobación. Lo asigna coordinación.</p>
         </div>
       )}
     </div>

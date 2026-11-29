@@ -1,7 +1,7 @@
 /**
  * @license
  * SPDX-License-Identifier: Apache-2.0
- * MÓDULO 4 — ORBI SHAREPOINT ROUTER MOCK
+ * Respaldo documental en SharePoint (carpetas simuladas).
  */
 
 import React, { useState, useEffect } from 'react';
@@ -13,25 +13,22 @@ import {
   CheckCircle2,
   AlertCircle,
   Search,
-  Filter,
   Download,
   RefreshCw,
   Eye,
   ShieldCheck,
-  Check,
   Database,
   UploadCloud,
-  ExternalLink,
   ChevronRight,
   ChevronDown,
-  Sparkles,
   Info,
-  Calendar,
-  User,
   MapPin,
-  Clock,
-  Layers
+  X
 } from 'lucide-react';
+import Button from './ui/Button';
+import { Badge, type Tono } from './ui/StatusBadge';
+import Tabs, { panelId, tabId } from './ui/Tabs';
+import { inputClass, selectClass } from './ui/FormSection';
 import { OT, Planta, OTEstado, OTType, PTW } from '../types';
 
 interface SharePointRouterProps {
@@ -96,9 +93,6 @@ export default function SharePointRouter({
 
   // Active OT Preview modal
   const [previewOt, setPreviewOt] = useState<OT | null>(null);
-
-  // Toast state
-  const [toastMessage, setToastMessage] = useState<string | null>(null);
 
   // Auto-injection of demo OTs for all 4 compliance-checking rules if they don't exist
   useEffect(() => {
@@ -323,8 +317,7 @@ export default function SharePointRouter({
 
   // Handle toast
   const showToast = (msg: string) => {
-    setToastMessage(msg);
-    setTimeout(() => setToastMessage(null), 4000);
+    notify(msg);
   };
 
   const toggleNode = (node: string) => {
@@ -756,370 +749,236 @@ export default function SharePointRouter({
     return matchesSearch && matchesParque && matchesTecnico && matchesMes && matchesDocState && matchesWorkType;
   });
 
-  return (
-    <div className="space-y-6 text-xs font-mono">
-      {/* Toast Notification */}
-      {toastMessage && (
-        <div className="fixed top-20 right-6 z-50 bg-emerald-500 text-slate-950 px-4 py-3 rounded-xl shadow-2xl font-black flex items-center gap-2 border border-emerald-400 animate-slide-in">
-          <CheckCircle2 className="h-4 w-4" />
-          <span>{toastMessage}</span>
-        </div>
-      )}
+  const nombreCategoria = (c: ReturnType<typeof getOtCategory>) =>
+    c === 'Critico_LOTO' ? 'Crítica / LOTO' : c === 'Preventivo' ? 'Preventiva' : c === 'Correctivo' ? 'Correctiva' : 'Simple';
 
-      {/* BANNER INFORMATIVO */}
-      <div className="bg-slate-900 border border-slate-800 p-4 rounded-xl flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
-        <div className="space-y-1">
-          <div className="flex items-center gap-2">
-            <span className="bg-indigo-500/10 text-indigo-400 text-[10px] px-2 py-0.5 rounded border border-indigo-500/20 font-bold uppercase">
-              REDUCCIÓN DE TRABAJO ADMINISTRATIVO O&M
-            </span>
-            <span className="text-[10px] text-slate-500">v0.1.2C-ROUTER-MOCK</span>
-          </div>
-          <h3 className="text-sm font-black text-white">SharePoint Router Console</h3>
-          <p className="text-[11px] text-slate-400 max-w-3xl leading-relaxed">
-            Ordene, prepare, valide y respalde automáticamente la documentación de terreno (informes de cierre, checklists de ejecución, permisos ATS y anexo fotográfico) directamente hacia la estructura de carpetas de SharePoint de ORBI O&M.
+  const tonoDoc = (s: string): Tono =>
+    s === 'Respaldado' ? 'ok'
+      : s === 'Error de respaldo' ? 'danger'
+      : s === 'Paquete preparado' ? 'info'
+      : s === 'Requiere revisión' || s === 'Pendiente SharePoint' ? 'warn'
+      : 'neutral';
+
+  const tonoPrioridad = (p: string): Tono => (p === 'Crítica' ? 'danger' : p === 'Alta' ? 'warn' : 'neutral');
+
+  const sinMarca = (log: string) => log.replace(/^(✓|⚠️)\s*/u, '');
+
+  const pendientesTab = ots.filter(o => (o.estado === 'Finalizada' || o.estado === 'Cerrada' || o.avance === 100) && o.sharepointStatus !== 'Respaldado').length;
+  const respaldadasTab = ots.filter(o => o.sharepointStatus === 'Respaldado').length;
+
+  const esTecnico = userRole === 'TECNICO_OM';
+
+  const Indicador = ({ ok, texto }: { ok: boolean; texto: string }) => (
+    <div className={`flex items-center gap-1.5 ${ok ? 'text-ok' : 'text-ink-muted'}`}>
+      {ok ? <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" /> : <AlertCircle className="h-4 w-4 shrink-0" aria-hidden="true" />}
+      <span>{texto}</span>
+    </div>
+  );
+
+  const carpeta = (nodo: string, etiqueta: string, clase = 'text-ink') => (
+    <button
+      type="button"
+      onClick={() => toggleNode(nodo)}
+      aria-expanded={!!expandedNodes[nodo]}
+      className={`flex min-h-8 items-center gap-1.5 rounded px-1 hover:bg-surface-raised ${clase}`}
+    >
+      {expandedNodes[nodo] ? <ChevronDown className="h-4 w-4 shrink-0 text-ink-muted" aria-hidden="true" /> : <ChevronRight className="h-4 w-4 shrink-0 text-ink-muted" aria-hidden="true" />}
+      <Folder className="h-4 w-4 shrink-0 text-warn" aria-hidden="true" />
+      <span>{etiqueta}</span>
+    </button>
+  );
+
+  return (
+    <div className="space-y-6 text-sm">
+      {/* Encabezado de sección (la página ya tiene su título en OT Center) */}
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div className="min-w-0 max-w-3xl">
+          <h2 className="text-lg font-semibold text-ink">Respaldo documental en SharePoint</h2>
+          <p className="mt-1 text-sm text-ink-muted text-pretty">
+            Prepara, valida y respalda la documentación de terreno (informe de cierre, checklist, permisos y fotos) en la estructura de carpetas de O&amp;M.
           </p>
-        </div>
-        <div className="bg-indigo-950/20 border border-indigo-500/20 px-3.5 py-2.5 rounded-xl text-indigo-300 max-w-sm flex items-start gap-2 text-[10.5px]">
-          <Info className="h-4 w-4 text-indigo-400 shrink-0 mt-0.5" />
-          <span>
-            <strong>Prueba de Concepto Inteligente:</strong> El sistema simula la indexación, renombrado automatizado y envío virtual sin afectar repositorios externos reales.
-          </span>
         </div>
       </div>
 
-      {/* METRIC BOARD (Hidden for Technicians) */}
-      {userRole !== 'TECNICO_OM' && (
-        <div className="grid grid-cols-2 md:grid-cols-5 gap-3.5">
-          <div className="bg-slate-950 p-3 rounded-xl border border-slate-900 flex flex-col justify-between">
-            <span className="text-[10px] text-slate-500 uppercase font-black">Total OTs en Sistema</span>
-            <span className="text-xl font-bold text-white mt-1.5">{totalCount} <span className="text-[10px] font-normal text-slate-500">Órdenes</span></span>
-          </div>
-          <div className="bg-slate-950 p-3 rounded-xl border border-slate-900 flex flex-col justify-between">
-            <span className="text-[10px] text-slate-500 uppercase font-black">Pendientes Respaldo</span>
-            <span className="text-xl font-bold text-amber-400 mt-1.5">{pendientesCount} <span className="text-[10px] font-normal text-slate-500">Terminadas</span></span>
-          </div>
-          <div className="bg-slate-950 p-3 rounded-xl border border-slate-900 flex flex-col justify-between">
-            <span className="text-[10px] text-slate-500 uppercase font-black">Sincronizadas SharePoint</span>
-            <span className="text-xl font-bold text-emerald-400 mt-1.5">{respaldadasCount} <span className="text-[10px] font-normal text-slate-500">Respaldadas</span></span>
-          </div>
-          <div className="bg-slate-950 p-3 rounded-xl border border-slate-900 flex flex-col justify-between">
-            <span className="text-[10px] text-slate-500 uppercase font-black">Errores de Sincronización</span>
-            <span className="text-xl font-bold text-rose-500 mt-1.5">{errorCount} <span className="text-[10px] font-normal text-slate-500">Alertas</span></span>
-          </div>
-          <div className="bg-slate-950 p-3 rounded-xl border border-slate-900 flex flex-col justify-between col-span-2 md:col-span-1">
-            <span className="text-[10px] text-slate-500 uppercase font-black">Tasa de Sincronización</span>
-            <span className="text-xl font-bold text-indigo-400 mt-1.5">
-              {totalCount > 0 ? Math.round((respaldadasCount / totalCount) * 100) : 0}%
-            </span>
-          </div>
+      <p className="flex items-start gap-2 rounded-[var(--radius-control)] border border-info/30 bg-info/10 px-3 py-2 text-sm text-ink">
+        <Info className="mt-0.5 h-4 w-4 shrink-0 text-info" aria-hidden="true" />
+        <span>Las carpetas de SharePoint son una simulación: todavía no se sube nada a SharePoint.</span>
+      </p>
+
+      {/* Indicadores (no se muestran al técnico) */}
+      {!esTecnico && (
+        <div className="grid grid-cols-2 gap-3 md:grid-cols-5">
+          {[
+            { label: 'OTs en el sistema', valor: totalCount, clase: 'text-ink' },
+            { label: 'Terminadas sin respaldo', valor: pendientesCount, clase: 'text-warn' },
+            { label: 'Respaldadas', valor: respaldadasCount, clase: 'text-ok' },
+            { label: 'Errores de respaldo', valor: errorCount, clase: 'text-danger' },
+            { label: 'Porcentaje respaldado', valor: `${totalCount > 0 ? Math.round((respaldadasCount / totalCount) * 100) : 0}%`, clase: 'text-ink' },
+          ].map((m, i) => (
+            <div key={m.label} className={`rounded-[var(--radius-card)] border border-line bg-surface p-4 ${i === 4 ? 'col-span-2 md:col-span-1' : ''}`}>
+              <p className="text-xs text-ink-muted">{m.label}</p>
+              <p className={`mt-1 text-2xl font-semibold tabular-nums ${m.clase}`}>{m.valor}</p>
+            </div>
+          ))}
         </div>
       )}
 
-      {/* MAIN TWO COLUMN LAYOUT */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-        
-        {/* LEFT COLUMN: COLLAPSIBLE DIRECTORY TREE VIEW (Hidden for Technicians) */}
-        {userRole !== 'TECNICO_OM' && (
-          <div className="lg:col-span-4 space-y-4">
-            <div className="bg-slate-900 border border-slate-800 rounded-xl overflow-hidden shadow-lg">
-              <div className="bg-slate-950 p-3 border-b border-slate-800 flex justify-between items-center">
-                <span className="font-extrabold text-white text-[11px] uppercase tracking-wider flex items-center gap-1.5">
-                  <FolderSync className="h-4 w-4 text-indigo-400" />
-                  Estructura SharePoint O&amp;M
-                </span>
-                <span className="text-[9px] text-slate-500 bg-slate-900 px-2 py-0.5 rounded border border-slate-800">
-                  AUTO-ESTRUCTURA
-                </span>
+      <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-12">
+
+        {/* Estructura de carpetas (no se muestra al técnico) */}
+        {!esTecnico && (
+          <div className="space-y-6 lg:col-span-4">
+            <section aria-labelledby="sp-estructura" className="overflow-hidden rounded-[var(--radius-card)] border border-line bg-surface">
+              <div className="flex items-center gap-2 border-b border-line px-4 py-3">
+                <FolderSync className="h-4 w-4 text-accent" aria-hidden="true" />
+                <h3 id="sp-estructura" className="text-sm font-semibold text-ink">Estructura de carpetas O&amp;M</h3>
               </div>
 
-              <div className="p-4 space-y-2 bg-slate-950/50 max-h-[450px] overflow-y-auto custom-scrollbar font-mono text-[11px]">
-                {/* Directory Root node */}
-                <div className="space-y-1">
-                  <button
-                    type="button"
-                    onClick={() => toggleNode('O&M')}
-                    className="flex items-center gap-1.5 hover:text-white text-indigo-300 font-extrabold"
-                  >
-                    {expandedNodes['O&M'] ? <ChevronDown className="h-3.5 w-3.5 shrink-0" /> : <ChevronRight className="h-3.5 w-3.5 shrink-0" />}
-                    <Folder className="h-4 w-4 shrink-0 text-yellow-500 fill-yellow-500/20" />
-                    <span>SharePoint / O&amp;M</span>
-                  </button>
+              <div className="max-h-[450px] space-y-1 overflow-y-auto p-4 text-sm custom-scrollbar">
+                {carpeta('O&M', 'SharePoint / O&M', 'font-semibold text-ink')}
 
-                  {expandedNodes['O&M'] && (
-                    <div className="pl-4 border-l border-slate-850 ml-1.5 space-y-2 pt-1.5">
-                      {/* Parque Cantillana */}
-                      <div>
-                        <button
-                          type="button"
-                          onClick={() => toggleNode('Cantillana')}
-                          className="flex items-center gap-1 hover:text-white text-slate-300 font-bold"
-                        >
-                          {expandedNodes['Cantillana'] ? <ChevronDown className="h-3 w-3 shrink-0" /> : <ChevronRight className="h-3 w-3 shrink-0" />}
-                          <Folder className="h-3.5 w-3.5 shrink-0 text-indigo-400 fill-indigo-400/20" />
-                          <span>Cantillana</span>
-                        </button>
+                {expandedNodes['O&M'] && (
+                  <div className="ml-2.5 space-y-1 border-l border-line pl-3">
+                    {carpeta('Cantillana', 'Cantillana', 'font-medium text-ink')}
 
-                        {expandedNodes['Cantillana'] && (
-                          <div className="pl-3 border-l border-slate-850 ml-1.5 space-y-1.5 pt-1">
-                            {/* Año 2026 */}
-                            <div>
-                              <button
-                                type="button"
-                                onClick={() => toggleNode('2026')}
-                                className="flex items-center gap-1 hover:text-white text-slate-400"
-                              >
-                                {expandedNodes['2026'] ? <ChevronDown className="h-2.5 w-2.5 shrink-0" /> : <ChevronRight className="h-2.5 w-2.5 shrink-0" />}
-                                <Folder className="h-3 w-3 shrink-0 text-amber-500 fill-amber-500/20" />
-                                <span>2026</span>
-                              </button>
+                    {expandedNodes['Cantillana'] && (
+                      <div className="ml-2.5 space-y-1 border-l border-line pl-3">
+                        {carpeta('2026', '2026', 'text-ink-muted')}
 
-                              {expandedNodes['2026'] && (
-                                <div className="pl-3 border-l border-slate-850 ml-1.5 space-y-1 pt-1">
-                                  {/* Mes 07 */}
-                                  <div>
-                                    <button
-                                      type="button"
-                                      onClick={() => toggleNode('07')}
-                                      className="flex items-center gap-1 hover:text-white text-slate-400"
-                                    >
-                                      {expandedNodes['07'] ? <ChevronDown className="h-2.5 w-2.5 shrink-0" /> : <ChevronRight className="h-2.5 w-2.5 shrink-0" />}
-                                      <Folder className="h-3 w-3 shrink-0 text-sky-400 fill-sky-400/20" />
-                                      <span>07 (Julio)</span>
-                                    </button>
+                        {expandedNodes['2026'] && (
+                          <div className="ml-2.5 space-y-1 border-l border-line pl-3">
+                            {carpeta('07', '07 (julio)', 'text-ink-muted')}
 
-                                    {expandedNodes['07'] && (
-                                      <div className="pl-3 border-l border-slate-850 ml-1.5 space-y-1 pt-1 text-[10.5px]">
-                                        {/* OT Subfolders (Cantillana example) */}
-                                        <div className="space-y-1 bg-slate-950/80 p-2 rounded-lg border border-slate-850/60">
-                                          <div className="font-extrabold text-indigo-400 flex items-center gap-1">
-                                            <Folder className="h-3 w-3 text-emerald-400 fill-emerald-400/15" />
-                                            <span>OT 26-29221 (PM Anual Inversores)</span>
-                                          </div>
-                                          <div className="pl-3 space-y-1 text-slate-400 font-mono text-[10px]">
-                                            <div className="flex items-center gap-1 hover:text-slate-200 cursor-pointer">
-                                              <Folder className="h-2.5 w-2.5 text-slate-500" />
-                                              <span>01 - Reporte OT</span>
-                                            </div>
-                                            <div className="flex items-center gap-1 hover:text-slate-200 cursor-pointer">
-                                              <Folder className="h-2.5 w-2.5 text-slate-500" />
-                                              <span>02 - Evidencias</span>
-                                            </div>
-                                            <div className="flex items-center gap-1 hover:text-slate-200 cursor-pointer">
-                                              <Folder className="h-2.5 w-2.5 text-slate-500" />
-                                              <span>03 - Checklist</span>
-                                            </div>
-                                            <div className="flex items-center gap-1 hover:text-slate-200 cursor-pointer">
-                                              <Folder className="h-2.5 w-2.5 text-slate-500" />
-                                              <span>04 - Permisos de Trabajo</span>
-                                             </div>
-                                             {ptws?.filter(p => p.estado === 'Aprobado' && ((p.otCodigos || []).includes('26-29221') || (p.otCodigos || []).includes('OT-26-29221'))).map(p => (
-                                               <div key={p.id} className="pl-4 flex items-center gap-1 text-emerald-400 font-bold text-[9px] truncate" style={{ marginLeft: '12px' }}>
-                                                 <FileText className="h-2 w-2 text-emerald-400 shrink-0" />
-                                                 <span>{p.codigo}_APROBADO_O&M.pdf</span>
-                                               </div>
-                                             ))}
-                                             <div className="hidden">
-                                            </div>
-                                            <div className="flex items-center gap-1 hover:text-slate-200 cursor-pointer">
-                                              <Folder className="h-2.5 w-2.5 text-slate-500" />
-                                              <span>05 - Materiales / Repuestos</span>
-                                            </div>
-                                            <div className="flex items-center gap-1 hover:text-slate-200 cursor-pointer">
-                                              <Folder className="h-2.5 w-2.5 text-slate-500" />
-                                              <span>06 - Anexo Fotográfico</span>
-                                            </div>
-                                          </div>
-                                        </div>
-                                      </div>
-                                    )}
+                            {expandedNodes['07'] && (
+                              <div className="ml-2.5 border-l border-line pl-3">
+                                <div className="space-y-1 rounded-[var(--radius-control)] border border-line bg-surface-raised p-2.5">
+                                  <div className="flex items-center gap-1.5 font-medium text-ink">
+                                    <Folder className="h-4 w-4 text-ok" aria-hidden="true" />
+                                    <span><span className="font-mono">OT 26-29221</span> (PM anual inversores)</span>
                                   </div>
+                                  <ul className="space-y-1 pl-5 text-ink-muted">
+                                    <li className="flex items-center gap-1.5"><Folder className="h-3.5 w-3.5" aria-hidden="true" /> 01 - Reporte OT</li>
+                                    <li className="flex items-center gap-1.5"><Folder className="h-3.5 w-3.5" aria-hidden="true" /> 02 - Evidencias</li>
+                                    <li className="flex items-center gap-1.5"><Folder className="h-3.5 w-3.5" aria-hidden="true" /> 03 - Checklist</li>
+                                    <li className="flex items-center gap-1.5"><Folder className="h-3.5 w-3.5" aria-hidden="true" /> 04 - Permisos de Trabajo</li>
+                                    {ptws?.filter(p => p.estado === 'Aprobado' && ((p.otCodigos || []).includes('26-29221') || (p.otCodigos || []).includes('OT-26-29221'))).map(p => (
+                                      <li key={p.id} className="flex items-center gap-1.5 truncate pl-5 text-xs text-ok">
+                                        <FileText className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                                        <span className="truncate font-mono">{p.codigo}_APROBADO_O&amp;M.pdf</span>
+                                      </li>
+                                    ))}
+                                    <li className="flex items-center gap-1.5"><Folder className="h-3.5 w-3.5" aria-hidden="true" /> 05 - Materiales / Repuestos</li>
+                                    <li className="flex items-center gap-1.5"><Folder className="h-3.5 w-3.5" aria-hidden="true" /> 06 - Anexo Fotográfico</li>
+                                  </ul>
                                 </div>
-                              )}
-                            </div>
+                              </div>
+                            )}
                           </div>
                         )}
                       </div>
+                    )}
 
-                      {/* Otros Parques */}
-                      <div className="text-slate-500 text-[10.5px] space-y-1.5 pt-1 border-t border-slate-900">
-                        <div className="flex items-center gap-1 opacity-70">
-                          <Folder className="h-3 w-3" />
-                          <span>Atacama Solar / (2026)</span>
-                        </div>
-                        <div className="flex items-center gap-1 opacity-70">
-                          <Folder className="h-3 w-3" />
-                          <span>Santiago Solar / (2026)</span>
-                        </div>
-                        <div className="flex items-center gap-1 opacity-70">
-                          <Folder className="h-3 w-3" />
-                          <span>Maule Solar / (2026)</span>
-                        </div>
-                        <div className="flex items-center gap-1 opacity-70">
-                          <Folder className="h-3 w-3" />
-                          <span>Santiago Solar / (2026)</span>
-                        </div>
-                      </div>
-                    </div>
-                  )}
-                </div>
+                    <ul className="space-y-1 border-t border-line pt-2 text-ink-muted">
+                      {['Atacama Solar', 'Santiago Solar', 'Maule Solar'].map(p => (
+                        <li key={p} className="flex items-center gap-1.5 px-1">
+                          <Folder className="h-4 w-4" aria-hidden="true" />
+                          <span>{p} / 2026</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
               </div>
-            </div>
+            </section>
 
-            {/* DOCUMENT NAMING STANDARDS BOX */}
-            <div className="bg-slate-900 border border-slate-800 rounded-xl p-4 space-y-3 shadow-lg">
-              <h4 className="text-[11px] font-black text-indigo-300 uppercase tracking-wider flex items-center gap-1.5">
-                <ShieldCheck className="h-4 w-4 text-indigo-400" />
-                Estándar de Nomenclatura O&amp;M
-              </h4>
-              <p className="text-[10px] text-slate-400 leading-normal">
-                Para garantizar consistencia en auditorías, todos los archivos son procesados y renombrados con la fórmula institucional:
+            <section aria-labelledby="sp-nombres" className="space-y-3 rounded-[var(--radius-card)] border border-line bg-surface p-4">
+              <h3 id="sp-nombres" className="flex items-center gap-2 text-sm font-semibold text-ink">
+                <ShieldCheck className="h-4 w-4 text-accent" aria-hidden="true" />
+                Nombre de los archivos
+              </h3>
+              <p className="text-sm text-ink-muted">
+                Para mantener orden en las auditorías, cada archivo se renombra con esta fórmula:
               </p>
-              <div className="bg-slate-950 p-2.5 rounded-lg border border-slate-850 font-mono text-[10px] text-emerald-400 break-all select-all">
+              <div className="select-all break-all rounded-[var(--radius-control)] border border-line bg-surface-raised p-2.5 font-mono text-xs text-ink">
                 Parque_OT-Tipo_Descripcion_Fecha_Tecnico.pdf
               </div>
-              <p className="text-[10px] text-slate-500 italic">
-                Ejemplo real:<br />
-                Cantillana_OT-26-29221_PM-Anual-Inversores_2026-07_Victor-Leon.pdf
+              <p className="text-xs text-ink-muted">
+                Ejemplo: <span className="break-all font-mono">Cantillana_OT-26-29221_PM-Anual-Inversores_2026-07_Victor-Leon.pdf</span>
               </p>
-            </div>
+            </section>
           </div>
         )}
 
-        {/* RIGHT COLUMN: MAIN WORK PANEL */}
-        <div className={userRole === 'TECNICO_OM' ? 'lg:col-span-12 space-y-4' : 'lg:col-span-8 space-y-4'}>
-          
-          {/* SEARCH & FILTERS CONTROLS */}
-          <div className="bg-slate-900 border border-slate-800 p-4 rounded-xl space-y-3 shadow-lg">
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-              <div className="relative">
-                <Search className="absolute left-2.5 top-2 h-3.5 w-3.5 text-slate-500" />
-                <input
-                  type="text"
-                  placeholder="Buscar OT, activo, técnico..."
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  className="w-full bg-slate-950 border border-slate-800 rounded-lg py-1.5 pl-8 pr-3 text-xs text-white focus:border-indigo-500 outline-none"
-                />
-              </div>
+        {/* Lista de trabajo */}
+        <div className={`min-w-0 space-y-4 ${esTecnico ? 'lg:col-span-12' : 'lg:col-span-8'}`}>
 
-              <div className="flex items-center gap-2 bg-slate-950 border border-slate-800 px-2 rounded-lg">
-                <Filter className="h-3.5 w-3.5 text-slate-500 shrink-0" />
-                <select
-                  value={filterParque}
-                  onChange={(e) => setFilterParque(e.target.value)}
-                  className="bg-transparent text-[11px] text-slate-300 outline-none border-none cursor-pointer flex-1 py-1"
-                >
-                  <option value="Todos" className="bg-slate-950 text-white">Todos los Parques</option>
-                  {Array.from(new Set(ots.map(o => o.plantaNombre))).map(p => (
-                    <option key={p} value={p} className="bg-slate-950 text-white">{p}</option>
-                  ))}
-                </select>
-              </div>
-
-              <div className="flex items-center gap-2 bg-slate-950 border border-slate-800 px-2 rounded-lg">
-                <Filter className="h-3.5 w-3.5 text-slate-500 shrink-0" />
-                <select
-                  value={filterDocState}
-                  onChange={(e) => setFilterDocState(e.target.value)}
-                  className="bg-transparent text-[11px] text-slate-300 outline-none border-none cursor-pointer flex-1 py-1"
-                >
-                  <option value="Todos" className="bg-slate-950 text-white">Todos los Estados</option>
-                  <option value="Pendiente de preparar" className="bg-slate-950 text-white">📂 Pendiente de preparar</option>
-                  <option value="Paquete preparado" className="bg-slate-950 text-white">🔵 Paquete preparado</option>
-                  <option value="Pendiente SharePoint" className="bg-slate-950 text-white">🟡 Pendiente SharePoint</option>
-                  <option value="Respaldado" className="bg-slate-950 text-white">🟢 Respaldado</option>
-                  <option value="Error de respaldo" className="bg-slate-950 text-white">🔴 Error de respaldo</option>
-                  <option value="Duplicado detectado" className="bg-slate-950 text-white">⚪ Duplicado detectado</option>
-                  <option value="Requiere revisión" className="bg-slate-950 text-white">🟠 Requiere revisión</option>
-                </select>
-              </div>
+          {/* Filtros */}
+          <div className="grid grid-cols-1 gap-3 rounded-[var(--radius-card)] border border-line bg-surface p-4 sm:grid-cols-2 xl:grid-cols-3">
+            <div className="relative">
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-muted" aria-hidden="true" />
+              <input
+                type="search"
+                aria-label="Buscar OT, activo o técnico"
+                placeholder="Buscar OT, activo o técnico"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                className={`${inputClass} pl-9`}
+              />
             </div>
-
-            {/* Advanced Filters toggler (Row 2) */}
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-3 pt-1 border-t border-slate-850">
-              <div className="flex items-center gap-2 bg-slate-950 border border-slate-800 px-2 rounded-lg">
-                <User className="h-3.5 w-3.5 text-slate-500 shrink-0" />
-                <select
-                  value={filterTecnico}
-                  onChange={(e) => setFilterTecnico(e.target.value)}
-                  className="bg-transparent text-[11px] text-slate-300 outline-none border-none cursor-pointer flex-1 py-1"
-                >
-                  <option value="Todos" className="bg-slate-950 text-white">Todos los Técnicos</option>
-                  {tecnicosList.map(t => (
-                    <option key={t} value={t} className="bg-slate-950 text-white">{t}</option>
-                  ))}
-                </select>
-              </div>
-
-              <div className="flex items-center gap-2 bg-slate-950 border border-slate-800 px-2 rounded-lg">
-                <Calendar className="h-3.5 w-3.5 text-slate-500 shrink-0" />
-                <select
-                  value={filterMes}
-                  onChange={(e) => setFilterMes(e.target.value)}
-                  className="bg-transparent text-[11px] text-slate-300 outline-none border-none cursor-pointer flex-1 py-1"
-                >
-                  <option value="Todos" className="bg-slate-950 text-white">Todos los Meses</option>
-                  {mesesList.map(m => (
-                    <option key={m} value={m} className="bg-slate-950 text-white">{m}</option>
-                  ))}
-                </select>
-              </div>
-
-              <div className="flex items-center gap-2 bg-slate-950 border border-slate-800 px-2 rounded-lg">
-                <Layers className="h-3.5 w-3.5 text-slate-500 shrink-0" />
-                <select
-                  value={filterWorkType}
-                  onChange={(e) => setFilterWorkType(e.target.value)}
-                  className="bg-transparent text-[11px] text-slate-300 outline-none border-none cursor-pointer flex-1 py-1"
-                >
-                  <option value="Todos" className="bg-slate-950 text-white">Todos los Tipos OT</option>
-                  <option value="Preventiva" className="bg-slate-950 text-white">Preventiva</option>
-                  <option value="Correctiva" className="bg-slate-950 text-white">Correctiva</option>
-                  <option value="HSE" className="bg-slate-950 text-white">HSE</option>
-                  <option value="Calidad" className="bg-slate-950 text-white">Calidad</option>
-                </select>
-              </div>
-            </div>
+            <select aria-label="Parque" value={filterParque} onChange={(e) => setFilterParque(e.target.value)} className={selectClass}>
+              <option value="Todos">Todos los parques</option>
+              {Array.from(new Set(ots.map(o => o.plantaNombre))).map(p => (
+                <option key={p} value={p}>{p}</option>
+              ))}
+            </select>
+            <select aria-label="Estado del respaldo" value={filterDocState} onChange={(e) => setFilterDocState(e.target.value)} className={selectClass}>
+              <option value="Todos">Todos los estados de respaldo</option>
+              <option value="Pendiente de preparar">Pendiente de preparar</option>
+              <option value="Paquete preparado">Paquete preparado</option>
+              <option value="Pendiente SharePoint">Pendiente SharePoint</option>
+              <option value="Respaldado">Respaldado</option>
+              <option value="Error de respaldo">Error de respaldo</option>
+              <option value="Duplicado detectado">Duplicado detectado</option>
+              <option value="Requiere revisión">Requiere revisión</option>
+            </select>
+            <select aria-label="Técnico" value={filterTecnico} onChange={(e) => setFilterTecnico(e.target.value)} className={selectClass}>
+              <option value="Todos">Todos los técnicos</option>
+              {tecnicosList.map(t => (
+                <option key={t} value={t}>{t}</option>
+              ))}
+            </select>
+            <select aria-label="Mes" value={filterMes} onChange={(e) => setFilterMes(e.target.value)} className={selectClass}>
+              <option value="Todos">Todos los meses</option>
+              {mesesList.map(m => (
+                <option key={m} value={m}>{m}</option>
+              ))}
+            </select>
+            <select aria-label="Tipo de OT" value={filterWorkType} onChange={(e) => setFilterWorkType(e.target.value)} className={selectClass}>
+              <option value="Todos">Todos los tipos de OT</option>
+              <option value="Preventiva">Preventiva</option>
+              <option value="Correctiva">Correctiva</option>
+              <option value="HSE">HSE</option>
+              <option value="Calidad">Calidad</option>
+            </select>
           </div>
 
-          {/* VIEW SWITCHER NAV TABS */}
-          <div className="bg-slate-950 border border-slate-900 rounded-xl overflow-hidden flex flex-col md:flex-row justify-between items-stretch md:items-center p-1 gap-2 shadow-inner">
-            <div className="flex gap-1">
-              <button
-                onClick={() => setActiveSubTab('pendientes')}
-                className={`px-4 py-2 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 ${
-                  activeSubTab === 'pendientes'
-                    ? 'bg-indigo-500/10 text-indigo-400 border border-indigo-500/20'
-                    : 'text-slate-400 hover:text-white hover:bg-slate-900/30'
-                }`}
-              >
-                📋 Pendientes de Respaldo ({ots.filter(o => (o.estado === 'Finalizada' || o.estado === 'Cerrada' || o.avance === 100) && o.sharepointStatus !== 'Respaldado').length})
-              </button>
-              <button
-                onClick={() => setActiveSubTab('respaldados')}
-                className={`px-4 py-2 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 ${
-                  activeSubTab === 'respaldados'
-                    ? 'bg-indigo-500/10 text-indigo-400 border border-indigo-500/20'
-                    : 'text-slate-400 hover:text-white hover:bg-slate-900/30'
-                }`}
-              >
-                ✓ Respaldadas en SharePoint ({ots.filter(o => o.sharepointStatus === 'Respaldado').length})
-              </button>
-            </div>
+          <Tabs<'pendientes' | 'respaldados' | 'estructura'>
+            ariaLabel="Respaldo documental"
+            idPrefix="sp"
+            value={activeSubTab}
+            onChange={setActiveSubTab}
+            tabs={[
+              { id: 'pendientes', label: 'Pendientes de respaldo', count: pendientesTab, alerta: true },
+              { id: 'respaldados', label: 'Respaldadas', count: respaldadasTab },
+            ]}
+          />
 
-            <span className="text-[10px] text-slate-500 font-bold px-3 py-1 bg-slate-900 rounded uppercase border border-slate-850">
-              {userRole === 'TECNICO_OM' ? 'Sincronización de Campo' : userRole === 'SUPERVISOR_TERRENO' ? 'Consola de Preparación' : 'Consola de Auditoría Global'}
-            </span>
-          </div>
-
-          {/* WORKLIST GRID */}
-          <div className="space-y-3.5">
+          <div role="tabpanel" id={panelId('sp', activeSubTab)} aria-labelledby={tabId('sp', activeSubTab)} className="space-y-4">
             {filteredOts.length === 0 ? (
-              <div className="bg-slate-950 border border-slate-900 py-12 rounded-xl text-center space-y-2 text-slate-500">
-                <FolderSync className="h-8 w-8 mx-auto text-slate-600 animate-pulse" />
-                <p className="font-bold">No se encontraron órdenes de trabajo para este filtro.</p>
-                <p className="text-[10px]">Utilice filtros alternativos o cargue datos simulados en Configuración.</p>
+              <div className="space-y-2 rounded-[var(--radius-card)] border border-line bg-surface py-12 text-center">
+                <FolderSync className="mx-auto h-8 w-8 text-ink-subtle" aria-hidden="true" />
+                <p className="font-medium text-ink">No hay órdenes de trabajo con estos filtros.</p>
+                <p className="text-sm text-ink-muted">Prueba con otros filtros.</p>
               </div>
             ) : (
               filteredOts.map((ot) => {
@@ -1131,508 +990,358 @@ export default function SharePointRouter({
                 const totalChecklistItems = ot.checklistExecution?.length || 0;
 
                 return (
-                  <div
+                  <article
                     key={ot.codigo}
-                    className={`bg-slate-900 border ${
-                      sStatus === 'Respaldado'
-                        ? 'border-emerald-500/20 hover:border-emerald-500/40 bg-emerald-950/5'
-                        : sStatus === 'Error de respaldo'
-                        ? 'border-rose-500/30 hover:border-rose-500/50 bg-rose-950/5'
-                        : 'border-slate-800 hover:border-slate-700'
-                    } rounded-xl p-4 space-y-3 transition-all`}
+                    aria-label={`OT ${ot.codigo}`}
+                    className={`space-y-4 rounded-[var(--radius-card)] border bg-surface p-4 ${
+                      sStatus === 'Error de respaldo' ? 'border-danger/40' : sStatus === 'Respaldado' ? 'border-ok/30' : 'border-line'
+                    }`}
                   >
-                    {/* Top Row: Code, Planta, Tipo */}
-                    <div className="flex flex-wrap justify-between items-start gap-2 border-b border-slate-850 pb-2">
-                      <div className="space-y-1">
-                        <div className="flex items-center gap-1.5">
-                          <span className="font-black text-white text-sm">{ot.codigo}</span>
-                          <span className="text-[10px] bg-slate-950 px-2 py-0.5 rounded border border-slate-800 text-slate-400 font-bold">
-                            {ot.tipo}
-                          </span>
-                          <span className={`text-[10px] px-2 py-0.5 rounded font-bold ${
-                            ot.prioridad === 'Crítica' ? 'bg-red-500/10 text-red-400 border border-red-500/20' :
-                            ot.prioridad === 'Alta' ? 'bg-orange-500/10 text-orange-400 border border-orange-500/20' :
-                            'bg-slate-950 text-slate-500 border border-slate-800'
-                          }`}>
-                            {ot.prioridad}
-                          </span>
+                    {/* Código, tipo, planta y estado */}
+                    <div className="flex flex-wrap items-start justify-between gap-2 border-b border-line pb-3">
+                      <div className="min-w-0 space-y-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-mono text-base font-semibold text-ink">{ot.codigo}</span>
+                          <Badge>{ot.tipo}</Badge>
+                          <Badge tono={tonoPrioridad(ot.prioridad)}>Prioridad {ot.prioridad}</Badge>
                         </div>
-                        <div className="flex items-center gap-1.5 text-[10.5px] text-slate-400">
-                          <MapPin className="h-3 w-3 text-slate-500" />
-                          <span className="font-bold text-slate-300">{ot.plantaNombre}</span>
-                          <span className="text-slate-600">•</span>
-                          <span className="font-medium text-slate-400">{ot.activo}</span>
+                        <div className="flex flex-wrap items-center gap-1.5 text-sm text-ink-muted">
+                          <MapPin className="h-4 w-4 shrink-0" aria-hidden="true" />
+                          <span className="font-medium text-ink">{ot.plantaNombre}</span>
+                          <span aria-hidden="true">·</span>
+                          <span>{ot.activo}</span>
                         </div>
                       </div>
-
-                      {/* Status indicator badge */}
-                      <div>
-                        <span className={`px-2.5 py-1 rounded-full text-[10.5px] font-extrabold flex items-center gap-1 border ${
-                          sStatus === 'Respaldado'
-                            ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20'
-                            : sStatus === 'Error de respaldo'
-                            ? 'bg-rose-500/10 text-rose-400 border-rose-500/20 animate-pulse'
-                            : sStatus === 'Duplicado detectado'
-                            ? 'bg-slate-800 text-slate-300 border-slate-700'
-                            : sStatus === 'Paquete preparado'
-                            ? 'bg-sky-500/10 text-sky-400 border-sky-500/20'
-                            : sStatus === 'Requiere revisión'
-                            ? 'bg-orange-500/10 text-orange-400 border-orange-500/20'
-                            : 'bg-slate-950 text-slate-400 border-slate-850'
-                        }`}>
-                          {sStatus === 'Respaldado' && <CheckCircle2 className="h-3.5 w-3.5" />}
-                          {sStatus === 'Error de respaldo' && <AlertCircle className="h-3.5 w-3.5" />}
-                          {sStatus}
-                        </span>
-                      </div>
+                      <Badge tono={tonoDoc(sStatus)} punto>{sStatus}</Badge>
                     </div>
 
-                    {/* Middle Row: Checklist Progress & Evidence, Permisos */}
-                    <div className="grid grid-cols-1 md:grid-cols-3 gap-3 bg-slate-950/40 p-3 rounded-lg border border-slate-850/60 text-[10px] text-slate-400">
-                      
-                      {/* Checklist */}
+                    {/* Checklist, evidencias y permisos */}
+                    <div className="grid grid-cols-1 gap-4 text-sm md:grid-cols-3">
                       <div className="space-y-1">
-                        <span className="text-[9px] uppercase text-slate-500 block font-black">Progreso Checklist</span>
+                        <p className="text-xs text-ink-muted">Checklist</p>
                         {hasChecklist ? (
-                          <div className="space-y-1">
-                            <div className="flex justify-between font-bold">
-                              <span>Completado</span>
-                              <span className="text-indigo-400">{completedChecklistItems} de {totalChecklistItems}</span>
-                            </div>
-                            <div className="w-full bg-slate-900 rounded-full h-1">
+                          <>
+                            <p className="font-medium text-ink tabular-nums">{completedChecklistItems} de {totalChecklistItems} completados</p>
+                            <div className="h-1.5 w-full rounded-full bg-surface-raised" aria-hidden="true">
                               <div
-                                className="bg-indigo-500 h-1 rounded-full"
+                                className="h-1.5 rounded-full bg-accent"
                                 style={{ width: `${Math.round((completedChecklistItems / totalChecklistItems) * 100)}%` }}
-                              ></div>
+                              />
                             </div>
-                          </div>
+                          </>
                         ) : (
-                          <span className="text-rose-400 font-bold block mt-1">✗ Checklist Pendiente</span>
+                          <p className="font-medium text-danger">Checklist pendiente</p>
                         )}
                       </div>
 
-                      {/* Evidence Vault Sinc */}
-                      <div className="space-y-1 border-t md:border-t-0 md:border-l border-slate-850 pt-2 md:pt-0 md:pl-3">
-                        <span className="text-[9px] uppercase text-slate-500 block font-black">Evidencias en Vault</span>
+                      <div className="space-y-1 border-t border-line pt-3 md:border-l md:border-t-0 md:pl-4 md:pt-0">
+                        <p className="text-xs text-ink-muted">Evidencias</p>
                         {hasEvidence ? (
-                          <div className="space-y-0.5 mt-1">
-                            <div className="flex items-center gap-1 text-slate-300 font-bold">
-                              <Check className="h-3.5 w-3.5 text-emerald-400" />
-                              <span>{ot.evidencePack?.length} archivos de terreno</span>
-                            </div>
-                            <div className="text-[9px]">
-                              Aprobadas: <span className={hasApprovedEvidence ? 'text-emerald-400 font-bold' : 'text-slate-500'}>
+                          <>
+                            <p className="font-medium text-ink">{ot.evidencePack?.length} archivos de terreno</p>
+                            <p className="text-xs text-ink-muted">
+                              Aprobadas: <span className={hasApprovedEvidence ? 'font-medium text-ok' : ''}>
                                 {ot.evidencePack?.filter(ev => ev.status === 'Aprobada').length} de {ot.evidencePack?.length}
                               </span>
-                            </div>
-                          </div>
+                            </p>
+                          </>
                         ) : (
-                          <span className="text-rose-400 font-bold block mt-1">✗ Sin Evidencias Fotográficas</span>
+                          <p className="font-medium text-danger">Sin evidencias fotográficas</p>
                         )}
                       </div>
 
-                      {/* Permisos */}
-                      <div className="space-y-1 border-t md:border-t-0 md:border-l border-slate-850 pt-2 md:pt-0 md:pl-3">
-                        <span className="text-[9px] uppercase text-slate-500 block font-black">Firma AST y Permisos</span>
-                        <div className="space-y-0.5 mt-1">
-                          <div className="flex items-center gap-1 font-bold">
-                            <span className={ot.astFirmado ? 'text-emerald-400' : 'text-rose-400'}>
-                              {ot.astFirmado ? '✓ AST Firmado' : '✗ AST Pendiente'}
-                            </span>
-                          </div>
-                          <div className="text-[9px] truncate">
-                            N° PTS: <span className="text-slate-300 font-bold">{ot.permisoTrabajoNumero || 'No requerido'}</span>
-                          </div>
-                        </div>
+                      <div className="space-y-1 border-t border-line pt-3 md:border-l md:border-t-0 md:pl-4 md:pt-0">
+                        <p className="text-xs text-ink-muted">AST y permisos</p>
+                        <p className={`font-medium ${ot.astFirmado ? 'text-ok' : 'text-danger'}`}>
+                          {ot.astFirmado ? 'AST firmado' : 'AST pendiente'}
+                        </p>
+                        <p className="truncate text-xs text-ink-muted">
+                          PT: <span className="font-mono text-ink">{ot.permisoTrabajoNumero || 'No requerido'}</span>
+                        </p>
                       </div>
                     </div>
 
-                    {/* Meta info: Técnico, Fecha y Path (If backed up) */}
-                    <div className="flex flex-wrap justify-between items-center gap-2 text-[10px] text-slate-400 pt-1">
-                      <div className="flex flex-wrap items-center gap-3">
-                        <div>
-                          Técnico: <span className="text-slate-200 font-bold">{ot.responsable}</span>
-                        </div>
-                        <span className="text-slate-700">|</span>
-                        <div>
-                          Fecha: <span className="text-slate-300 font-bold">{ot.fechaInicio}</span>
-                        </div>
+                    {/* Técnico, fecha y respaldo */}
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-ink-muted">
+                      <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+                        <span>Técnico: <span className="font-medium text-ink">{ot.responsable}</span></span>
+                        <span>Fecha: <span className="font-medium text-ink">{ot.fechaInicio}</span></span>
                       </div>
-
                       {sStatus === 'Respaldado' && (
-                        <div className="text-emerald-400 font-bold flex items-center gap-1 text-[9px] bg-emerald-950/20 border border-emerald-500/20 px-2 py-0.5 rounded">
-                          <Database className="h-3 w-3" />
-                          <span>Respaldado por {ot.sharepointUser} el {ot.sharepointDate}</span>
-                        </div>
+                        <span className="flex items-center gap-1.5 text-xs text-ok">
+                          <Database className="h-4 w-4" aria-hidden="true" />
+                          Respaldado por {ot.sharepointUser} el {ot.sharepointDate}
+                        </span>
                       )}
                     </div>
 
-                    {/* Virtual SharePoint Path Details */}
                     {sStatus === 'Respaldado' && ot.sharepointFiles && (
-                      <div className="bg-slate-950/80 p-3 rounded-lg border border-emerald-950/50 space-y-2 mt-1 font-mono text-[10px]">
-                        <span className="text-[9px] text-emerald-500 uppercase font-black tracking-widest block">
-                          Ruta virtual consolidada SharePoint O&amp;M:
-                        </span>
-                        <div className="text-slate-300 break-all select-all font-bold">
-                          {ot.sharepointPath}
-                        </div>
-                        
-                        <div className="border-t border-emerald-950/50 pt-2 space-y-1 text-[9.5px]">
-                          <span className="text-slate-500 block uppercase font-bold">Archivos generados con éxito:</span>
+                      <div className="space-y-2 rounded-[var(--radius-control)] border border-line bg-surface-raised p-3">
+                        <p className="text-xs text-ink-muted">Carpeta</p>
+                        <p className="select-all break-all font-mono text-xs text-ink">{ot.sharepointPath}</p>
+                        <p className="pt-1 text-xs text-ink-muted">Archivos generados</p>
+                        <ul className="space-y-1">
                           {ot.sharepointFiles.map((file, idx) => (
-                            <div key={idx} className="flex items-center gap-1.5 text-slate-300 hover:text-white pl-1.5 border-l border-emerald-500/20">
-                              <FileText className="h-3 w-3 text-indigo-400 shrink-0" />
-                              <span className="truncate">{file}</span>
-                            </div>
+                            <li key={idx} className="flex items-center gap-1.5 text-xs text-ink">
+                              <FileText className="h-4 w-4 shrink-0 text-ink-muted" aria-hidden="true" />
+                              <span className="truncate font-mono">{file}</span>
+                            </li>
                           ))}
-                        </div>
+                        </ul>
                       </div>
                     )}
 
-                    {/* Compliance/Validation Info Banners */}
-                    {userRole !== 'TECNICO_OM' && sStatus !== 'Respaldado' && (() => {
+                    {/* Reglas de cumplimiento */}
+                    {!esTecnico && sStatus !== 'Respaldado' && (() => {
                       const val = getOtValidation(ot);
                       if (val.missing.length > 0) {
                         return (
-                          <div className="bg-amber-950/20 border border-amber-500/20 rounded-lg p-2.5 text-[10px] space-y-1.5 mt-2">
-                            <span className="font-extrabold text-amber-400 block uppercase tracking-wider flex items-center gap-1">
-                              <AlertCircle className="h-3.5 w-3.5 shrink-0" />
-                              REGLAS DE CUMPLIMIENTO O&amp;M PENDIENTES ({val.category}):
-                            </span>
-                            <ul className="list-disc list-inside space-y-1 text-slate-300 font-mono">
+                          <div className="space-y-2 rounded-[var(--radius-control)] border border-warn/30 bg-warn/10 p-3 text-sm">
+                            <p className="flex items-center gap-1.5 font-semibold text-warn">
+                              <AlertCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
+                              Falta para respaldar (OT {nombreCategoria(val.category).toLowerCase()})
+                            </p>
+                            <ul className="list-inside list-disc space-y-1 text-ink">
                               {val.missing.map((m, idx) => (
-                                <li key={idx} className={m.startsWith('Advertencia:') ? 'text-slate-400 italic' : 'text-amber-200'}>
+                                <li key={idx} className={m.startsWith('Advertencia:') ? 'text-ink-muted' : undefined}>
                                   {m}
                                 </li>
                               ))}
                             </ul>
                             {val.category === 'Critico_LOTO' && (
-                              <button
-                                type="button"
-                                onClick={() => handleRegularizeDocs(ot)}
-                                className="mt-1.5 px-2.5 py-1 bg-amber-500 hover:bg-amber-600 text-slate-950 font-black rounded border border-amber-400 text-[9.5px] uppercase flex items-center gap-1.5 transition-colors cursor-pointer"
-                              >
-                                <ShieldCheck className="h-3.5 w-3.5 shrink-0" />
-                                <span>Firmar remota rápida de AST, PTS y bloqueo LOTO (HSE)</span>
-                              </button>
+                              <Button size="sm" icon={<ShieldCheck />} onClick={() => handleRegularizeDocs(ot)}>
+                                Registrar AST, PT y bloqueo LOTO
+                              </Button>
                             )}
-                          </div>
-                        );
-                      } else {
-                        return (
-                          <div className="bg-emerald-950/20 border border-emerald-500/20 rounded-lg p-2.5 text-[10px] text-emerald-400 font-bold flex items-center gap-1.5 mt-2">
-                            <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400 shrink-0" />
-                            <span>¡Todos los controles de cumplimiento aprobados para {val.category}! Listo para preparar paquete.</span>
                           </div>
                         );
                       }
+                      return (
+                        <p className="flex items-center gap-1.5 rounded-[var(--radius-control)] border border-ok/30 bg-ok/10 p-3 text-sm text-ok">
+                          <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
+                          Cumple todos los controles (OT {nombreCategoria(val.category).toLowerCase()}). Lista para preparar el paquete.
+                        </p>
+                      );
                     })()}
 
-                    {/* UX Actions Row (Adapts to roles) */}
-                    <div className="flex flex-col sm:flex-row gap-2 justify-end border-t border-slate-850 pt-2.5">
-                      
-                      {/* Preview Report button (For supervisor or chief) */}
-                      <button
-                        type="button"
-                        onClick={() => setPreviewOt(ot)}
-                        className="px-3 py-1.5 bg-slate-950 hover:bg-slate-850 text-slate-300 border border-slate-800 hover:text-white rounded-lg transition-colors flex items-center justify-center gap-1 font-bold text-[11px]"
-                      >
-                        <Eye className="h-3.5 w-3.5" />
-                        <span>Ver Report Pack</span>
-                      </button>
- 
-                      {/* Simulator controls for supervisors/chiefs */}
-                      {userRole !== 'TECNICO_OM' && sStatus !== 'Respaldado' && (
-                        <>
-                          <button
-                            type="button"
-                            onClick={() => handlePreparePackage(ot)}
-                            disabled={!getOtValidation(ot).canPrepare}
-                            className="px-3.5 py-1.5 bg-indigo-500 hover:bg-indigo-600 disabled:opacity-40 disabled:hover:bg-indigo-500 text-slate-950 rounded-lg transition-colors flex items-center justify-center gap-1 font-black text-[11px]"
-                          >
-                            <FolderSync className="h-3.5 w-3.5" />
-                            <span>Preparar paquete SharePoint</span>
-                          </button>
- 
-                          {/* Debug triggers */}
-                          <button
-                            type="button"
-                            onClick={() => handleSimulateSyncError(ot)}
-                            className="px-2.5 py-1.5 hover:bg-rose-950/20 text-rose-400 hover:text-rose-300 border border-transparent rounded-lg transition-colors font-bold text-[9px]"
-                            title="Simular error de transmisión de red para auditoría"
-                          >
-                            Simular Error Sync
-                          </button>
- 
-                          <button
-                            type="button"
-                            onClick={() => handleSimulateDuplicate(ot)}
-                            className="px-2.5 py-1.5 hover:bg-slate-800 text-slate-400 hover:text-white border border-transparent rounded-lg transition-colors font-bold text-[9px]"
-                            title="Simular duplicado detectado"
-                          >
-                            Simular Duplicado
-                          </button>
-                        </>
-                      )}
- 
-                      {/* Simplified technician status note */}
-                      {userRole === 'TECNICO_OM' && (
-                        <div className="flex-1 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2 bg-slate-950 py-2 px-3 rounded-xl border border-slate-900 w-full">
-                          <div className="flex items-center gap-1.5">
-                            <span className="text-slate-500 font-bold">Estado de Respaldo:</span>
-                            {sStatus === 'Respaldado' ? (
-                              <span className="text-emerald-400 font-black tracking-wide uppercase bg-emerald-950/30 border border-emerald-500/20 px-2 py-0.5 rounded text-[9.5px]">
-                                ✓ RESPALDADO CON ÉXITO
-                              </span>
-                            ) : sStatus === 'Error de respaldo' || sStatus === 'Requiere revisión' ? (
-                              <span className="text-rose-400 font-black tracking-wide uppercase bg-rose-950/30 border border-rose-500/20 px-2 py-0.5 rounded text-[9.5px]">
-                                ⚠️ REQUIERE REVISIÓN (ERROR)
-                              </span>
-                            ) : (
-                              <span className="text-amber-400 font-black tracking-wide uppercase bg-amber-950/30 border border-amber-500/20 px-2 py-0.5 rounded text-[9.5px]">
-                                ⏳ PENDIENTE RESPALDO
-                              </span>
-                            )}
-                          </div>
-                          <div className="text-[9px] text-slate-500 italic flex items-center gap-1 shrink-0">
-                            <Info className="h-3 w-3 text-indigo-400" />
-                            <span>La sincronización avanzada es gestionada por tu Supervisor.</span>
-                          </div>
+                    {/* Acciones */}
+                    <div className="flex flex-col justify-end gap-2 border-t border-line pt-3 sm:flex-row sm:flex-wrap sm:items-center">
+                      {esTecnico && (
+                        <div className="flex flex-1 flex-wrap items-center gap-2 text-sm">
+                          <span className="text-ink-muted">Respaldo:</span>
+                          {sStatus === 'Respaldado' ? (
+                            <Badge tono="ok" punto>Respaldado</Badge>
+                          ) : sStatus === 'Error de respaldo' || sStatus === 'Requiere revisión' ? (
+                            <Badge tono="danger" punto>Requiere revisión</Badge>
+                          ) : (
+                            <Badge tono="warn" punto>Pendiente</Badge>
+                          )}
+                          <span className="text-xs text-ink-muted">El respaldo lo gestiona tu supervisor.</span>
                         </div>
                       )}
-                    </div>
 
-                  </div>
+                      {!esTecnico && sStatus !== 'Respaldado' && (
+                        <>
+                          <Button size="sm" variant="ghost" onClick={() => handleSimulateDuplicate(ot)} title="Marcar la OT como duplicada en SharePoint">
+                            Marcar duplicado
+                          </Button>
+                          <Button size="sm" variant="ghost" onClick={() => handleSimulateSyncError(ot)} title="Marcar la OT con error de respaldo">
+                            Marcar error de respaldo
+                          </Button>
+                        </>
+                      )}
+
+                      <Button size="sm" icon={<Eye />} onClick={() => setPreviewOt(ot)}>
+                        Ver informe
+                      </Button>
+
+                      {!esTecnico && sStatus !== 'Respaldado' && (
+                        <Button
+                          size="sm"
+                          variant="primary"
+                          icon={<FolderSync />}
+                          onClick={() => handlePreparePackage(ot)}
+                          disabled={!getOtValidation(ot).canPrepare}
+                        >
+                          Preparar paquete
+                        </Button>
+                      )}
+                    </div>
+                  </article>
                 );
               })
             )}
           </div>
         </div>
-
       </div>
 
-      {/* PREPARATION WIZARD SIMULATOR MODAL */}
+      {/* Preparación del paquete */}
       {selectedOtToPrepare && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/90 backdrop-blur-sm p-4 animate-fade-in">
-          <div className="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-lg shadow-2xl overflow-hidden flex flex-col max-h-[95vh]">
-            
-            {/* Header */}
-            <div className="bg-slate-950 p-4 border-b border-slate-800 flex justify-between items-center">
-              <div className="flex items-center gap-2">
-                <FolderSync className="h-5 w-5 text-indigo-400 animate-spin" />
-                <div>
-                  <h3 className="text-sm font-black text-white">Preparando Respaldos SharePoint</h3>
-                  <span className="text-[9px] text-indigo-400 uppercase tracking-widest block mt-0.5">ORBI DOCUMENT ROUTING ENGINE</span>
-                </div>
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-sm">
+          <div role="dialog" aria-modal="true" aria-labelledby="sp-prep-titulo" className="flex max-h-[95vh] w-full max-w-lg flex-col overflow-hidden rounded-[var(--radius-card)] border border-line bg-surface shadow-2xl">
+            <div className="flex items-center gap-2 border-b border-line px-5 py-4">
+              <FolderSync className={`h-5 w-5 text-accent ${isPreparing ? 'animate-spin' : ''}`} aria-hidden="true" />
+              <div>
+                <h3 id="sp-prep-titulo" className="text-base font-semibold text-ink">Preparar paquete de respaldo</h3>
+                <p className="text-xs text-ink-muted">OT <span className="font-mono">{selectedOtToPrepare.codigo}</span> · {nombreCategoria(getOtCategory(selectedOtToPrepare))}</p>
               </div>
             </div>
 
-            {/* Content (Logs terminal look) */}
-            <div className="p-5 overflow-y-auto space-y-4 flex-1 custom-scrollbar min-h-[300px]">
-              
-              <div className="bg-slate-950 p-4 rounded-xl border border-slate-850 font-mono text-[10.5px] leading-relaxed text-indigo-300 space-y-2 h-[260px] overflow-y-auto custom-scrollbar">
-                {prepLogs.map((log, index) => (
-                  <div key={index} className="flex items-start gap-1.5">
-                    <span className="text-indigo-600 font-extrabold">&gt;</span>
-                    <span className={log.startsWith('✓') ? 'text-emerald-400 font-bold' : ''}>{log}</span>
-                  </div>
-                ))}
+            <div className="flex-1 space-y-5 overflow-y-auto p-5 custom-scrollbar">
+              <ol aria-live="polite" className="h-[240px] space-y-2 overflow-y-auto rounded-[var(--radius-control)] border border-line bg-surface-raised p-4 text-sm custom-scrollbar">
+                {prepLogs.map((log, index) => {
+                  const ok = log.startsWith('✓');
+                  const aviso = log.startsWith('⚠️');
+                  return (
+                    <li key={index} className="flex items-start gap-2">
+                      {ok ? <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-ok" aria-hidden="true" />
+                        : aviso ? <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-warn" aria-hidden="true" />
+                        : <ChevronRight className="mt-0.5 h-4 w-4 shrink-0 text-ink-subtle" aria-hidden="true" />}
+                      <span className={`min-w-0 break-words ${ok ? 'text-ink' : aviso ? 'text-warn' : 'text-ink-muted'}`}>{sinMarca(log)}</span>
+                    </li>
+                  );
+                })}
                 {isPreparing && (
-                  <div className="flex items-center gap-2 text-indigo-400 font-bold animate-pulse mt-1 pl-3">
-                    <RefreshCw className="h-3.5 w-3.5 animate-spin" />
-                    <span>Analizando consistencia de datos...</span>
-                  </div>
+                  <li className="flex items-center gap-2 text-ink-muted">
+                    <RefreshCw className="h-4 w-4 animate-spin" aria-hidden="true" />
+                    Revisando los datos…
+                  </li>
                 )}
-              </div>
+              </ol>
 
-              {/* Progress Bar */}
               <div className="space-y-1.5">
-                <div className="flex justify-between text-[10px] text-slate-400 font-bold">
-                  <span>Sincronización Virtual O&amp;M</span>
-                  <span>{Math.round((prepStep / 11) * 100)}%</span>
+                <div className="flex justify-between text-xs text-ink-muted">
+                  <span>Avance</span>
+                  <span className="tabular-nums">{Math.round((prepStep / 11) * 100)}%</span>
                 </div>
-                <div className="w-full bg-slate-950 rounded-full h-1.5 border border-slate-850">
+                <div className="h-1.5 w-full rounded-full bg-surface-raised" aria-hidden="true">
                   <div
-                    className="bg-indigo-500 h-1.5 rounded-full transition-all duration-300"
+                    className="h-1.5 rounded-full bg-accent transition-all duration-300"
                     style={{ width: `${Math.round((prepStep / 11) * 100)}%` }}
-                  ></div>
+                  />
                 </div>
               </div>
 
-              {/* Validation checklist preview inside modal */}
               {(() => {
                 const cat = getOtCategory(selectedOtToPrepare);
-                const hasApprovedEvidence = selectedOtToPrepare.evidencePack && selectedOtToPrepare.evidencePack.some(ev => ev.status === 'Aprobada');
+                const hasApprovedEvidence = !!(selectedOtToPrepare.evidencePack && selectedOtToPrepare.evidencePack.some(ev => ev.status === 'Aprobada'));
                 const hasChecklist = selectedOtToPrepare.checklistExecution && selectedOtToPrepare.checklistExecution.length > 0;
                 const completedChecklistItems = selectedOtToPrepare.checklistExecution?.filter(c => c.completado || c.noAplica).length || 0;
                 const totalChecklistItems = selectedOtToPrepare.checklistExecution?.length || 0;
-                const checklistComplete = hasChecklist && totalChecklistItems > 0 && completedChecklistItems === totalChecklistItems;
-                const astValid = selectedOtToPrepare.astFirmado;
+                const checklistComplete = !!(hasChecklist && totalChecklistItems > 0 && completedChecklistItems === totalChecklistItems);
+                const astValid = !!selectedOtToPrepare.astFirmado;
                 const ptsValid = !selectedOtToPrepare.requierePermisoTrabajo || !!selectedOtToPrepare.permisoTrabajoNumero;
                 const signed = !!selectedOtToPrepare.firmaEjecutorSimulada && !!selectedOtToPrepare.firmaSupervisorSimulada;
 
                 return (
-                  <div className="bg-slate-950 p-3.5 rounded-lg border border-slate-850 space-y-2">
-                    <span className="text-[9.5px] text-slate-500 uppercase font-black tracking-widest block">Controles de Calidad O&amp;M ({cat})</span>
-                    <div className="grid grid-cols-2 gap-2 text-[10px]">
-                      {cat !== 'Simple' && cat !== 'Correctivo' && (
-                        <div className={`flex items-center gap-1.5 font-bold ${hasApprovedEvidence ? 'text-emerald-400' : 'text-slate-500'}`}>
-                          {hasApprovedEvidence ? <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400 shrink-0" /> : <AlertCircle className="h-3.5 w-3.5 text-slate-600 shrink-0" />}
-                          <span>Evidencias GEO Aprobadas</span>
-                        </div>
-                      )}
-                      {cat !== 'Simple' && (
-                        <div className={`flex items-center gap-1.5 font-bold ${checklistComplete ? 'text-emerald-400' : 'text-slate-500'}`}>
-                          {checklistComplete ? <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400 shrink-0" /> : <AlertCircle className="h-3.5 w-3.5 text-slate-600 shrink-0" />}
-                          <span>Checklist Completado</span>
-                        </div>
-                      )}
+                  <div className="space-y-2 rounded-[var(--radius-control)] border border-line p-3.5">
+                    <p className="text-xs font-medium text-ink-muted">Controles de calidad</p>
+                    <div className="grid grid-cols-1 gap-2 text-sm sm:grid-cols-2">
+                      {cat !== 'Simple' && cat !== 'Correctivo' && <Indicador ok={hasApprovedEvidence} texto="Evidencias aprobadas" />}
+                      {cat !== 'Simple' && <Indicador ok={checklistComplete} texto="Checklist completo" />}
                       {cat === 'Critico_LOTO' && (
                         <>
-                          <div className={`flex items-center gap-1.5 font-bold ${astValid ? 'text-emerald-400' : 'text-slate-500'}`}>
-                            {astValid ? <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400 shrink-0" /> : <AlertCircle className="h-3.5 w-3.5 text-slate-600 shrink-0" />}
-                            <span>AST Validado Terreno</span>
-                          </div>
-                          <div className={`flex items-center gap-1.5 font-bold ${ptsValid ? 'text-emerald-400' : 'text-slate-500'}`}>
-                            {ptsValid ? <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400 shrink-0" /> : <AlertCircle className="h-3.5 w-3.5 text-slate-600 shrink-0" />}
-                            <span>Permiso de Trabajo PTS</span>
-                          </div>
-                          <div className={`flex items-center gap-1.5 font-bold ${signed ? 'text-emerald-400' : 'text-slate-500'}`}>
-                            {signed ? <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400 shrink-0" /> : <AlertCircle className="h-3.5 w-3.5 text-slate-600 shrink-0" />}
-                            <span>Firmas de Conformidad</span>
-                          </div>
+                          <Indicador ok={astValid} texto="AST firmado en terreno" />
+                          <Indicador ok={ptsValid} texto="Permiso de trabajo" />
+                          <Indicador ok={signed} texto="Firmas de conformidad" />
                         </>
                       )}
-                      {cat === 'Simple' && (
-                        <div className="flex items-center gap-1.5 text-emerald-400 font-bold col-span-2">
-                          <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400 shrink-0" />
-                          <span>Fast-Track Simple Aprobado (Sin requisitos críticos)</span>
-                        </div>
-                      )}
-                      {cat === 'Correctivo' && (
-                        <div className="flex items-center gap-1.5 text-emerald-400 font-bold col-span-2">
-                          <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400 shrink-0" />
-                          <span>Indexación de Repuestos Aprobada</span>
-                        </div>
-                      )}
+                      {cat === 'Simple' && <Indicador ok texto="OT simple: sin requisitos críticos" />}
+                      {cat === 'Correctivo' && <Indicador ok texto="Repuestos registrados en el paquete" />}
                     </div>
                   </div>
                 );
               })()}
-
             </div>
 
-            {/* Footer */}
-            <div className="bg-slate-950 p-4 border-t border-slate-800 flex justify-end items-center gap-3">
-              <button
-                onClick={() => setSelectedOtToPrepare(null)}
-                className="px-4 py-1.5 border border-slate-800 hover:bg-slate-900 rounded-xl text-slate-400 hover:text-white"
-              >
-                Cancelar
-              </button>
-              <button
-                onClick={handleConfirmBackup}
-                disabled={isPreparing}
-                className="px-4 py-1.5 bg-emerald-500 hover:bg-emerald-600 disabled:opacity-50 text-slate-950 font-black rounded-xl transition-all flex items-center gap-1 shadow-md shadow-emerald-950/40"
-              >
-                <UploadCloud className="h-4 w-4" />
-                Integrar y Subir a SharePoint
-              </button>
+            <div className="flex items-center justify-end gap-3 border-t border-line px-5 py-4">
+              <Button onClick={() => setSelectedOtToPrepare(null)}>Cancelar</Button>
+              <Button variant="primary" icon={<UploadCloud />} onClick={handleConfirmBackup} disabled={isPreparing}>
+                Confirmar respaldo
+              </Button>
             </div>
-
           </div>
         </div>
       )}
 
-      {/* REPORT PACK PREVIEW MODAL */}
+      {/* Vista previa del informe */}
       {previewOt && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/90 backdrop-blur-sm p-4 animate-fade-in">
-          <div className="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-2xl shadow-2xl overflow-hidden flex flex-col max-h-[95vh]">
-            
-            {/* Header */}
-            <div className="bg-slate-950 p-4 border-b border-slate-800 flex justify-between items-center">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-sm">
+          <div role="dialog" aria-modal="true" aria-labelledby="sp-prev-titulo" className="flex max-h-[95vh] w-full max-w-2xl flex-col overflow-hidden rounded-[var(--radius-card)] border border-line bg-surface shadow-2xl">
+            <div className="flex items-center justify-between gap-3 border-b border-line px-5 py-4">
               <div className="flex items-center gap-2">
-                <FileText className="h-5 w-5 text-indigo-400" />
+                <FileText className="h-5 w-5 text-accent" aria-hidden="true" />
                 <div>
-                  <h3 className="text-sm font-black text-white">ORBI Report Pack PDF Preview</h3>
-                  <span className="text-[9px] text-slate-500 uppercase tracking-widest block mt-0.5">Vista Documento Generado para SharePoint</span>
+                  <h3 id="sp-prev-titulo" className="text-base font-semibold text-ink">Vista previa del informe</h3>
+                  <p className="text-xs text-ink-muted">Documento que se guardará en la carpeta de la OT</p>
                 </div>
               </div>
-              <button
-                onClick={() => setPreviewOt(null)}
-                className="text-slate-400 hover:text-white p-1 rounded-lg border border-slate-800 hover:bg-slate-950"
-              >
-                X
-              </button>
+              <Button variant="ghost" size="sm" aria-label="Cerrar vista previa" onClick={() => setPreviewOt(null)}>
+                <X className="h-4 w-4" aria-hidden="true" />
+              </Button>
             </div>
 
-            {/* Content (A4 simulated paper look) */}
-            <div className="p-6 overflow-y-auto space-y-6 flex-1 custom-scrollbar bg-slate-950">
-              
-              <div className="bg-white text-slate-900 p-8 rounded shadow-2xl space-y-6 font-sans text-xs mx-auto max-w-xl">
-                {/* PDF Header logo */}
-                <div className="flex justify-between items-start border-b-2 border-indigo-900 pb-4">
+            <div className="flex-1 overflow-y-auto bg-page p-6 custom-scrollbar">
+              <div className="mx-auto max-w-xl space-y-6 rounded bg-white p-8 font-sans text-xs text-slate-900 shadow-2xl">
+                <div className="flex items-start justify-between border-b-2 border-indigo-900 pb-4">
                   <div>
-                    <h1 className="text-lg font-black tracking-tight text-indigo-950">ORBI ENERGY &amp; OPERATIONS</h1>
-                    <span className="text-[9px] font-mono font-bold tracking-widest text-slate-500 uppercase block">O&amp;M COMMAND CENTER REPORT</span>
+                    <h1 className="text-lg font-bold tracking-tight text-indigo-950">ORBI O&amp;M Work Center</h1>
+                    <span className="block text-xs text-slate-500">Informe de orden de trabajo</span>
                   </div>
-                  <div className="text-right text-[10px] font-mono">
-                    <div className="font-bold">CÓDIGO OT: {previewOt.codigo}</div>
-                    <div className="text-slate-500">FECHA: {previewOt.fechaInicio || '2026-07-03'}</div>
-                    <div className="text-indigo-900 font-extrabold uppercase text-[9px]">{previewOt.tipo}</div>
+                  <div className="text-right text-xs">
+                    <div className="font-mono font-bold">OT {previewOt.codigo}</div>
+                    <div className="text-slate-500">Fecha: {previewOt.fechaInicio || '—'}</div>
+                    <div className="font-semibold text-indigo-900">{previewOt.tipo}</div>
                   </div>
                 </div>
 
-                {/* Subtitle */}
-                <div className="text-center bg-indigo-900/5 py-2.5 rounded border border-indigo-900/10">
-                  <h2 className="text-xs font-extrabold uppercase text-indigo-950 tracking-wider">REPORTE INTEGRAL DE CIERRE DOCUMENTAL</h2>
+                <div className="rounded border border-indigo-900/10 bg-indigo-900/5 py-2.5 text-center">
+                  <h2 className="text-sm font-semibold text-indigo-950">Informe de cierre documental</h2>
                 </div>
 
-                {/* General data */}
-                <div className="grid grid-cols-2 gap-4 text-[11px] border-b border-slate-200 pb-4">
+                <div className="grid grid-cols-2 gap-4 border-b border-slate-200 pb-4 text-xs">
                   <div>
-                    <span className="text-slate-400 block text-[9px] uppercase font-black">Planta Solar / Parque</span>
-                    <strong className="text-slate-950 font-bold">{previewOt.plantaNombre}</strong>
+                    <span className="block text-slate-500">Planta</span>
+                    <strong className="font-semibold text-slate-950">{previewOt.plantaNombre}</strong>
                   </div>
                   <div>
-                    <span className="text-slate-400 block text-[9px] uppercase font-black">Activo Solar</span>
-                    <strong className="text-slate-950 font-bold">{previewOt.activo}</strong>
+                    <span className="block text-slate-500">Activo</span>
+                    <strong className="font-semibold text-slate-950">{previewOt.activo}</strong>
                   </div>
                   <div>
-                    <span className="text-slate-400 block text-[9px] uppercase font-black">Técnico Ejecutor Responsable</span>
-                    <strong className="text-slate-950 font-bold">{previewOt.responsable}</strong>
+                    <span className="block text-slate-500">Técnico responsable</span>
+                    <strong className="font-semibold text-slate-950">{previewOt.responsable}</strong>
                   </div>
                   <div>
-                    <span className="text-slate-400 block text-[9px] uppercase font-black">Supervisor de Terreno</span>
-                    <strong className="text-slate-950 font-bold">{previewOt.supervisor || 'Mauricio Valdés'}</strong>
+                    <span className="block text-slate-500">Supervisor de terreno</span>
+                    <strong className="font-semibold text-slate-950">{previewOt.supervisor || 'Sin asignar'}</strong>
                   </div>
                 </div>
 
-                {/* Checklist execution status */}
                 <div className="space-y-2">
-                  <h3 className="text-xs font-extrabold text-indigo-950 uppercase border-l-2 border-indigo-900 pl-2">
-                    Ejecución de Checklist de Campo
-                  </h3>
-                  <div className="border border-slate-100 rounded overflow-hidden">
-                    <table className="w-full text-left text-[11px] font-mono leading-relaxed">
-                      <thead className="bg-slate-50 text-slate-500 uppercase text-[9px]">
+                  <h3 className="border-l-2 border-indigo-900 pl-2 text-sm font-semibold text-indigo-950">Checklist de terreno</h3>
+                  <div className="overflow-hidden rounded border border-slate-100">
+                    <table className="w-full text-left text-xs leading-relaxed">
+                      <thead className="bg-slate-50 text-slate-500">
                         <tr>
-                          <th className="px-3 py-1.5">Ítem de Pauta Técnica</th>
-                          <th className="px-3 py-1.5 text-center">Estado</th>
+                          <th className="px-3 py-1.5 font-medium">Ítem</th>
+                          <th className="px-3 py-1.5 text-center font-medium">Estado</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100 text-slate-700">
-                        {previewOt.checklistExecution ? (
+                        {previewOt.checklistExecution && previewOt.checklistExecution.length > 0 ? (
                           previewOt.checklistExecution.map((item, idx) => (
-                            <tr key={idx} className="hover:bg-slate-50/50">
-                              <td className="px-3 py-2 text-xs">{item.item}</td>
-                              <td className="px-3 py-2 text-center text-emerald-600 font-bold">✓ COMPLETADO</td>
+                            <tr key={idx}>
+                              <td className="px-3 py-2">{item.item}</td>
+                              <td className={`px-3 py-2 text-center font-semibold ${item.completado ? 'text-emerald-700' : item.noAplica ? 'text-slate-500' : 'text-amber-700'}`}>
+                                {item.completado ? 'Completado' : item.noAplica ? 'No aplica' : 'Pendiente'}
+                              </td>
                             </tr>
                           ))
                         ) : (
                           <tr>
-                            <td className="px-3 py-2 text-slate-500 italic">No se registran pautas en checklist para esta OT.</td>
-                            <td className="px-3 py-2 text-center text-slate-400">-</td>
+                            <td className="px-3 py-2 text-slate-500">Esta OT no tiene checklist.</td>
+                            <td className="px-3 py-2 text-center text-slate-400">—</td>
                           </tr>
                         )}
                       </tbody>
@@ -1640,77 +1349,65 @@ export default function SharePointRouter({
                   </div>
                 </div>
 
-                {/* Evidence Pack screenshots */}
                 <div className="space-y-2">
-                  <h3 className="text-xs font-extrabold text-indigo-950 uppercase border-l-2 border-indigo-900 pl-2">
-                    Registros y Evidencias Fotográficas
-                  </h3>
+                  <h3 className="border-l-2 border-indigo-900 pl-2 text-sm font-semibold text-indigo-950">Evidencias fotográficas</h3>
                   {previewOt.evidencePack && previewOt.evidencePack.length > 0 ? (
                     <div className="grid grid-cols-2 gap-3.5 pt-1">
                       {previewOt.evidencePack.map((ev, index) => (
-                        <div key={index} className="border border-slate-100 p-2 rounded bg-slate-50 flex items-center gap-2.5">
-                          <div className="h-10 w-10 bg-indigo-950 text-indigo-300 rounded flex items-center justify-center font-black text-lg shadow shrink-0">
-                            F
+                        <div key={index} className="flex items-center gap-2.5 rounded border border-slate-100 bg-slate-50 p-2">
+                          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded bg-slate-200 text-slate-500">
+                            <FileText className="h-5 w-5" aria-hidden="true" />
                           </div>
-                          <div className="text-[9.5px] leading-tight min-w-0">
-                            <span className="font-bold text-slate-800 block truncate">{ev.label}</span>
-                            <span className="text-slate-400 block truncate">{ev.simulatedFileName}</span>
-                            <span className="text-emerald-600 block text-[9px] font-mono font-bold">Aprobado ✓</span>
+                          <div className="min-w-0 text-xs leading-tight">
+                            <span className="block truncate font-semibold text-slate-800">{ev.label}</span>
+                            <span className="block truncate font-mono text-slate-500">{ev.simulatedFileName}</span>
+                            <span className={`block font-medium ${ev.status === 'Aprobada' ? 'text-emerald-700' : 'text-amber-700'}`}>{ev.status}</span>
                           </div>
                         </div>
                       ))}
                     </div>
                   ) : (
-                    <div className="text-slate-500 italic text-xs">Ningún registro adjunto.</div>
+                    <div className="text-xs text-slate-500">Sin evidencias adjuntas.</div>
                   )}
                 </div>
 
-                {/* Signatures */}
-                <div className="grid grid-cols-2 gap-6 pt-10 border-t border-slate-100 font-mono text-[9.5px]">
-                  <div className="text-center border-t border-slate-300 pt-2 space-y-0.5 text-slate-700">
+                <div className="grid grid-cols-2 gap-6 border-t border-slate-100 pt-10 text-xs">
+                  <div className="space-y-0.5 border-t border-slate-300 pt-2 text-center text-slate-700">
                     <strong className="block text-slate-900">{previewOt.responsable}</strong>
-                    <span className="text-slate-400 block">Técnico Ejecutor O&amp;M</span>
-                    <span className="text-emerald-600 font-black block">FIRMADO DIGITALMENTE ✓</span>
+                    <span className="block text-slate-500">Técnico ejecutor</span>
+                    <span className={`block font-semibold ${previewOt.firmaEjecutorSimulada ? 'text-emerald-700' : 'text-amber-700'}`}>
+                      {previewOt.firmaEjecutorSimulada ? 'Firmado' : 'Firma pendiente'}
+                    </span>
                   </div>
-                  <div className="text-center border-t border-slate-300 pt-2 space-y-0.5 text-slate-700">
-                    <strong className="block text-slate-900">{previewOt.supervisor || 'Mauricio Valdés'}</strong>
-                    <span className="text-slate-400 block">Supervisor de Terreno</span>
-                    <span className="text-emerald-600 font-black block">FIRMADO DIGITALMENTE ✓</span>
+                  <div className="space-y-0.5 border-t border-slate-300 pt-2 text-center text-slate-700">
+                    <strong className="block text-slate-900">{previewOt.supervisor || 'Sin asignar'}</strong>
+                    <span className="block text-slate-500">Supervisor de terreno</span>
+                    <span className={`block font-semibold ${previewOt.firmaSupervisorSimulada ? 'text-emerald-700' : 'text-amber-700'}`}>
+                      {previewOt.firmaSupervisorSimulada ? 'Firmado' : 'Firma pendiente'}
+                    </span>
                   </div>
                 </div>
 
-                {/* PDF Footer warning */}
-                <div className="border-t border-slate-200 pt-3 flex justify-between text-[8px] text-slate-400 font-mono">
-                  <span>ORBI COMMAND CENTER QA - SECURE PDF GENERATION ENGINE</span>
-                  <span>PÁGINA 1 DE 1</span>
+                <div className="flex justify-between border-t border-slate-200 pt-3 text-xs text-slate-500">
+                  <span>ORBI O&amp;M Work Center</span>
+                  <span>Página 1 de 1</span>
                 </div>
               </div>
-
             </div>
 
-            {/* Footer */}
-            <div className="bg-slate-950 p-4 border-t border-slate-800 flex justify-between items-center">
-              <span className="text-[10px] text-slate-500 italic">Report Pack consolidado desde base inmutable</span>
-              <div className="flex gap-2">
-                <button
-                  onClick={() => setPreviewOt(null)}
-                  className="px-4 py-1.5 border border-slate-800 hover:bg-slate-900 rounded-xl text-slate-400 hover:text-white"
-                >
-                  Cerrar
-                </button>
-                <button
-                  onClick={() => {
-                    notify('Simulación de descarga de Report Pack PDF exitosa.');
-                    setPreviewOt(null);
-                  }}
-                  className="px-4 py-1.5 bg-indigo-500 hover:bg-indigo-600 text-slate-950 font-black rounded-xl transition-all flex items-center gap-1 shadow-md shadow-indigo-950/40"
-                >
-                  <Download className="h-4 w-4" />
-                  Descargar PDF
-                </button>
-              </div>
+            <div className="flex items-center justify-end gap-2 border-t border-line px-5 py-4">
+              <Button onClick={() => setPreviewOt(null)}>Cerrar</Button>
+              <Button
+                variant="primary"
+                icon={<Download />}
+                onClick={() => {
+                  notify('La descarga del PDF aún no está disponible: es una vista previa.');
+                  setPreviewOt(null);
+                }}
+              >
+                Descargar PDF
+              </Button>
             </div>
-
           </div>
         </div>
       )}

@@ -17,9 +17,9 @@ import {
   authenticate, createSession, destroySession, readCookie, sessionCookie, SESSION_COOKIE, SESSION_MAX_AGE_MS,
   requireAuth, requireCsrfHeader, createLoginLimiter, verifyPasswordAsync, hashPassword, hashToken,
 } from './auth';
-import { applyOTPatch, prepareNewOT, prepareFollowUpOT, linkFollowUp, canReadOT, canWriteOT, type OTPatchRequest } from './otSync';
+import { applyOTPatch, prepareNewOT, prepareFollowUpOT, linkFollowUp, canReadOT, canWriteOT, isAssignedTo, type OTPatchRequest } from './otSync';
 import { inTransaction } from './db';
-import { isSharedCollection, canWriteCollection, canReadCollection, violatesAppendOnly, MAX_COLLECTION_BYTES } from './collections';
+import { isSharedCollection, canWriteCollection, canReadCollection, violatesAppendOnly, validarEscrituraInventario, validarEscrituraPtw, MAX_COLLECTION_BYTES } from './collections';
 import * as repo from './repo';
 import { runPmGeneration, todayInOperationZone } from './pm';
 import { estadoAlarmas } from './alarmas';
@@ -29,11 +29,31 @@ import { STORAGE_KEYS } from '../src/data/storage';
 import type { OT, Escalation } from '../src/types';
 
 const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
+/** Cuotas de fotos: por OT y por persona en 24 horas. */
+const MAX_FOTOS_POR_OT = 400;
+const MAX_BYTES_DIA_USUARIO = 1024 * 1024 * 1024;
 const IMAGE_TYPES: Record<string, { ext: string; magic: (b: Buffer) => boolean }> = {
   'image/jpeg': { ext: 'jpg', magic: b => b.length > 3 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff },
   'image/png': { ext: 'png', magic: b => b.length > 8 && b.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])) },
   'image/webp': { ext: 'webp', magic: b => b.length > 12 && b.subarray(0, 4).toString('ascii') === 'RIFF' && b.subarray(8, 12).toString('ascii') === 'WEBP' },
 };
+
+/** Límite simple de solicitudes por usuario en una ventana de tiempo (en memoria). */
+function limitePorUsuario(maximo: number, ventanaMs: number) {
+  const usos = new Map<string | number, number[]>();
+  return {
+    permitir(id: string | number): boolean {
+      const ahora = Date.now();
+      const recientes = (usos.get(id) ?? []).filter(t => ahora - t < ventanaMs);
+      if (recientes.length >= maximo) { usos.set(id, recientes); return false; }
+      recientes.push(ahora);
+      usos.set(id, recientes);
+      return true;
+    },
+  };
+}
+const limiteNumeroPt = limitePorUsuario(30, 60 * 60 * 1000);
+const limiteAuditoria = limitePorUsuario(300, 10 * 60 * 1000);
 
 function withVersion(s: { ot: OT; version: number }): OT {
   return { ...s.ot, _version: s.version };
@@ -228,6 +248,21 @@ export function createApiRouter(db: Db): express.Router {
       res.status(403).json({ error: 'Tu rol solo puede agregar registros aquí, no modificar ni borrar los existentes.', current: existing });
       return;
     }
+    if (name === STORAGE_KEYS.DB_INVENTORY && (!existing || existing.version === baseVersion)) {
+      const plantas = new Set(repo.listOTs(db).filter(s => isAssignedTo(s.ot, req.user!.displayName)).map(s => s.ot.plantaId));
+      const invalido = validarEscrituraInventario(req.user!.role, existing?.data, data, plantas);
+      if (invalido) {
+        res.status(req.user!.role === 'TECNICO_OM' && !/negativo/.test(invalido) ? 403 : 400).json({ error: invalido, current: existing });
+        return;
+      }
+    }
+    if (name === STORAGE_KEYS.DB_PTW && (!existing || existing.version === baseVersion)) {
+      const invalido = validarEscrituraPtw(req.user!.role, req.user!.displayName, existing?.data, data);
+      if (invalido) {
+        res.status(403).json({ error: invalido, current: existing });
+        return;
+      }
+    }
     const version = repo.saveCollection(db, name, data, baseVersion, req.user!.displayName);
     if (version === null) {
       res.status(409).json({ error: 'Otro usuario modificó estos datos. Se cargó la versión más reciente.', current: repo.getCollection(db, name) });
@@ -249,8 +284,14 @@ export function createApiRouter(db: Db): express.Router {
 
   // 17E: número oficial de un permiso de trabajo (portal O&M) o contador local del servidor
   router.post('/ptw/numero', async (req, res) => {
-    if (req.user!.role === 'LECTURA_CLIENTE') {
-      res.status(403).json({ error: 'Tu rol es de solo lectura.' });
+    // Emitir un PT es de supervisión (el técnico firma su parte, no crea permisos). Con portal conectado
+    // cada llamada gasta un número oficial: se limita la cantidad por persona.
+    if (['LECTURA_CLIENTE', 'TECNICO_OM'].includes(req.user!.role)) {
+      res.status(403).json({ error: 'Tu rol no puede emitir permisos de trabajo.' });
+      return;
+    }
+    if (!limiteNumeroPt.permitir(req.user!.id)) {
+      res.status(429).json({ error: 'Demasiados permisos pedidos en poco tiempo. Espera unos minutos.' });
       return;
     }
     const invalido = validarSolicitudPt(req.body);
@@ -263,8 +304,13 @@ export function createApiRouter(db: Db): express.Router {
       repo.addAudit(db, { userId: req.user!.id, usuario: req.user!.displayName, rol: req.user!.role, accion: 'Número de PT', modulo: 'Permisos de trabajo', otCodigo: req.body.otCodigos[0], comentario: `${n.codigo} (${n.fuente === 'portal' ? 'numeración oficial' : 'numeración local'})`, criticidad: 'Baja' });
       res.json(n);
     } catch (error) {
-      const status = error instanceof ErrorNumeroPt ? error.status : 502;
-      res.status(status).json({ error: (error as Error).message });
+      if (error instanceof ErrorNumeroPt) {
+        res.status(error.status).json({ error: error.message });
+        return;
+      }
+      // Errores del portal (pueden traer rutas o detalles internos): al registro del servidor, no al usuario
+      console.error(`[ORBI] Numeración de PT: ${(error as Error).message}`);
+      res.status(502).json({ error: 'No se pudo obtener el número oficial del permiso. Inténtalo de nuevo en unos minutos.' });
     }
   });
 
@@ -287,6 +333,15 @@ export function createApiRouter(db: Db): express.Router {
   });
 
   router.post('/audit', (req, res) => {
+    // Registro de acciones hechas en el equipo: no para el cliente de solo lectura, y con tope por persona
+    if (req.user!.role === 'LECTURA_CLIENTE') {
+      res.status(403).json({ error: 'Tu rol es de solo lectura.' });
+      return;
+    }
+    if (!limiteAuditoria.permitir(req.user!.id)) {
+      res.status(429).json({ error: 'Demasiados registros en poco tiempo.' });
+      return;
+    }
     const b = req.body ?? {};
     const criticidad = ['Baja', 'Media', 'Alta', 'Crítica'].includes(b.criticidad) ? b.criticidad : 'Baja';
     repo.addAudit(db, {
@@ -317,21 +372,43 @@ export function createApiRouter(db: Db): express.Router {
       res.status(400).json({ error: 'Solo se aceptan imágenes JPEG, PNG o WebP de hasta 10 MB.' });
       return;
     }
+    // Cuotas: evitan que un error (o un abuso) llene el disco y tumbe el servidor y los respaldos
+    const porOT = Number((db.prepare('SELECT COUNT(*) AS n FROM files WHERE ot_codigo = ?').get(stored.ot.codigo) as { n: number }).n);
+    if (porOT >= MAX_FOTOS_POR_OT) {
+      res.status(413).json({ error: `La OT ya tiene ${MAX_FOTOS_POR_OT} fotos, el máximo permitido.` });
+      return;
+    }
+    const desde = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+    const usados = Number((db.prepare('SELECT COALESCE(SUM(size), 0) AS b FROM files WHERE uploaded_by = ? AND uploaded_at >= ?').get(req.user!.displayName, desde) as { b: number }).b);
+    if (usados + body.length > MAX_BYTES_DIA_USUARIO) {
+      res.status(413).json({ error: 'Llegaste al máximo de fotos por día. Avisa a supervisión si necesitas subir más.' });
+      return;
+    }
     const id = crypto.randomUUID();
     const relPath = `${id}.${type.ext}`;
     fs.mkdirSync(uploadsDir(), { recursive: true });
-    fs.writeFileSync(path.join(uploadsDir(), relPath), body);
-    repo.addFile(db, {
-      id, ot_codigo: stored.ot.codigo, mime, size: body.length, path: relPath,
-      uploaded_by: req.user!.displayName, uploaded_at: new Date().toISOString(),
-    });
+    const destino = path.join(uploadsDir(), relPath);
+    fs.writeFileSync(destino, body);
+    try {
+      repo.addFile(db, {
+        id, ot_codigo: stored.ot.codigo, mime, size: body.length, path: relPath,
+        uploaded_by: req.user!.displayName, uploaded_at: new Date().toISOString(),
+      });
+    } catch (error) {
+      // Sin registro en la base el archivo quedaría huérfano en disco: se borra y el teléfono reintenta
+      fs.rmSync(destino, { force: true });
+      throw error;
+    }
     res.status(201).json({ id, url: `/api/files/${id}` });
   });
 
   router.get('/files/:id', (req, res) => {
     const f = /^[0-9a-f-]{36}$/.test(req.params.id) ? repo.getFile(db, req.params.id) : null;
     const ot = f ? repo.getOT(db, f.ot_codigo) : null;
-    if (!f || !ot || !canReadOT(ot.ot, req.user!)) {
+    // 17B: las fotos del hallazgo pertenecen a la OT de origen, pero también las ve quien puede ver el correctivo
+    const deUnCorrectivo = (fileId: string, origen: string) => repo.listOTs(db).some(s =>
+      s.ot.otOrigen === origen && canReadOT(s.ot, req.user!) && (s.ot.hallazgoOrigen?.fotos ?? []).some(x => x.fileId === fileId));
+    if (!f || !ot || !(canReadOT(ot.ot, req.user!) || deUnCorrectivo(f.id, f.ot_codigo))) {
       res.status(404).json({ error: 'Archivo no encontrado.' });
       return;
     }

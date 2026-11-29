@@ -3,58 +3,33 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState } from 'react';
+/**
+ * OT Center: lista de órdenes de trabajo (tabla tipo SoftWrench), bandejas de trabajo
+ * (Por aprobar, Cola de cierre, Plazos) y ficha "Editar OT" (FichaOT.tsx).
+ */
+import React, { useEffect, useMemo, useState } from 'react';
 import { notify } from './Toaster';
-import { transitionOT, nextEstados, softwrenchCodeOf } from '../domain/otStateMachine';
-import {
-  FileText,
-  Search,
-  Plus,
-  Filter,
-  CheckCircle,
-  Clock,
-  User,
-  Activity,
-  AlertTriangle,
-  Award,
-  Upload,
-  ChevronRight,
-  ChevronLeft,
-  ShieldCheck,
-  CheckSquare,
-  HelpCircle,
-  X,
-  PlusCircle,
-  Check,
-  Calendar,
-  Layers,
-  MapPin,
-  ClipboardList,
-  Camera,
-  History,
-  FileSpreadsheet,
-  Settings,
-  Truck,
-  Wrench,
-  Package,
-  AlertOctagon,
-  Copy,
-  FolderSync
-} from 'lucide-react';
-import { OT, Planta, OrganigramaNode, OTEstado, OTType, OTPrioridad, PlanPreventivo, PTW, RoleType } from '../types';
-import { getPlantBadgeInfo } from '../data/plantIdentityMap';
+import { ChevronLeft, ChevronRight, X, PlusCircle, Check, FolderSync, ShieldCheck, CheckCircle, AlertTriangle, AlertOctagon } from 'lucide-react';
+import { OT, Planta, OrganigramaNode, OTEstado, OTType, OTPrioridad, PlanPreventivo, PTW } from '../types';
 import EvidenceVault from './EvidenceVault';
 import SharePointRouter from './SharePointRouter';
 import PTWCenter from './PTWCenter';
 import OMInventory from './OMInventory';
 import SchedulerIA from './SchedulerIA';
 import ReportCenter from './ReportCenter';
-import OTMaintenanceFields from './OTMaintenanceFields';
 import BandejaAprobacion from './BandejaAprobacion';
 import TableroPlazos from './TableroPlazos';
 import ColaCierre from './ColaCierre';
+import TablaOTs, { estadoTablaInicial, type EstadoTabla } from './TablaOTs';
+import FichaOT from './FichaOT';
+import PageHeader from './ui/PageHeader';
+import Tabs, { panelId, tabId } from './ui/Tabs';
+import Button from './ui/Button';
 import { colaDeCierre } from '../domain/cierre';
-import { esperaAprobacion, ROLES_COBRO } from '../domain/aprobacion';
+import { esperaAprobacion } from '../domain/aprobacion';
+import { plazoDe } from '../domain/plazos';
+import { localIsoDate } from '../domain/cmms';
+
 
 interface OTManagerProps {
   ots: OT[];
@@ -330,35 +305,27 @@ export default function OTManager({
   ptws,
   onUpdatePtws
 }: OTManagerProps) {
-  const [searchTerm, setSearchTerm] = useState<string>('');
-  const [filterType, setFilterType] = useState<string>('Todos');
-  const [filterEstado, setFilterEstado] = useState<string>('Todos');
-  const [filterZona, setFilterZona] = useState<string>(initialFilters?.zona || 'Todas');
-  
   const isTechnician = ['TECNICO_OM', 'INGENIERO_OM'].includes(userRole);
-  
-  const [editingOt, setEditingOt] = useState<OT | null>(null);
-  const [activeTab, setActiveTab] = useState<number>(0);
-  const [activeSubView, setActiveSubView] = useState<'ots' | 'aprobar' | 'cierre' | 'plazos' | 'vault' | 'sharepoint' | 'ptw' | 'inventory' | 'scheduler' | 'reports'>('ots');
-  
+
+  type SubVista = 'ots' | 'aprobar' | 'cierre' | 'plazos' | 'vault' | 'sharepoint' | 'ptw' | 'inventory' | 'scheduler' | 'reports';
+  // El Inicio puede abrir una bandeja directamente: initialFilters.bandeja = 'aprobar' | 'cierre' | 'plazos'
+  const bandejaInicial = (b: unknown): SubVista | null =>
+    !isTechnician && (b === 'aprobar' || b === 'cierre' || b === 'plazos') ? b : null;
+  const [activeSubView, setActiveSubView] = useState<SubVista>(() => bandejaInicial(initialFilters?.bandeja) ?? 'ots');
+  useEffect(() => {
+    const b = bandejaInicial(initialFilters?.bandeja);
+    if (b) { setActiveSubView(b); setFichaCodigo(null); }
+  }, [initialFilters]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Ficha abierta (por código: siempre muestra la versión vigente de la OT)
+  const [fichaCodigo, setFichaCodigo] = useState<string | null>(null);
+  // Estado de la tabla (filtros, orden, columnas): se conserva al abrir y cerrar fichas
+  const [estadoTabla, setEstadoTabla] = useState<EstadoTabla>(() => estadoTablaInicial(initialFilters?.zona));
+  const [listaFiltrada, setListaFiltrada] = useState<OT[]>([]);
+
   // States for Wizard
   const [isCreatingWizard, setIsCreatingWizard] = useState<boolean>(false);
   const [wizardStep, setWizardStep] = useState<number>(1);
   const [selectedTemplateId, setSelectedTemplateId] = useState<string>('');
-  
-  // Validation Error state for transitions
-  const [transitionError, setTransitionError] = useState<string | null>(null);
-
-  // Local states for OT devolution / closure revision
-  const [showDevolutionForm, setShowDevolutionForm] = useState<boolean>(false);
-  const [tempMotivoDevolucion, setTempMotivoDevolucion] = useState<string>('Evidencia insuficiente');
-  const [tempComentarioDevolucion, setTempComentarioDevolucion] = useState<string>('');
-  const [tempDetallesFaltantes, setTempDetallesFaltantes] = useState<string>('');
-  const [tempComentarioRevisor, setTempComentarioRevisor] = useState<string>('');
-
-  // Simulated evidence uploads in edit fiche
-  const [simulatedFileName, setSimulatedFileName] = useState<string>('');
-  const [simulatedFileDesc, setSimulatedFileDesc] = useState<string>('');
 
   // Draft OT state for Wizard
   const [wizardOt, setWizardOt] = useState<Partial<OT>>({
@@ -420,32 +387,6 @@ export default function OTManager({
   const technicians = organigrama.filter((n) => n.role === 'TECNICO_OM' || n.role === 'INGENIERO_OM');
   const supervisors = organigrama.filter((n) => n.role === 'SUPERVISOR_TERRENO');
   const coordinators = organigrama.filter((n) => n.role === 'COORDINADOR_OM' || n.role === 'JEFE_OM');
-
-  const ESTADOS_PERMITIDOS: OTEstado[] = [
-    'Borrador',
-    'Nueva',
-    'En revisión',
-    'Asignada',
-    'Programada',
-    'En preparación',
-    'En ruta',
-    'En terreno',
-    'En ejecución',
-    'En espera de repuesto',
-    'En espera de cliente',
-    'Bloqueada',
-    'Lista para revisión',
-    'En revisión Supervisor',
-    'En revisión Coordinador',
-    'En revisión HSE',
-    'En revisión Calidad',
-    'Pendiente aprobación Jefe O&M',
-    'Devuelta a ejecución',
-    'Finalizada',
-    'Cerrada',
-    'Reabierta',
-    'Cancelada'
-  ];
 
   const TIPOS_PERMITIDOS: OTType[] = [
     'Preventiva',
@@ -576,7 +517,7 @@ export default function OTManager({
           estadoNuevo: targetState,
           fecha: new Date().toISOString(),
           usuario: activeUserName,
-          comentario: 'Orden de Trabajo creada desde el ORBI OT Center Wizard.'
+          comentario: 'Orden de trabajo creada desde OT Center.'
         }
       ],
       historialCambios: [
@@ -672,621 +613,138 @@ export default function OTManager({
     setIsCreatingWizard(false);
   };
 
-  const handleEditClick = (ot: OT) => {
-    setEditingOt({ ...ot });
-    setActiveTab(0);
-    setTransitionError(null);
-    setSimulatedFileName('');
-    setSimulatedFileDesc('');
+  // ── Ficha y navegación Anterior/Siguiente sobre la lista filtrada ──
+  const abrirFicha = (codigo: string) => {
+    setFichaCodigo(codigo);
+    setActiveSubView('ots');
+    window.scrollTo?.({ top: 0 });
   };
+  const otFicha = fichaCodigo ? ots.find(o => o.codigo === fichaCodigo) ?? null : null;
+  const recorrido = otFicha && listaFiltrada.some(o => o.codigo === otFicha.codigo) ? listaFiltrada : ots;
+  const indiceFicha = otFicha ? recorrido.findIndex(o => o.codigo === otFicha.codigo) : -1;
 
-  // State transitions rules checking
-  const handleStateChange = (targetState: OTEstado) => {
-    if (!editingOt) return;
-    setTransitionError(null);
+  // ── Contadores de las pestañas ──
+  const hoy = localIsoDate();
+  const nPorAprobar = useMemo(() => ots.filter(esperaAprobacion).length, [ots]);
+  const nCierre = useMemo(() => colaDeCierre(ots, hoy, escalaciones).length, [ots, hoy, escalaciones]);
+  const nVencidas = useMemo(() => ots.filter(o => plazoDe(o, hoy).estado === 'vencida').length, [ots, hoy]);
 
-    const result = transitionOT(editingOt, targetState, {
-      usuario: activeUserName,
-      rol: userRole as RoleType,
-      escalaciones,
-      comentario: `Cambio de estado manual a ${targetState}`
-    });
-    if (result.ok === false) {
-      setTransitionError(result.error);
-      return;
-    }
+  const pestañas = ([
+    { id: 'ots', label: 'Órdenes de trabajo', show: true },
+    { id: 'aprobar', label: 'Por aprobar', count: nPorAprobar, alerta: true, show: !isTechnician },
+    { id: 'cierre', label: 'Cola de cierre', count: nCierre, alerta: true, show: !isTechnician },
+    { id: 'plazos', label: 'Plazos', count: nVencidas, alerta: true, show: !isTechnician },
+    { id: 'scheduler', label: isTechnician ? 'Mi agenda' : 'Programación', show: true },
+    { id: 'vault', label: 'Evidencias', show: true },
+    { id: 'ptw', label: 'Permisos de trabajo', show: true },
+    { id: 'inventory', label: 'Inventario O&M', show: !isTechnician },
+    { id: 'reports', label: 'Cierre documental', show: !isTechnician },
+    { id: 'sharepoint', label: 'Archivo SharePoint (simulado)', show: !isTechnician },
+  ] as { id: SubVista; label: string; count?: number; alerta?: boolean; show: boolean }[]).filter(t => t.show);
 
-    setEditingOt(result.ot);
-    
-    // Auto audit log
-    if (targetState === 'Reabierta') {
-      onAddAuditLog(
-        'Reapertura',
-        'ORBI OT Center',
-        editingOt.codigo,
-        editingOt.plantaNombre,
-        `La OT ${editingOt.codigo} ha sido reabierta manualmente por ${activeUserName} (${userRole}).`,
-        'Alta'
-      );
-    } else {
-      onAddAuditLog(
-        `Estado OT → ${targetState}`,
-        'ORBI OT Center',
-        editingOt.codigo,
-        editingOt.plantaNombre,
-        `OT ${editingOt.codigo} cambió de estado a ${targetState}.`,
-        ['Cerrada', 'Finalizada', 'Bloqueada'].includes(targetState) ? 'Alta' : 'Media'
-      );
-    }
-  };
-
-  const handleSaveEdit = () => {
-    if (!editingOt) return;
-
-    let updated = { ...editingOt };
-    if (simulatedFileName && simulatedFileDesc) {
-      const newEv = {
-        url: 'attached_evidence.png',
-        nombreArchivo: simulatedFileName,
-        descripcion: simulatedFileDesc,
-        fecha: new Date().toISOString().split('T')[0]
-      };
-      updated.evidencia = newEv;
-      updated.evidencias = [...(updated.evidencias || []), newEv];
-    }
-
-    const idx = ots.findIndex(o => o.codigo === updated.codigo);
-    if (idx !== -1) {
-      const list = [...ots];
-      list[idx] = updated;
-      onUpdate(list);
-      setEditingOt(null);
-      onAddAuditLog(
-        'Modificación OT',
-        'ORBI OT Center',
-        updated.codigo,
-        updated.plantaNombre,
-        `Se actualizaron parámetros de ejecución en la ficha de la OT ${updated.codigo}.`
-      );
-    }
-  };
-
-  // Sign off simulation
-  const handleAddSignature = (roleLabel: string) => {
-    if (!editingOt) return;
-    const newApproval = {
-      rol: roleLabel,
-      nombre: activeUserName,
-      fecha: new Date().toISOString(),
-      comentario: `Firma digital acreditada por rol ${roleLabel}.`
-    };
-
-    const updatedHistory = {
-      fecha: new Date().toISOString().split('T')[0],
-      usuario: activeUserName,
-      accion: 'Firma Digital',
-      detalle: `Se firmó el protocolo como ${roleLabel}`
-    };
-
-    const updated = {
-      ...editingOt,
-      approvals: [...(editingOt.approvals || []), newApproval],
-      historialCambios: [...(editingOt.historialCambios || []), updatedHistory]
-    };
-
-    if (roleLabel === 'HSE') updated.validacionHSE = 'Aprobado';
-    if (roleLabel === 'CALIDAD') updated.validacionCalidad = 'Aprobado';
-
-    setEditingOt(updated);
-  };
-
-  const getClosureValidationError = (ot: OT): string | null => {
-    if (ot.checklistExecution && ot.checklistExecution.length > 0) {
-      const incomplete = ot.checklistExecution.some(c => !c.completado && !c.noAplica);
-      if (incomplete) {
-        return 'No se permite finalizar/cerrar la OT: El checklist de ejecución de campo está incompleto.';
-      }
-    }
-    const hasEvidence = ot.evidencia || 
-                         (ot.evidencias && ot.evidencias.length > 0) || 
-                         (ot.evidencePack && ot.evidencePack.length > 0);
-    if (ot.requiereEvidencia && !hasEvidence) {
-      return 'No se permite finalizar/cerrar la OT: Requiere subir evidencia documental o fotográfica primero.';
-    }
-    if (!ot.hhReales || ot.hhReales <= 0) {
-      return 'No se permite finalizar/cerrar la OT: Las Horas Hombre Reales (HH Ejecutadas) deben ser mayores a 0.';
-    }
-    if (ot.requiereAST && !ot.astFirmado) {
-      return 'No se permite finalizar/cerrar la OT: Firma AST de terreno pendiente.';
-    }
-    if (ot.requiereValidacionHSE && ot.validacionHSE !== 'Aprobado') {
-      return 'No se permite finalizar/cerrar la OT: Validación de seguridad HSE pendiente o rechazada.';
-    }
-    if (ot.requiereValidacionCalidad && ot.validacionCalidad !== 'Aprobado') {
-      return 'No se permite finalizar/cerrar la OT: Validación de Aseguramiento de Calidad pendiente o rechazada.';
-    }
-    if (ot.bloqueada) {
-      return 'No se permite finalizar la OT mientras se encuentre en estado de bloqueo operativo activo.';
-    }
-    const hasCriticalEscalation = escalaciones?.some(esc => esc.otVinculada === ot.codigo && (esc.criticidad === 'Crítica' || esc.criticidad === 'Alta') && esc.estado !== 'Resuelto' && esc.estado !== 'Cerrado');
-    if (hasCriticalEscalation) {
-      return 'No se permite finalizar/cerrar la OT: Existe un escalamiento de riesgo de criticidad Alta o Crítica abierto y sin resolver para este activo.';
-    }
-    return null;
-  };
-
-  const handleApproveStage = (stage: 'Supervisor' | 'Coordinador' | 'HSE' | 'Calidad' | 'JefeOM') => {
-    if (!editingOt) return;
-    
-    // Check validation error if closing
-
-    const now = new Date().toISOString();
-    
-    const newApproval = {
-      rol: stage,
-      nombre: activeUserName,
-      fecha: now,
-      comentario: tempComentarioRevisor || `Aprobación y firma digital de etapa por ${activeUserName} como ${stage}.`
-    };
-
-    const newLifecycle = {
-      fecha: now,
-      usuario: activeUserName,
-      accion: `Validación ${stage}`,
-      detalle: `Aprobado y firmado por ${activeUserName}`,
-      estadoNuevo: editingOt.estado,
-      comentario: tempComentarioRevisor
-    };
-
-    const updated = {
-      ...editingOt,
-      approvals: [...(editingOt.approvals || []), newApproval],
-      lifecycleHistory: [...(editingOt.lifecycleHistory || []), newLifecycle],
-      historialCambios: [...(editingOt.historialCambios || []), {
-        fecha: now.split('T')[0],
-        usuario: activeUserName,
-        accion: `Validación ${stage}`,
-        detalle: `Firma digital otorgada`
-      }]
-    };
-
-    let logAction = '';
-    let logComment = '';
-
-    if (stage === 'Supervisor') {
-      updated.estado = 'En revisión Coordinador';
-      updated.comentarioSupervisor = tempComentarioRevisor;
-      newLifecycle.estadoNuevo = 'En revisión Coordinador';
-      logAction = 'Validación Supervisor';
-      logComment = `Supervisor ${activeUserName} aprobó y firmó digitalmente la OT para revisión.`;
-    } else if (stage === 'Coordinador') {
-      updated.estado = 'Pendiente aprobación Jefe O&M';
-      updated.comentarioCoordinador = tempComentarioRevisor;
-      newLifecycle.estadoNuevo = 'Pendiente aprobación Jefe O&M';
-      logAction = 'Validación Coordinador';
-      logComment = `Coordinador ${activeUserName} aprobó y validó la OT. Pendiente de aprobación final del Jefe O&M.`;
-    } else if (stage === 'HSE') {
-      updated.validacionHSE = 'Aprobado';
-      updated.firmaHSESimulada = activeUserName;
-      updated.comentarioHSE = tempComentarioRevisor;
-      logAction = 'Firma HSE';
-      logComment = `Acreditación de Seguridad firmada digitalmente por HSE ${activeUserName}.`;
-    } else if (stage === 'Calidad') {
-      updated.validacionCalidad = 'Aprobado';
-      updated.firmaCalidadSimulada = activeUserName;
-      updated.comentarioCalidad = tempComentarioRevisor;
-      logAction = 'Firma Calidad';
-      logComment = `Acreditación de Calidad firmada digitalmente por el Responsable de Calidad ${activeUserName}.`;
-    } else if (stage === 'JefeOM') {
-      updated.estado = 'Cerrada';
-      updated.comentarioJefeOM = tempComentarioRevisor;
-      updated.fechaCierre = now.split('T')[0];
-      newLifecycle.estadoNuevo = 'Cerrada';
-      logAction = 'Aprobación Jefe O&M';
-      logComment = `Aprobación final de cierre otorgada por el Jefe de O&M ${activeUserName}.`;
-    }
-
-    // Las etapas que cambian el estado pasan por la máquina de estados única (17A)
-    let finalOt: OT = updated;
-    if (updated.estado !== editingOt.estado) {
-      const { estado: targetEstado, lifecycleHistory: _lh, historialCambios: _hc, ...patch } = updated;
-      const result = transitionOT(editingOt, targetEstado, {
-        usuario: activeUserName,
-        rol: userRole as RoleType,
-        escalaciones,
-        comentario: `Validación ${stage} por ${activeUserName}${tempComentarioRevisor ? ': ' + tempComentarioRevisor : ''}`
-      }, patch);
-      if (result.ok === false) {
-        notify(result.error);
-        return;
-      }
-      finalOt = result.ot;
-    }
-
-    // Save and persist immediately to parent
-    const idx = ots.findIndex(o => o.codigo === finalOt.codigo);
-    if (idx !== -1) {
-      const list = [...ots];
-      list[idx] = finalOt;
-      onUpdate(list);
-    }
-
-    setEditingOt(finalOt);
-    setTempComentarioRevisor('');
-    
-    // Add Audit Logs
-    onAddAuditLog(
-      logAction,
-      'ORBI OT Center',
-      updated.codigo,
-      updated.plantaNombre,
-      logComment,
-      stage === 'JefeOM' ? 'Alta' : 'Media'
-    );
-
-    if (stage === 'JefeOM') {
-      onAddAuditLog(
-        'Cierre final',
-        'ORBI OT Center',
-        updated.codigo,
-        updated.plantaNombre,
-        `La OT ${updated.codigo} ha sido CERRADA y archivada oficialmente en el sistema tras la aprobación de la Jefatura.`,
-        'Alta'
-      );
-    }
-
-    notify(`¡Etapa ${stage} aprobada y firmada con éxito!`);
-  };
-
-  const handleDevolveToField = () => {
-    if (!editingOt) return;
-    if (!tempComentarioDevolucion.trim() || !tempDetallesFaltantes.trim()) {
-      notify('Debe especificar un comentario de devolución y los detalles faltantes/pendientes.');
-      return;
-    }
-
-    const devResult = transitionOT(editingOt, 'Devuelta a ejecución', {
-      usuario: activeUserName,
-      rol: userRole as RoleType,
-      comentario: `Devuelta por ${activeUserName}: ${tempMotivoDevolucion}. ${tempComentarioDevolucion}`
-    }, {
-      motivoDevolucion: tempMotivoDevolucion,
-      comentarioDevolucion: tempComentarioDevolucion,
-      detallesFaltantes: tempDetallesFaltantes
-    });
-    if (devResult.ok === false) {
-      notify(devResult.error);
-      return;
-    }
-    const updated: OT = devResult.ot;
-
-    // Save and persist immediately to parent
-    const idx = ots.findIndex(o => o.codigo === updated.codigo);
-    if (idx !== -1) {
-      const list = [...ots];
-      list[idx] = updated;
-      onUpdate(list);
-    }
-
-    setEditingOt(updated);
-    setShowDevolutionForm(false);
-    setTempComentarioDevolucion('');
-    setTempDetallesFaltantes('');
-
-    // Add Audit Log
-    onAddAuditLog(
-      'Devolución a ejecución',
-      'ORBI OT Center',
-      updated.codigo,
-      updated.plantaNombre,
-      `OT devuelta a ejecución por ${activeUserName}. Motivo: ${tempMotivoDevolucion}. Comentario: ${tempComentarioDevolucion}`,
-      'Alta'
-    );
-
-    notify('La orden de trabajo ha sido devuelta a terreno con éxito.');
-  };
-
-  // Markdown summary generation
-  const getExportMarkdown = (ot: OT) => {
-    const hhDesviacion = (ot.hhReales || 0) - (ot.hhEstimadas || 0);
-    const checklistCompletados = ot.checklistExecution?.filter(c => c.completado || c.noAplica).length || 0;
-    const checklistTotal = ot.checklistExecution?.length || ot.checklist?.length || 0;
-    
-    const planta = plantas.find(p => p.id === ot.plantaId);
-    const otZona = planta?.zona || 'Centro';
-    const otDiagnostico = ot.diagnosticoInicial || ot.observaciones || 'Diagnóstico inicial estándar de pauta preventiva/correctiva.';
-
-    // Dynamic AI Recommendation based on OT type
-    let aiRec = "Monitorear telemetría de corriente y temperatura en el activo durante las próximas 48 horas de operación solar.";
-    if (ot.tipo === 'Preventiva') {
-      aiRec = "Frecuencia preventiva recomendada adecuada. Se sugiere calibrar termografía semestralmente para mitigar riesgos en barrares de MT.";
-    } else if (ot.tipo === 'Correctiva' || ot.tipo === 'Emergencia') {
-      aiRec = "Análisis de falla indica fatiga prematura por estrés térmico. Frecuencia preventiva recomendada: Incrementar inspección de torques de anual a trimestral. Monitorear degradación con FOTON PRIME O&M IA.";
-    } else if (ot.tipo === 'HSE') {
-      aiRec = "Mantener protocolos LOTO activos. Se sugiere reforzar capacitación trimestral sobre bloqueos mecánicos en inversores centrales.";
-    }
-
-    return `# REPORTE FORMAL DE CIERRE - ORBI O&M COMMAND CENTER
-============================================================
-Fecha de Reporte: ${new Date().toISOString().split('T')[0]}
-ID de Control: REP-${ot.codigo}-${Math.floor(1000 + Math.random() * 9000)}
-Versión de Esquema: v0.1.2C-closure-approvals-report-pack
-
-## 1. ANTECEDENTES GENERALES
-------------------------------------------------------------
-* **Código OT:** ${ot.codigo}
-* **Planta:** ${ot.plantaNombre}
-* **Zona:** ${otZona}
-* **Activo Afectado:** ${ot.activo}
-* **Tipo de Mantención:** ${ot.tipo}
-* **Prioridad:** ${ot.prioridad}
-* **Criticidad:** ${ot.criticidad}
-* **Estado Final:** ${ot.estado}
-* **Diagnóstico Inicial:** ${otDiagnostico}
-
-## 2. PERSONAL ASIGNADO Y CONTROL DE TIEMPOS
-------------------------------------------------------------
-* **Coordinador O&M:** ${ot.coordinadorOM || ot.coordinador || 'No asignado'}
-* **Supervisor de Terreno:** ${ot.supervisorTerreno || ot.supervisor || 'No asignado'}
-* **Ingeniero/Técnico Ejecutor:** ${ot.responsable || 'No asignado'}
-* **Horas Hombre Planificadas:** ${ot.hhEstimadas} HH
-* **Horas Hombre Reales:** ${ot.hhReales || 0} HH
-* **Desviación Registrada:** ${hhDesviacion > 0 ? '+' : ''}${hhDesviacion} HH (${hhDesviacion === 0 ? 'Sin desviación' : hhDesviacion > 0 ? 'Sobrecosto de tiempo' : 'Ahorro de tiempo'})
-
-## 3. PROTOCOLOS DE SEGURIDAD Y EJECUCIÓN EN TERRENO
-------------------------------------------------------------
-* **Check-in Terreno:** Confirmación de llegada simulada registrada con éxito.
-* **AST (Análisis Seguro de Trabajo):** ${ot.astFirmado ? '✓ VALIDADO Y FIRMADO EN TERRENO' : '✗ PENDIENTE / NO REGISTRADO'}
-* **Avance Físico Declarado:** ${ot.avance || 0}%
-* **Tareas del Checklist:** ${checklistCompletados} de ${checklistTotal} completadas con éxito.
-* **Diagnóstico Final Terreno:** ${ot.diagnosticoFinalTerreno || 'Ningún hallazgo adicional reportado.'}
-* **Acciones Realizadas (Técnico):** ${ot.accionRealizadaTerreno || 'Ninguna acción registrada.'}
-* **Resultado Técnico de Campo:** ${ot.resultadoTerreno || 'Exitoso / Solucionado'}
-* **Acciones Adicionales / Comentarios:** ${ot.comentarioPropuestaCierre || 'Checklist finalizado sin novedades según pauta técnica estándar.'}
-
-## 4. MATERIALES Y RECURSOS UTILIZADOS
-------------------------------------------------------------
-* **Herramientas Utilizadas:** ${ot.herramientasRequeridas?.join(', ') || 'Herramientas estándar'}
-* **Repuestos Utilizados:** ${ot.repuestosRequeridos?.join(', ') || 'Ninguno'}
-* **Vehículo de Apoyo:** ${ot.vehiculoSugerido || 'No requerido'}
-
-## 5. REGISTROS DE EVIDENCIA Y BLOQUEOS
-------------------------------------------------------------
-* **Evidencias Registradas:** ${ot.evidencePack?.length || 0} archivos fotográficos adjuntos.
-${ot.evidencePack?.map((e, idx) => `  - [Evidencia ${idx + 1}] Desc: ${e.description || 'Sin descripción'} | Hora: ${e.uploadedAt}`).join('\n') || '  (Ninguna evidencia fotográfica registrada)'}
-* **Bloqueos de Campo:** ${ot.bloqueada ? '⚠️ SÍ - OT BLOQUEADA ACTUALMENTE' : '✓ No se reportan bloqueos activos.'}
-
-## 6. VALIDACIONES, APROBACIONES Y COMENTARIOS
-------------------------------------------------------------
-* **Aprobación HSE Specialist:** ${ot.validacionHSE || 'Pendiente'} ${ot.firmaHSESimulada ? `(Firmado: ${ot.firmaHSESimulada})` : ''}
-* **Aprobación Quality Specialist:** ${ot.validacionCalidad || 'Pendiente'} ${ot.firmaCalidadSimulada ? `(Firmado: ${ot.firmaCalidadSimulada})` : ''}
-* **Comentario Supervisor:** "${ot.comentarioSupervisor || 'Sin comentarios registrados.'}"
-* **Comentario Coordinador O&M:** "${ot.comentarioCoordinador || 'Sin comentarios registrados.'}"
-* **Comentario Jefe O&M (Aprobador Final):** "${ot.comentarioJefeOM || 'Sin comentarios registrados.'}"
-${ot.estado === 'Devuelta a ejecución' ? `\n⚠️ DETALLE DE DEVOLUCIÓN A EJECUCIÓN:\n* **Motivo:** ${ot.motivoDevolucion || 'No especificado'}\n* **Comentario:** ${ot.comentarioDevolucion || 'Sin comentarios'}\n* **Detalles Faltantes:** ${ot.detallesFaltantes || 'No especificados'}` : ''}
-
-## 7. RECOMENDACIÓN DIGITAL FOTON PRIME O&M IA
-------------------------------------------------------------
-> 💡 **FOTON PRIME O&M IA indica:** ${aiRec}
-> *La recomendación se basa en la criticidad del activo y la correlación con la tasa de fallas históricas.*
-
-============================================================
-Exportación documental avanzada podrá integrarse en una fase futura con ORBI DOCS IA.
-============================================================`;
-  };
-
-  const handleCopyToClipboard = (text: string) => {
-    navigator.clipboard.writeText(text);
-    notify('¡Resumen Markdown copiado al portapapeles con éxito!');
-  };
-
-  // Filter lists
-  const filteredOts = ots.filter((ot) => {
-    const matchesSearch =
-      ot.codigo.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      ot.activo.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      ot.plantaNombre.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      ot.responsable.toLowerCase().includes(searchTerm.toLowerCase());
-
-    const matchesType = filterType === 'Todos' || ot.tipo === filterType;
-    const matchesEstado = filterEstado === 'Todos' || ot.estado === filterEstado;
-    
-    const plantaAsociada = plantas.find((p) => p.id === ot.plantaId);
-    const matchesZona = filterZona === 'Todas' || (plantaAsociada && plantaAsociada.zona === filterZona);
-
-    return matchesSearch && matchesType && matchesEstado && matchesZona;
-  });
+  const actual = pestañas.find(t => t.id === activeSubView) ?? pestañas[0];
+  const registros = activeSubView === 'ots' ? listaFiltrada.length
+    : activeSubView === 'aprobar' ? nPorAprobar
+    : activeSubView === 'cierre' ? nCierre
+    : undefined;
 
   return (
     <div className="space-y-6">
-      {/* MODULE HEADER */}
-      <div className="bg-slate-900/40 border border-slate-800/80 p-5 rounded-2xl flex flex-col md:flex-row justify-between items-start md:items-center gap-4 backdrop-blur-md shadow-xl">
-        <div>
-          <h2 className="text-lg font-extrabold text-white flex items-center gap-2 tracking-tight">
-            <FileText className="h-5 w-5 text-emerald-400" /> ORBI OT Center
-          </h2>
-          <p className="text-xs text-slate-400 mt-1 max-w-2xl">
-            ORBI OT Center controla el ciclo completo de la orden de trabajo: creación, planificación, ejecución, validación, cierre y trazabilidad.
-          </p>
-        </div>
-
-        <div className="flex items-center gap-3">
-          <div className="text-xs font-mono bg-slate-950/80 px-3 py-2 rounded-xl border border-slate-800/60 text-slate-400">
-            TOTAL EN COLA: <span className="text-emerald-400 font-bold">{ots.length} OTs</span>
-          </div>
-
-          {canCreate && (
-            <button
-              onClick={handleOpenWizard}
-              className="bg-emerald-500 hover:bg-emerald-600 text-slate-950 font-bold text-xs font-mono px-4 py-2.5 rounded-xl flex items-center gap-1.5 shadow-md transition-all hover:scale-102"
-              id="btn-create-ot"
-            >
-              <PlusCircle className="h-4 w-4" /> Nueva OT
-            </button>
-          )}
-        </div>
-      </div>
-
-      {/* Pestañas de OT Center (17A UX P2: nombres en español, íconos Lucide y un solo acento) */}
-      <div role="tablist" aria-label="Secciones de OT Center" className="flex flex-wrap gap-2 border-b border-slate-850 pb-2">
-        {([
-          { id: 'ots', label: 'Órdenes de trabajo', icon: ClipboardList, show: true },
-          { id: 'aprobar', label: `Por aprobar (${ots.filter(esperaAprobacion).length})`, icon: CheckSquare, show: !isTechnician },
-          { id: 'cierre', label: `Cola de cierre (${colaDeCierre(ots, new Date().toISOString().slice(0, 10)).length})`, icon: ShieldCheck, show: !isTechnician },
-          { id: 'plazos', label: 'Plazos', icon: Clock, show: !isTechnician },
-          { id: 'scheduler', label: isTechnician ? 'Mi agenda' : 'Programación', icon: Calendar, show: true },
-          { id: 'vault', label: 'Evidencias', icon: Camera, show: true },
-          { id: 'sharepoint', label: 'Archivo SharePoint (simulado)', icon: FolderSync, show: !isTechnician },
-          { id: 'ptw', label: 'Permisos de trabajo', icon: ShieldCheck, show: true },
-          { id: 'inventory', label: 'Inventario O&M', icon: Package, show: !isTechnician },
-          { id: 'reports', label: 'Cierre documental', icon: FileText, show: !isTechnician },
-        ] as const).filter(t => t.show).map(t => {
-          const activa = activeSubView === t.id && !(t.id === 'ots' && editingOt);
-          const Icono = t.icon;
-          return (
-            <button
-              key={t.id}
-              role="tab"
-              aria-selected={activa}
-              onClick={() => { setActiveSubView(t.id as any); setEditingOt(null); }}
-              className={`min-h-10 px-4 rounded-[var(--radius-control)] text-sm font-medium transition-colors flex items-center gap-2 ${
-                activa ? 'bg-accent/10 text-accent border border-accent/30' : 'text-slate-400 border border-transparent hover:text-white hover:bg-slate-900/40'
-              }`}
-            >
-              <Icono className="h-4 w-4" aria-hidden="true" /> {t.label}
-            </button>
-          );
-        })}
-      </div>
-
-      {activeSubView === 'scheduler' ? (
-        <SchedulerIA
+      {otFicha ? (
+        <React.Fragment key={otFicha.codigo}>
+        <FichaOT
+          ot={otFicha}
           ots={ots}
           plantas={plantas}
-          organigrama={organigrama}
-          onUpdateOts={onUpdate}
-          userRole={userRole}
-          activeUserName={activeUserName}
-          onOpenOt={(ot) => {
-            setEditingOt(ot);
-            setActiveSubView('ots');
-          }}
-        />
-      ) : activeSubView === 'vault' ? (
-        <EvidenceVault
-          ots={ots}
-          plantas={plantas}
-          userRole={userRole}
-          onUpdateOts={onUpdate}
-          onAddAuditLog={onAddAuditLog}
-        />
-      ) : activeSubView === 'sharepoint' ? (
-        <SharePointRouter
-          ots={ots}
-          plantas={plantas}
-          userRole={userRole}
-          onUpdateOts={onUpdate}
-          onAddAuditLog={onAddAuditLog}
-        />
-      ) : activeSubView === 'ptw' ? (
-        <PTWCenter
           ptws={ptws}
-          ots={ots}
-          plantas={plantas}
-          organigrama={organigrama}
-          onUpdatePtws={onUpdatePtws}
-          onUpdateOts={onUpdate}
-          userRole={userRole}
-          activeUserName={activeUserName}
-          onAddAuditLog={onAddAuditLog}
-        />
-      ) : activeSubView === 'inventory' ? (
-        <OMInventory
-          ots={ots}
-          plantas={plantas}
-          userRole={userRole}
-          activeUserName={activeUserName}
-          onAddAuditLog={onAddAuditLog}
-        />
-      ) : activeSubView === 'cierre' ? (
-        <ColaCierre ots={ots} userRole={userRole} activeUserName={activeUserName} escalaciones={escalaciones} onUpdate={onUpdate} />
-      ) : activeSubView === 'plazos' ? (
-        <TableroPlazos ots={ots} plantas={plantas} />
-      ) : activeSubView === 'aprobar' ? (
-        <BandejaAprobacion
-          ots={ots}
-          organigrama={organigrama}
-          userRole={userRole}
-          activeUserName={activeUserName}
-          onUpdate={onUpdate}
-        />
-      ) : activeSubView === 'reports' ? (
-        <ReportCenter
-          ots={ots}
-          plantas={plantas}
           userRole={userRole}
           activeUserName={activeUserName}
           escalaciones={escalaciones}
-          onUpdateOts={onUpdate}
+          repuestos={repuestos}
+          recursosPersonas={recursosPersonas}
+          onUpdate={onUpdate}
           onAddAuditLog={onAddAuditLog}
+          onClose={() => setFichaCodigo(null)}
+          anterior={indiceFicha > 0 ? recorrido[indiceFicha - 1] : null}
+          siguiente={indiceFicha >= 0 && indiceFicha < recorrido.length - 1 ? recorrido[indiceFicha + 1] : null}
+          posicion={{ indice: indiceFicha, total: recorrido.length }}
+          onIr={abrirFicha}
+          onIrPermisos={() => { setFichaCodigo(null); setActiveSubView('ptw'); }}
         />
+        </React.Fragment>
       ) : (
         <>
-          {/* FILTER BAR */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 bg-slate-950/40 border border-slate-900 p-4 rounded-xl">
-        <div className="relative">
-          <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-500" />
-          <input
-            type="text"
-            placeholder="Buscar por código, activo, técnico..."
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-            className="w-full bg-slate-900 border border-slate-800 rounded-lg py-2 pl-9 pr-4 text-xs text-white focus:border-emerald-500/50 outline-none"
-          />
-        </div>
-
-        <div className="flex items-center gap-2 bg-slate-900 border border-slate-800 px-3 py-1.5 rounded-lg">
-          <Filter className="h-4 w-4 text-slate-500" />
-          <select
-            value={filterType}
-            onChange={(e) => setFilterType(e.target.value)}
-            className="bg-transparent text-xs text-slate-300 font-mono outline-none border-none cursor-pointer flex-1"
+          <PageHeader
+            titulo="Órdenes de trabajo"
+            migas={['Órdenes de trabajo', activeSubView === 'ots' ? 'Lista' : actual.label]}
+            registros={registros}
+            acciones={canCreate && activeSubView === 'ots' ? (
+              <Button variant="primary" id="btn-create-ot" icon={<PlusCircle />} onClick={handleOpenWizard}>Nueva OT</Button>
+            ) : undefined}
           >
-            <option value="Todos" className="bg-slate-950 text-white">Todos los Tipos</option>
-            {TIPOS_PERMITIDOS.map(t => (
-              <option key={t} value={t} className="bg-slate-950 text-white">{t}</option>
-            ))}
-          </select>
-        </div>
+            <Tabs tabs={pestañas} value={actual.id} onChange={setActiveSubView} ariaLabel="Secciones de OT Center" idPrefix="ot-center" className="-mb-[17px] border-b-0" />
+          </PageHeader>
 
-        <div className="flex items-center gap-2 bg-slate-900 border border-slate-800 px-3 py-1.5 rounded-lg">
-          <Activity className="h-4 w-4 text-slate-500" />
-          <select
-            value={filterEstado}
-            onChange={(e) => setFilterEstado(e.target.value)}
-            className="bg-transparent text-xs text-slate-300 font-mono outline-none border-none cursor-pointer flex-1"
-          >
-            <option value="Todos" className="bg-slate-950 text-white">Todos los Estados</option>
-            {ESTADOS_PERMITIDOS.map(st => (
-              <option key={st} value={st} className="bg-slate-950 text-white">{st}</option>
-            ))}
-          </select>
-        </div>
+          <div role="tabpanel" id={panelId('ot-center', actual.id)} aria-labelledby={tabId('ot-center', actual.id)}>
+            {activeSubView === 'scheduler' ? (
+              <SchedulerIA
+                ots={ots}
+                plantas={plantas}
+                organigrama={organigrama}
+                onUpdateOts={onUpdate}
+                userRole={userRole}
+                activeUserName={activeUserName}
+                onOpenOt={(ot) => abrirFicha(ot.codigo)}
+              />
+            ) : activeSubView === 'vault' ? (
+              <EvidenceVault ots={ots} plantas={plantas} userRole={userRole} onUpdateOts={onUpdate} onAddAuditLog={onAddAuditLog} />
+            ) : activeSubView === 'sharepoint' ? (
+              <SharePointRouter ots={ots} plantas={plantas} userRole={userRole} onUpdateOts={onUpdate} onAddAuditLog={onAddAuditLog} />
+            ) : activeSubView === 'ptw' ? (
+              <PTWCenter
+                ptws={ptws}
+                ots={ots}
+                plantas={plantas}
+                organigrama={organigrama}
+                onUpdatePtws={onUpdatePtws}
+                onUpdateOts={onUpdate}
+                userRole={userRole}
+                activeUserName={activeUserName}
+                onAddAuditLog={onAddAuditLog}
+              />
+            ) : activeSubView === 'inventory' ? (
+              <OMInventory ots={ots} plantas={plantas} userRole={userRole} activeUserName={activeUserName} onAddAuditLog={onAddAuditLog} />
+            ) : activeSubView === 'cierre' ? (
+              <ColaCierre ots={ots} userRole={userRole} activeUserName={activeUserName} escalaciones={escalaciones} onUpdate={onUpdate} onAbrir={abrirFicha} />
+            ) : activeSubView === 'plazos' ? (
+              <TableroPlazos ots={ots} plantas={plantas} onAbrir={abrirFicha} />
+            ) : activeSubView === 'aprobar' ? (
+              <BandejaAprobacion ots={ots} organigrama={organigrama} userRole={userRole} activeUserName={activeUserName} onUpdate={onUpdate} onAbrir={abrirFicha} />
+            ) : activeSubView === 'reports' ? (
+              <ReportCenter
+                ots={ots}
+                plantas={plantas}
+                userRole={userRole}
+                activeUserName={activeUserName}
+                escalaciones={escalaciones}
+                onUpdateOts={onUpdate}
+                onAddAuditLog={onAddAuditLog}
+              />
+            ) : (
+              <TablaOTs
+                ots={ots}
+                plantas={plantas}
+                estado={estadoTabla}
+                onEstado={setEstadoTabla}
+                onAbrir={ot => abrirFicha(ot.codigo)}
+                onFiltradas={setListaFiltrada}
+                activeUserName={activeUserName}
+              />
+            )}
+          </div>
+        </>
+      )}
 
-        <div className="flex items-center gap-2 bg-slate-900 border border-slate-800 px-3 py-1.5 rounded-lg">
-          <MapPin className="h-4 w-4 text-slate-500" />
-          <select
-            value={filterZona}
-            onChange={(e) => setFilterZona(e.target.value)}
-            className="bg-transparent text-xs text-slate-300 font-mono outline-none border-none cursor-pointer flex-1"
-          >
-            <option value="Todas" className="bg-slate-950 text-white">Todas las Zonas</option>
-            <option value="Norte" className="bg-slate-950 text-white">Zona Norte</option>
-            <option value="Centro" className="bg-slate-950 text-white">Zona Centro</option>
-            <option value="Sur" className="bg-slate-950 text-white">Zona Sur</option>
-          </select>
-        </div>
-      </div>
 
       {/* MULTI-STEP CREATION WIZARD MODAL */}
       {isCreatingWizard && (
@@ -1295,8 +753,8 @@ Exportación documental avanzada podrá integrarse en una fase futura con ORBI D
             {/* Header */}
             <div className="bg-slate-950 p-5 border-b border-slate-850 flex justify-between items-center">
               <div>
-                <span className="text-[10px] font-mono text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded border border-emerald-500/20 uppercase tracking-widest font-bold">NUEVO WIZARD DE DESPACHO</span>
-                <h3 className="text-base font-black text-white mt-1">Crea e Integra una Orden de Trabajo</h3>
+                <span className="text-[10px] font-mono text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded border border-emerald-500/20 uppercase tracking-widest font-bold">Nueva OT</span>
+                <h3 className="text-base font-black text-white mt-1">Crear orden de trabajo</h3>
               </div>
               <button onClick={() => setIsCreatingWizard(false)} className="text-slate-400 hover:text-white p-1 rounded-lg border border-slate-800 hover:bg-slate-950">
                 <X className="h-5 w-5" />
@@ -1344,7 +802,7 @@ Exportación documental avanzada podrá integrarse en una fase futura con ORBI D
                     </select>
                     {selectedTemplateId && (
                       <p className="text-[10px] text-emerald-400 font-mono">
-                        ✓ Campos preconfigurados, lista de tareas y recursos auto-asociados de forma segura.
+                        Plantilla aplicada: tipo, prioridad, checklist y recursos quedaron precargados.
                       </p>
                     )}
                   </div>
@@ -1817,7 +1275,7 @@ Exportación documental avanzada podrá integrarse en una fase futura con ORBI D
                 <div className="space-y-4">
                   <div className="bg-slate-950 border border-slate-900 rounded-xl p-5 space-y-4">
                     <h4 className="text-xs font-mono text-emerald-400 font-bold uppercase tracking-wider flex items-center gap-1">
-                      <CheckCircle className="h-4 w-4" /> Diagnóstico del Wizard - Listo para Despachar
+                      <CheckCircle className="h-4 w-4" /> Resumen antes de crear la OT
                     </h4>
 
                     <div className="grid grid-cols-2 sm:grid-cols-3 gap-4 text-xs font-mono">
@@ -1902,14 +1360,14 @@ Exportación documental avanzada podrá integrarse en una fase futura con ORBI D
                       onClick={() => handleSaveWizard('Borrador')}
                       className="px-4 py-2 rounded-xl border border-slate-800 text-xs font-mono text-slate-400 hover:bg-slate-900 transition-colors"
                     >
-                      Guardar como Borrador
+                      Guardar como borrador
                     </button>
                     
                     <button
                       onClick={() => handleSaveWizard(wizardOt.bloqueoPorRecurso ? 'Bloqueada' : 'Nueva')}
                       className="px-5 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-slate-950 font-black text-xs font-mono flex items-center gap-1 transition-colors"
                     >
-                      <Check className="h-4 w-4" /> Despachar & Finalizar Wizard
+                      <Check className="h-4 w-4" /> Crear OT
                     </button>
                   </>
                 )}
@@ -1918,1120 +1376,6 @@ Exportación documental avanzada podrá integrarse en una fase futura con ORBI D
           </div>
         </div>
       )}
-
-      {/* 10-TAB DETAILED OT FICHE SIDE PANEL OR MODAL */}
-      {editingOt && (
-        <div className="fixed inset-0 z-50 flex items-center justify-end bg-slate-950/75 backdrop-blur-sm">
-          <div className="bg-slate-900 border-l border-slate-800 w-full max-w-3xl h-full shadow-2xl flex flex-col justify-between" id="panel-editor-ot">
-            {/* Panel Header */}
-            <div className="bg-slate-950 p-5 border-b border-slate-850 flex justify-between items-center">
-              <div>
-                <div className="flex items-center gap-1.5">
-                  <span className="text-[10px] font-mono text-emerald-400 bg-emerald-500/10 px-2.5 py-0.5 rounded border border-emerald-500/20 uppercase tracking-widest font-bold">
-                    {editingOt.codigo}
-                  </span>
-                  <span className="text-[10px] font-mono text-slate-500">
-                    Ficha de OT
-                  </span>
-                </div>
-                <h3 className="text-base font-black text-white mt-1">
-                  Control Integral y Protocolos de Cierre
-                </h3>
-              </div>
-              <button
-                onClick={() => setEditingOt(null)}
-                className="text-slate-400 hover:text-white p-1 rounded-lg border border-slate-800 hover:bg-slate-900"
-              >
-                <X className="h-5 w-5" />
-              </button>
-            </div>
-
-            {/* 10 Tabs Scrolling Bar */}
-            <div className="bg-slate-950 border-b border-slate-850 flex items-center gap-1 px-4 py-2 overflow-x-auto no-scrollbar scroll-smooth">
-              {[
-                { label: 'Resumen', icon: FileText },
-                { label: 'Planificación', icon: Calendar },
-                { label: 'Personas', icon: User },
-                { label: 'Logística', icon: Truck },
-                { label: 'Repuestos y Herramientas', icon: Wrench },
-                { label: 'Ejecución Terreno', icon: ClipboardList },
-                { label: 'Evidencias', icon: Camera },
-                { label: 'HSE & Calidad', icon: ShieldCheck },
-                { label: 'Historial', icon: History },
-                { label: 'Cierre', icon: CheckCircle }
-              ].map((t, idx) => {
-                const IconComp = t.icon;
-                return (
-                  <button
-                    key={idx}
-                    onClick={() => setActiveTab(idx)}
-                    className={`flex items-center gap-1 text-[10px] font-mono px-3 py-1.5 rounded-lg border shrink-0 transition-all ${
-                      activeTab === idx
-                        ? 'bg-emerald-500/15 border-emerald-500 text-emerald-400 font-bold'
-                        : 'bg-slate-900 border-slate-850 text-slate-400 hover:text-white'
-                    }`}
-                  >
-                    <IconComp className="h-3.5 w-3.5" /> {t.label}
-                  </button>
-                );
-              })}
-            </div>
-
-            {/* Error message banner */}
-            {transitionError && (
-              <div className="bg-rose-500/10 border-b border-rose-500/20 px-6 py-2.5 flex items-start gap-2 text-rose-400 text-xs font-mono">
-                <AlertTriangle className="h-4.5 w-4.5 shrink-0 animate-pulse mt-0.5" />
-                <span>{transitionError}</span>
-              </div>
-            )}
-
-            {/* Tabs Content Display Container */}
-            <div className="p-6 overflow-y-auto flex-1 space-y-4 bg-slate-900/60">
-              
-              {/* TAB 0: Resumen */}
-              {activeTab === 0 && (
-                <div className="space-y-4">
-                  <div className="grid grid-cols-2 gap-4 text-xs font-mono bg-slate-950/40 p-4 rounded-xl border border-slate-900">
-                    <div>
-                      <span className="text-slate-500 block text-[9px] uppercase font-bold">Código de Tarea</span>
-                      <strong className="text-white">{editingOt.codigo}</strong>
-                    </div>
-                    <div>
-                      <span className="text-slate-500 block text-[9px] uppercase font-bold">Planta</span>
-                      <strong className="text-white">{editingOt.plantaNombre}</strong>
-                    </div>
-                    <div>
-                      <span className="text-slate-500 block text-[9px] uppercase font-bold">Activo solar afectado</span>
-                      <strong className="text-emerald-400">{editingOt.activo}</strong>
-                    </div>
-                    <div>
-                      <span className="text-slate-500 block text-[9px] uppercase font-bold">Tipo de Mantención</span>
-                      <strong className="text-white">{editingOt.tipo}</strong>
-                    </div>
-                    <div>
-                      <span className="text-slate-500 block text-[9px] uppercase font-bold">Prioridad</span>
-                      <strong className={`font-bold ${editingOt.prioridad === 'Crítica' ? 'text-rose-400 animate-pulse' : 'text-white'}`}>{editingOt.prioridad}</strong>
-                    </div>
-                    <div>
-                      <span className="text-slate-500 block text-[9px] uppercase font-bold">Criticidad del Servicio</span>
-                      <strong className="text-white">{editingOt.criticidad || 'Alta'}</strong>
-                    </div>
-                  </div>
-
-                  <div className="space-y-2">
-                    <label className="text-[10px] font-mono text-slate-500 uppercase font-bold">Diagnóstico de Entrada</label>
-                    <p className="text-xs text-slate-300 bg-slate-950 p-4 rounded-xl border border-slate-900 leading-relaxed font-mono italic">
-                      "{editingOt.diagnosticoInicial || editingOt.observaciones || 'Sin diagnóstico registrado.'}"
-                    </p>
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-4 text-xs font-mono bg-slate-950/30 p-4 rounded-xl border border-slate-900">
-                    <div>
-                      <span className="text-slate-500 block text-[9px] uppercase font-bold">Origen de Creación</span>
-                      <span className="text-slate-300">{editingOt.origen || 'Manual'}</span>
-                    </div>
-                    <div>
-                      <span className="text-slate-500 block text-[9px] uppercase font-bold">Riesgo Disponibilidad</span>
-                      <span className="text-rose-400">{editingOt.riesgoDisponibilidad}</span>
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              {/* TAB 1: Planificación */}
-              {activeTab === 1 && (
-                <div className="space-y-4">
-                  <div className="grid grid-cols-2 gap-4 text-xs font-mono bg-slate-950/40 p-4 rounded-xl border border-slate-900">
-                    <div>
-                      <span className="text-slate-500 block text-[9px]">FECHA LÍMITE CONTRACTUAL</span>
-                      <strong className="text-white">{editingOt.fechaLimite}</strong>
-                    </div>
-                    <div>
-                      <span className="text-slate-500 block text-[9px]">FECHA PROGRAMADA</span>
-                      <strong className="text-emerald-400">{editingOt.fechaProgramada || editingOt.fechaInicio || 'Pendiente'}</strong>
-                    </div>
-                    <div>
-                      <span className="text-slate-500 block text-[9px]">HORA ESTIMADA INICIO</span>
-                      <span className="text-slate-300">{editingOt.horaInicioEstimada || '08:30'}</span>
-                    </div>
-                    <div>
-                      <span className="text-slate-500 block text-[9px]">HORA ESTIMADA TÉRMINO</span>
-                      <span className="text-slate-300">{editingOt.horaTerminoEstimada || '17:30'}</span>
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-4 text-xs font-mono bg-slate-950/40 p-4 rounded-xl border border-slate-900">
-                    <div>
-                      <span className="text-slate-500 block text-[9px]">HH PLANIFICADAS (ESTIMADAS)</span>
-                      <strong className="text-slate-200">{editingOt.hhEstimadas || 8} hrs</strong>
-                    </div>
-                    <div>
-                      <span className="text-slate-500 block text-[9px]">HH EJECUTADAS (REALES)</span>
-                      <input
-                        type="number"
-                        min="0"
-                        value={editingOt.hhReales}
-                        onChange={(e) => setEditingOt({ ...editingOt, hhReales: Number(e.target.value) })}
-                        className="bg-slate-900 text-emerald-400 border border-slate-800 rounded px-2 py-1 mt-1 font-bold w-24 focus:outline-none focus:border-emerald-500"
-                      />
-                    </div>
-                  </div>
-
-                  <div className="p-4 bg-slate-950/30 border border-slate-900 rounded-xl text-xs font-mono space-y-2">
-                    <div className="text-slate-500">DEPENDENCIAS DE ACTIVIDAD:</div>
-                    <div className="text-slate-300">{editingOt.dependencias || 'Ninguna antecesora configurada.'}</div>
-                  </div>
-                </div>
-              )}
-
-              {/* TAB 2: Personas */}
-              {activeTab === 2 && (
-                <div className="space-y-4">
-                  <div className="space-y-3">
-                    <h4 className="text-[10px] font-mono text-slate-500 uppercase font-bold">Matriz de Responsables de la Orden</h4>
-                    
-                    <div className="space-y-2.5">
-                      <div className="p-3 bg-slate-950/80 border border-slate-900 rounded-xl flex justify-between items-center text-xs">
-                        <div>
-                          <span className="text-[9px] text-slate-500 block uppercase font-mono font-bold">Jefe de O&M (Aprobador Superior)</span>
-                          <span className="text-slate-200 font-bold">Felipe Soto</span>
-                        </div>
-                        <span className="text-[10px] font-mono bg-emerald-500/10 text-emerald-400 px-2 py-0.5 rounded border border-emerald-500/20">Activo</span>
-                      </div>
-
-                      <div className="p-3 bg-slate-950/80 border border-slate-900 rounded-xl flex justify-between items-center text-xs">
-                        <div>
-                          <span className="text-[9px] text-slate-500 block uppercase font-mono font-bold">Coordinador de O&M</span>
-                          <span className="text-slate-200">{editingOt.coordinador || 'Rodolfo Garcés'}</span>
-                        </div>
-                        <span className="text-[10px] font-mono bg-indigo-500/10 text-indigo-400 px-2 py-0.5 rounded border border-indigo-500/20">Planificación</span>
-                      </div>
-
-                      <div className="p-3 bg-slate-950/80 border border-slate-900 rounded-xl flex justify-between items-center text-xs">
-                        <div>
-                          <span className="text-[9px] text-slate-500 block uppercase font-mono font-bold">Supervisor en Terreno</span>
-                          <span className="text-slate-200">{editingOt.supervisor || 'Alejandro Rojas'}</span>
-                        </div>
-                        <span className="text-[10px] font-mono bg-cyan-500/10 text-cyan-400 px-2 py-0.5 rounded border border-cyan-500/20">Despacho</span>
-                      </div>
-
-                      <div className="p-3 bg-slate-950/80 border border-slate-900 rounded-xl flex justify-between items-center text-xs">
-                        <div>
-                          <span className="text-[9px] text-slate-500 block uppercase font-mono font-bold">Técnico Principal Asignado</span>
-                          <span className="text-white font-bold">{editingOt.responsable || 'Sin asignar'}</span>
-                        </div>
-                        {editingOt.responsable && (
-                          <div className="text-right">
-                            <span className="text-[9px] text-slate-500 block">Tasa de Carga:</span>
-                            <span className="text-emerald-400 font-bold font-mono">
-                              {recursosPersonas.find(rp => rp.nombre === editingOt.responsable || rp.name === editingOt.responsable)?.cargaSemanal || '65%'}
-                            </span>
-                          </div>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              {/* TAB 3: Logística */}
-              {activeTab === 3 && (
-                <div className="space-y-4">
-                  <div className="p-4 bg-slate-950/40 border border-slate-900 rounded-xl space-y-3 text-xs">
-                    <div className="flex items-center gap-2 text-emerald-400 font-mono font-bold">
-                      <Truck className="h-4.5 w-4.5" /> Estado de Despacho de Flota
-                    </div>
-
-                    <div className="grid grid-cols-2 gap-4 font-mono">
-                      <div>
-                        <span className="text-slate-500 block text-[9px] uppercase">Vehículo Requerido</span>
-                        <strong className="text-white">{editingOt.vehiculoRequerido ? 'SÍ' : 'NO'}</strong>
-                      </div>
-                      <div>
-                        <span className="text-slate-500 block text-[9px] uppercase">Vehículo Sugerido/Asignado</span>
-                        <strong className="text-white">{editingOt.vehiculoSugerido || 'No se requirió vehículo'}</strong>
-                      </div>
-                    </div>
-                  </div>
-
-                  {editingOt.vehiculoRequerido && (
-                    <div className="p-4 bg-slate-950/40 border border-slate-900 rounded-xl space-y-3 text-xs">
-                      <div className="text-slate-400 font-mono font-bold uppercase text-[9px] tracking-wider">Ruta Estimada Simulada:</div>
-                      
-                      <div className="flex flex-col gap-2 font-mono text-[11px] text-slate-300">
-                        <div className="flex items-center gap-2">
-                          <span className="h-2 w-2 rounded-full bg-emerald-500"></span>
-                          <span><strong>Salida:</strong> Copiapó Bodega Central (08:15 AM)</span>
-                        </div>
-                        <div className="h-4 w-0.5 bg-slate-800 ml-1"></div>
-                        <div className="flex items-center gap-2">
-                          <span className="h-2 w-2 rounded-full bg-amber-500"></span>
-                          <span><strong>Ruta:</strong> Ruta 5 Norte km 650 (En camino)</span>
-                        </div>
-                        <div className="h-4 w-0.5 bg-slate-800 ml-1"></div>
-                        <div className="flex items-center gap-2">
-                          <span className="h-2 w-2 rounded-full bg-indigo-500"></span>
-                          <span><strong>Llegada:</strong> Planta Solar {editingOt.plantaNombre} (09:00 AM)</span>
-                        </div>
-                      </div>
-                    </div>
-                  )}
-                </div>
-              )}
-
-              {/* TAB 4: Repuestos & Herramientas */}
-              {activeTab === 4 && (
-                <div className="space-y-4">
-                  <div className="p-4 bg-slate-950/40 border border-slate-900 rounded-xl space-y-4">
-                    <h4 className="text-xs font-mono text-slate-300 uppercase font-bold flex items-center gap-1.5 border-b border-slate-900 pb-2">
-                      <Package className="h-4 w-4 text-emerald-400" /> Repuestos & Materiales Vinculados
-                    </h4>
-
-                    {editingOt.repuestosRequeridos && editingOt.repuestosRequeridos.length > 0 ? (
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs font-mono">
-                        {editingOt.repuestosRequeridos.map((rep, idx) => {
-                          const repMatch = repuestos.find(r => r.nombre === rep || r.codigo === rep);
-                          const stock = repMatch ? `${repMatch.cantidadDisponible || 15} unid.` : 'Disponible';
-                          return (
-                            <div key={idx} className="p-3 bg-slate-900 border border-slate-850 rounded flex justify-between items-center">
-                              <span className="text-white">{rep}</span>
-                              <span className="text-emerald-400 text-[10px] bg-emerald-500/5 px-2 py-0.5 rounded border border-emerald-500/10">Stock: {stock}</span>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    ) : (
-                      <p className="text-xs text-slate-500 italic">No se asociaron repuestos específicos a esta Orden de Trabajo.</p>
-                    )}
-                  </div>
-
-                  <div className="p-4 bg-slate-950/40 border border-slate-900 rounded-xl space-y-4">
-                    <h4 className="text-xs font-mono text-slate-300 uppercase font-bold flex items-center gap-1.5 border-b border-slate-900 pb-2">
-                      <Wrench className="h-4 w-4 text-emerald-400" /> Herramientas Especiales & Instrumentos
-                    </h4>
-
-                    {editingOt.herramientasRequeridas && editingOt.herramientasRequeridas.length > 0 ? (
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs font-mono">
-                        {editingOt.herramientasRequeridas.map((herr, idx) => (
-                          <div key={idx} className="p-3 bg-slate-900 border border-slate-850 rounded flex justify-between items-center">
-                            <span className="text-white">{herr}</span>
-                            <span className="text-slate-400 text-[10px]">Asignado</span>
-                          </div>
-                        ))}
-                      </div>
-                    ) : (
-                      <p className="text-xs text-slate-500 italic">No se registraron herramientas especiales adicionales.</p>
-                    )}
-                  </div>
-                </div>
-              )}
-
-              {/* TAB 5: Ejecución Terreno */}
-              {activeTab === 5 && (
-                <div className="space-y-4">
-                  {editingOt.requiereChecklist && (
-                    <div className="p-4 bg-slate-950/40 border border-slate-900 rounded-xl space-y-3">
-                      <h4 className="text-xs font-mono text-slate-300 uppercase font-bold border-b border-slate-900 pb-2">Checklist Técnico Obligatorio</h4>
-                      
-                      <div className="space-y-2">
-                        {editingOt.checklist && editingOt.checklist.length > 0 ? (
-                          editingOt.checklist.map((item, idx) => (
-                            <label key={idx} className="flex items-start gap-2.5 text-xs text-slate-200 cursor-pointer p-2 hover:bg-slate-900/50 rounded transition-colors">
-                              <input
-                                type="checkbox"
-                                checked={item.completado}
-                                onChange={(e) => {
-                                  const updatedChecklist = [...(editingOt.checklist || [])];
-                                  updatedChecklist[idx] = { ...item, completado: e.target.checked };
-                                  setEditingOt({ ...editingOt, checklist: updatedChecklist });
-                                }}
-                                className="rounded text-emerald-500 focus:ring-emerald-500 bg-slate-950 border-slate-800 h-4 w-4 mt-0.5"
-                              />
-                              <span>{item.item}</span>
-                            </label>
-                          ))
-                        ) : (
-                          <p className="text-xs text-slate-500 italic">Sin items de checklist en esta OT.</p>
-                        )}
-                      </div>
-                    </div>
-                  )}
-
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs font-mono">
-                    <div className="p-4 bg-slate-950/40 border border-slate-900 rounded-xl space-y-2">
-                      <label className="text-[10px] text-slate-500 uppercase font-bold">Porcentaje de Avance (%)</label>
-                      <div className="flex items-center gap-3">
-                        <input
-                          type="range"
-                          min="0"
-                          max="100"
-                          value={editingOt.avance}
-                          onChange={(e) => setEditingOt({ ...editingOt, avance: Number(e.target.value) })}
-                          className="accent-emerald-500 flex-1 h-1.5 bg-slate-800 rounded-lg"
-                        />
-                        <span className="text-xs text-white font-bold">{editingOt.avance}%</span>
-                      </div>
-                    </div>
-
-                    <div className="p-4 bg-slate-950/40 border border-slate-900 rounded-xl space-y-2">
-                      <label className="text-[10px] text-slate-500 uppercase font-bold">Bloqueo Operacional Activo</label>
-                      <div className="flex items-center gap-2">
-                        <input
-                          type="checkbox"
-                          checked={editingOt.bloqueada}
-                          onChange={(e) => setEditingOt({ ...editingOt, bloqueada: e.target.checked })}
-                          className="rounded text-rose-500 focus:ring-rose-500 bg-slate-950 border-slate-800 h-4 w-4"
-                        />
-                        <span className={editingOt.bloqueada ? 'text-rose-400 font-bold' : 'text-slate-400'}>
-                          {editingOt.bloqueada ? 'SÍ (Bloqueada)' : 'NO'}
-                        </span>
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="space-y-2">
-                    <label className="text-[10px] font-mono text-slate-500 uppercase font-bold">Diagnóstico Final Técnico</label>
-                    <textarea
-                      rows={2}
-                      value={editingOt.closeSummary}
-                      onChange={(e) => setEditingOt({ ...editingOt, closeSummary: e.target.value })}
-                      placeholder="Indique los hallazgos finales, fallas confirmadas y soluciones implementadas en terreno..."
-                      className="w-full bg-slate-950 border border-slate-900 rounded-xl p-3 text-xs text-white focus:border-emerald-500 outline-none resize-none font-mono"
-                    ></textarea>
-                  </div>
-                </div>
-              )}
-
-              {/* TAB 6: Evidencias */}
-              {activeTab === 6 && (
-                <div className="space-y-4">
-                  <div className="bg-slate-950/40 border border-slate-900 p-4 rounded-xl space-y-3">
-                    <span className="text-[10px] font-mono text-slate-500 uppercase flex items-center gap-1">
-                      <Upload className="h-4 w-4 text-emerald-500" /> Registro de Evidencia Fotográfica / Documental
-                    </span>
-
-                    {editingOt.evidencia ? (
-                      <div className="bg-slate-950/80 p-3 rounded-lg border border-slate-900 flex justify-between items-start">
-                        <div className="space-y-1 text-xs">
-                          <div className="font-bold text-white flex items-center gap-1 font-mono">
-                            <CheckSquare className="h-3.5 w-3.5 text-emerald-400" /> {editingOt.evidencia.nombreArchivo}
-                          </div>
-                          <p className="text-[11px] text-slate-400">{editingOt.evidencia.descripcion}</p>
-                          <span className="text-[9px] text-slate-600 block">{editingOt.evidencia.fecha}</span>
-                        </div>
-                        <button
-                          onClick={() => setEditingOt({ ...editingOt, evidencia: null })}
-                          className="text-xs text-rose-500 font-mono hover:underline"
-                        >
-                          Remover
-                        </button>
-                      </div>
-                    ) : (
-                      <div className="space-y-3 font-mono">
-                        <div className="grid grid-cols-2 gap-2">
-                          <input
-                            type="text"
-                            placeholder="Nombre archivo (ej. termografia_inv_3.jpg)"
-                            value={simulatedFileName}
-                            onChange={(e) => setSimulatedFileName(e.target.value)}
-                            className="bg-slate-950 border border-slate-800 rounded-lg p-2 text-xs text-white"
-                          />
-                          <input
-                            type="text"
-                            placeholder="Descripción de la evidencia..."
-                            value={simulatedFileDesc}
-                            onChange={(e) => setSimulatedFileDesc(e.target.value)}
-                            className="bg-slate-950 border border-slate-800 rounded-lg p-2 text-xs text-white"
-                          />
-                        </div>
-                        <p className="text-[9px] text-slate-500">
-                          *Complete ambos campos para simular el envío de un archivo desde terreno.
-                        </p>
-                      </div>
-                    )}
-                  </div>
-
-                  {editingOt.evidencePack && editingOt.evidencePack.length > 0 && (
-                    <div className="bg-slate-950/40 border border-slate-900 p-4 rounded-xl space-y-3">
-                      <span className="text-[10px] font-mono text-amber-500 uppercase flex items-center gap-1 font-bold">
-                        📁 Evidence Pack — Recibido desde Dispositivo Móvil en Terreno
-                      </span>
-                      <div className="grid grid-cols-1 md:grid-cols-2 gap-3 mt-2">
-                        {editingOt.evidencePack.map((ev) => (
-                          <div key={ev.evidenceId} className="bg-slate-900/40 p-2.5 rounded-lg border border-slate-850/60 space-y-1.5 font-mono text-[11px]">
-                            <div className="flex justify-between items-center">
-                              <span className="font-bold text-slate-200">{ev.label}</span>
-                              <span className={`px-1.5 py-0.2 rounded-full font-bold uppercase text-[8px] ${
-                                ev.status === 'Completado' ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20' : 'bg-amber-500/10 text-amber-400 border border-amber-500/20'
-                              }`}>
-                                {ev.status}
-                              </span>
-                            </div>
-                            {ev.simulatedFileName ? (
-                              <p className="text-emerald-400 font-bold break-all">✓ Archivo: {ev.simulatedFileName}</p>
-                            ) : (
-                              <p className="text-slate-500 italic">Pendiente de captura por técnico</p>
-                            )}
-                            {ev.description && (
-                              <p className="text-slate-400 text-[10px] bg-slate-950/60 p-1.5 rounded">{ev.description}</p>
-                            )}
-                            {ev.uploadedAt && (
-                              <span className="text-[9px] text-slate-600 block">Fecha Carga: {ev.uploadedAt}</span>
-                            )}
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-                </div>
-              )}
-
-              {/* TAB 7: HSE & Calidad */}
-              {activeTab === 7 && (
-                <div className="space-y-4">
-                  <div className="p-4 bg-slate-950/40 border border-slate-900 rounded-xl space-y-3 font-mono text-xs text-slate-300">
-                    <h4 className="text-xs font-mono text-white font-bold uppercase flex items-center gap-1.5 border-b border-slate-900 pb-2">
-                      <ShieldCheck className="h-4.5 w-4.5 text-emerald-400" /> Protocolo de Firmas de Seguridad Industrial
-                    </h4>
-
-                    <div className="flex justify-between items-center p-2.5 bg-slate-900 rounded">
-                      <div>
-                        <span>Firma del AST en Terreno:</span>
-                        <p className="text-[10px] text-slate-500">Obligatorio antes de iniciar maniobras.</p>
-                      </div>
-                      <button
-                        onClick={() => setEditingOt({ ...editingOt, astFirmado: !editingOt.astFirmado })}
-                        className={`px-3 py-1 rounded text-[10px] font-bold ${
-                          editingOt.astFirmado ? 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/20' : 'bg-slate-950 text-slate-500 border border-slate-850'
-                        }`}
-                      >
-                        {editingOt.astFirmado ? 'AST FIRMADO' : 'FIRMAR AST'}
-                      </button>
-                    </div>
-
-                    <div className="flex justify-between items-center p-2.5 bg-slate-900 rounded">
-                      <div>
-                        <span>Validación HSE Specialist:</span>
-                        <p className="text-[10px] text-slate-500">Validación de riesgos específicos en terreno.</p>
-                      </div>
-                      <span className={`px-3 py-1 rounded text-[10px] font-bold ${
-                        editingOt.validacionHSE === 'Aprobado' ? 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/20' : 'bg-slate-950 text-slate-500 border border-slate-850'
-                      }`}>
-                        {editingOt.validacionHSE === 'Aprobado' ? 'APROBADO HSE' : 'PENDIENTE'}
-                      </span>
-                    </div>
-
-                    <div className="flex justify-between items-center p-2.5 bg-slate-900 rounded">
-                      <div>
-                        <span>Validación Quality Analyst:</span>
-                        <p className="text-[10px] text-slate-500">Validación de cumplimiento de estándares técnicos.</p>
-                      </div>
-                      <span className={`px-3 py-1 rounded text-[10px] font-bold ${
-                        editingOt.validacionCalidad === 'Aprobado' ? 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/20' : 'bg-slate-950 text-slate-500 border border-slate-850'
-                      }`}>
-                        {editingOt.validacionCalidad === 'Aprobado' ? 'APROBADO CALIDAD' : 'PENDIENTE'}
-                      </span>
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              {/* TAB 8: Historial / Audit Log */}
-              {activeTab === 8 && (
-                <div className="space-y-4">
-                  <h4 className="text-xs font-mono text-slate-500 uppercase font-bold">Línea de Tiempo del Ciclo de Vida</h4>
-                  
-                  <div className="relative border-l-2 border-slate-800 ml-3.5 pl-5 space-y-4 font-mono text-xs">
-                    {editingOt.lifecycleHistory && editingOt.lifecycleHistory.length > 0 ? (
-                      editingOt.lifecycleHistory.map((h, i) => (
-                        <div key={i} className="relative">
-                          <span className="absolute -left-7.5 top-1 bg-slate-950 border border-slate-800 h-3.5 w-3.5 rounded-full flex items-center justify-center">
-                            <span className="h-1.5 w-1.5 rounded-full bg-emerald-500"></span>
-                          </span>
-                          <div className="text-[10px] text-slate-500">{new Date(h.fecha).toLocaleString()}</div>
-                          <div className="text-slate-300 font-bold">Cambio a: {h.estadoNuevo}</div>
-                          <div className="text-[11px] text-slate-400 mt-0.5">Usuario: {h.usuario}</div>
-                          {h.comentario && <p className="text-[11px] text-slate-500 italic mt-0.5">"{h.comentario}"</p>}
-                        </div>
-                      ))
-                    ) : (
-                      <p className="text-slate-500 italic">Sin historial registrado aún.</p>
-                    )}
-                  </div>
-                </div>
-              )}
-
-              {/* TAB 9: Cierre */}
-              {activeTab === 9 && (
-                <div className="space-y-4 font-mono text-xs text-slate-300">
-                  {/* ESTADO DE CIERRE CABECERA */}
-                  <div className="p-4 bg-slate-950 border border-slate-850 rounded-xl flex justify-between items-center">
-                    <div>
-                      <h4 className="text-xs font-bold text-slate-400">ESTADO OPERACIONAL DE CIERRE</h4>
-                      <p className="text-[10px] text-slate-500 mt-0.5">Control de flujo formal de validaciones, firmas y entregables.</p>
-                    </div>
-                    <span className={`px-2.5 py-1 rounded-full text-[10px] font-bold uppercase ${
-                      editingOt.estado === 'Cerrada' ? 'bg-slate-900 text-slate-500 border border-slate-800' :
-                      editingOt.estado === 'Devuelta a ejecución' ? 'bg-rose-500/10 text-rose-400 border border-rose-500/25 animate-pulse' :
-                      editingOt.estado === 'Pendiente aprobación Jefe O&M' ? 'bg-amber-500/10 text-amber-400 border border-amber-500/25' :
-                      'bg-cyan-500/10 text-cyan-400 border border-cyan-500/25'
-                    }`}>
-                      {editingOt.estado}
-                    </span>
-                  </div>
-
-                  {/* CRITERIOS DE ACEPTACIÓN CHECKLIST */}
-                  <div className="p-4 bg-slate-950/60 border border-slate-900 rounded-xl space-y-3">
-                    <h4 className="text-xs font-bold text-white uppercase flex items-center gap-1.5 border-b border-slate-900 pb-2">
-                      <CheckCircle className="h-4.5 w-4.5 text-emerald-400" /> Criterios de Aceptación & Auditoría
-                    </h4>
-
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                      {/* Checkboxes de seguridad y tiempos */}
-                      <div className="space-y-2 text-[11px]">
-                        <div className="flex justify-between items-center p-2 bg-slate-900/60 rounded">
-                          <span>Horas Hombre Registradas:</span>
-                          <strong className={editingOt.hhReales && editingOt.hhReales > 0 ? 'text-emerald-400' : 'text-rose-400'}>
-                            {editingOt.hhReales || 0} HH ({editingOt.hhReales && editingOt.hhReales > 0 ? '✓ Registrado' : '✗ Faltante'})
-                          </strong>
-                        </div>
-                        <div className="flex justify-between items-center p-2 bg-slate-900/60 rounded">
-                          <span>Análisis AST en Terreno:</span>
-                          <strong className={editingOt.astFirmado ? 'text-emerald-400' : 'text-rose-400'}>
-                            {editingOt.astFirmado ? '✓ Firmado' : '✗ Pendiente'}
-                          </strong>
-                        </div>
-                        <div className="flex justify-between items-center p-2 bg-slate-900/60 rounded">
-                          <span>Aprobación HSE Specialist:</span>
-                          <strong className={editingOt.validacionHSE === 'Aprobado' ? 'text-emerald-400' : 'text-amber-400'}>
-                            {editingOt.validacionHSE === 'Aprobado' ? `✓ Aprobado` : '✗ Pendiente'}
-                          </strong>
-                        </div>
-                        <div className="flex justify-between items-center p-2 bg-slate-900/60 rounded">
-                          <span>Aprobación Quality Specialist:</span>
-                          <strong className={editingOt.validacionCalidad === 'Aprobado' ? 'text-emerald-400' : 'text-amber-400'}>
-                            {editingOt.validacionCalidad === 'Aprobado' ? `✓ Aprobado` : '✗ Pendiente'}
-                          </strong>
-                        </div>
-                      </div>
-
-                      {/* Estado de bloqueos y alertas */}
-                      <div className="space-y-2 text-[11px]">
-                        <div className="flex justify-between items-center p-2 bg-slate-900/60 rounded">
-                          <span>Bloqueos de Campo Activos:</span>
-                          <strong className={editingOt.bloqueada ? 'text-rose-400 animate-pulse' : 'text-emerald-400'}>
-                            {editingOt.bloqueada ? '⚠️ Sí - OT Bloqueada' : '✓ No se registran'}
-                          </strong>
-                        </div>
-                        <div className="flex justify-between items-center p-2 bg-slate-900/60 rounded">
-                          <span>Checklist Técnico Completado:</span>
-                          <strong className="text-slate-300">
-                            {editingOt.checklistExecution?.filter(c => c.completado || c.noAplica).length || 0} de {editingOt.checklistExecution?.length || 0} ítems
-                          </strong>
-                        </div>
-                        <div className="flex justify-between items-center p-2 bg-slate-900/60 rounded">
-                          <span>Resultado de Ejecución:</span>
-                          <strong className="text-slate-300">{editingOt.resultadoTerreno || 'No definido'}</strong>
-                        </div>
-                        <div className="flex justify-between items-center p-2 bg-slate-900/60 rounded">
-                          <span>Avance Declarado:</span>
-                          <strong className="text-emerald-400">{editingOt.avance || 0}%</strong>
-                        </div>
-                      </div>
-                    </div>
-
-                    {/* EVIDENCIA COMPLETA: EVIDENCE PACK VIEWER */}
-                    <div className="mt-3 pt-3 border-t border-slate-900/60">
-                      <span className="text-[11px] font-bold text-slate-400 block mb-1.5 uppercase">📸 Paquete de Evidencias de Campo (Evidence Pack)</span>
-                      {editingOt.evidencePack && editingOt.evidencePack.length > 0 ? (
-                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                          {editingOt.evidencePack.map((evi, idx) => (
-                            <div key={idx} className="bg-slate-900 border border-slate-850 rounded p-2 space-y-1">
-                              <div className="h-20 w-full bg-slate-950 rounded flex items-center justify-center text-slate-600 text-[10px] font-mono relative overflow-hidden group">
-                                <img
-                                  src={evi.simulatedFileName && evi.simulatedFileName.startsWith('http') ? evi.simulatedFileName : 'https://images.unsplash.com/photo-1508514177221-188b1cf16e9d?w=200&auto=format&fit=crop&q=60'}
-                                  alt={`Evidencia ${idx}`}
-                                  className="h-full w-full object-cover group-hover:scale-105 transition-transform"
-                                  referrerPolicy="no-referrer"
-                                />
-                              </div>
-                              <p className="text-[8px] text-slate-300 truncate" title={evi.description}>{evi.description || 'Sin descripción'}</p>
-                              <div className="flex justify-between text-[7px] text-slate-500 font-mono">
-                                <span>{evi.uploadedAt}</span>
-                                <span className="text-slate-400 truncate max-w-[50px]">{evi.uploadedBy || 'Téc.'}</span>
-                              </div>
-                            </div>
-                          ))}
-                        </div>
-                      ) : (
-                        <div className="p-4 bg-slate-950 text-center rounded border border-dashed border-slate-900 text-slate-500 text-[10px]">
-                          No se han adjuntado evidencias fotográficas desde terreno aún.
-                        </div>
-                      )}
-                    </div>
-                  </div>
-
-                  {/* COMENTARIO DE DEVOLUCIÓN ANTERIOR (SI EXISTE) */}
-                  {editingOt.estado === 'Devuelta a ejecución' && (
-                    <div className="p-3 bg-rose-500/5 border border-rose-500/20 rounded-xl space-y-1.5 text-[11px] text-rose-300">
-                      <span className="font-bold flex items-center gap-1 text-rose-400">↩️ DETALLES DE LA ÚLTIMA DEVOLUCIÓN</span>
-                      <p><span className="text-slate-400">Motivo de Devolución:</span> <strong>{editingOt.motivoDevolucion || 'Falta información'}</strong></p>
-                      <p className="text-[10px] text-slate-300"><span className="text-slate-500">Observación:</span> "{editingOt.comentarioDevolucion}"</p>
-                      <p className="text-[10px] text-amber-300"><span className="text-amber-500">Detalles Faltantes:</span> {editingOt.detallesFaltantes}</p>
-                    </div>
-                  )}
-
-                  {/* ACCIONES DE REVISIÓN Y APROBACIÓN POR ROL */}
-                  <div className="p-4 bg-slate-950/60 border border-slate-900 rounded-xl space-y-3">
-                    <h4 className="text-xs font-bold text-white uppercase flex items-center gap-1.5 border-b border-slate-900 pb-2">
-                      🛡️ Acciones de Control de Calidad y Cierre
-                    </h4>
-
-                    {/* Formulario de comentarios generales del revisor activo */}
-                    <div className="space-y-1.5">
-                      <label className="text-[10px] text-slate-400 uppercase font-bold">Comentario u Observación del Revisor:</label>
-                      <textarea
-                        rows={2}
-                        value={tempComentarioRevisor}
-                        onChange={(e) => setTempComentarioRevisor(e.target.value)}
-                        placeholder="Escriba comentarios, salvedades técnicas o anotaciones de aprobación..."
-                        className="w-full bg-slate-950 border border-slate-850 rounded p-2 text-xs text-white outline-none font-mono focus:border-emerald-500/50 resize-none"
-                      ></textarea>
-                    </div>
-
-                    {/* Botones de acción contextuales según el rol activo */}
-                    <div className="flex flex-wrap gap-2.5">
-                      {/* Supervisor Terreno */}
-                      {userRole === 'SUPERVISOR_TERRENO' && (
-                        <button
-                          onClick={() => handleApproveStage('Supervisor')}
-                          className="px-3.5 py-1.5 bg-cyan-500 hover:bg-cyan-600 text-slate-950 font-bold rounded-lg flex items-center gap-1"
-                        >
-                          ✓ Validar como Supervisor Terreno
-                        </button>
-                      )}
-
-                      {/* Coordinador O&M */}
-                      {userRole === 'COORDINADOR_OM' && (
-                        <button
-                          onClick={() => handleApproveStage('Coordinador')}
-                          className="px-3.5 py-1.5 bg-blue-500 hover:bg-blue-600 text-slate-950 font-bold rounded-lg flex items-center gap-1"
-                        >
-                          ✓ Validar como Coordinador O&M
-                        </button>
-                      )}
-
-                      {/* HSE Specialist */}
-                      {userRole === 'HSE' && (
-                        <button
-                          onClick={() => handleApproveStage('HSE')}
-                          className="px-3.5 py-1.5 bg-emerald-500 hover:bg-emerald-600 text-slate-950 font-bold rounded-lg flex items-center gap-1"
-                        >
-                          ✓ Validar HSE Specialist
-                        </button>
-                      )}
-
-                      {/* Quality Analyst */}
-                      {userRole === 'CALIDAD' && (
-                        <button
-                          onClick={() => handleApproveStage('Calidad')}
-                          className="px-3.5 py-1.5 bg-purple-500 hover:bg-purple-600 text-slate-950 font-bold rounded-lg flex items-center gap-1"
-                        >
-                          ✓ Validar Quality Analyst
-                        </button>
-                      )}
-
-                      {/* Jefe O&M (Aprobador final) */}
-                      {userRole === 'JEFE_OM' && (
-                        <button
-                          onClick={() => handleApproveStage('JefeOM')}
-                          className="px-3.5 py-1.5 bg-emerald-500 hover:bg-emerald-600 text-slate-950 font-bold rounded-lg flex items-center gap-1"
-                        >
-                          👑 Aprobar Cierre Final (Jefe O&M)
-                        </button>
-                      )}
-
-                      {/* Botón Devolver a Ejecución Terreno */}
-                      {['SUPERVISOR_TERRENO', 'COORDINADOR_OM', 'HSE', 'CALIDAD', 'JEFE_OM'].includes(userRole) && (
-                        <button
-                          onClick={() => setShowDevolutionForm(!showDevolutionForm)}
-                          className="px-3.5 py-1.5 bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 border border-rose-500/20 font-bold rounded-lg flex items-center gap-1"
-                        >
-                          ↩ Devolver a Ejecución Terreno
-                        </button>
-                      )}
-                    </div>
-
-                    {/* FORMULARIO DESPLEGABLE DE DEVOLUCIÓN */}
-                    {showDevolutionForm && (
-                      <div className="bg-slate-950 p-3 rounded-lg border border-slate-850 space-y-2.5 mt-2 animate-fade-in text-[11px]">
-                        <h5 className="font-bold text-rose-400">FORMULARIO DE DEVOLUCIÓN A EJECUCIÓN</h5>
-                        
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                          <div>
-                            <label className="text-[10px] text-slate-500 block uppercase">Motivo Principal:</label>
-                            <select
-                              value={tempMotivoDevolucion}
-                              onChange={(e) => setTempMotivoDevolucion(e.target.value)}
-                              className="w-full bg-slate-900 border border-slate-800 rounded p-1 text-xs text-slate-200 outline-none"
-                            >
-                              <option value="Evidencia insuficiente">Evidencia fotográfica insuficiente o difusa</option>
-                              <option value="Checklist incompleto">Checklist técnico incompleto / sin rellenar</option>
-                              <option value="Falta firma AST">Falta firma AST en terreno</option>
-                              <option value="Bloqueo no resuelto">Bloqueo reportado activo no solucionado</option>
-                              <option value="Falta registrar HH">Horas Hombre referenciales no registradas</option>
-                              <option value="Otro motivo">Otro motivo operacional</option>
-                            </select>
-                          </div>
-                          <div>
-                            <label className="text-[10px] text-slate-500 block uppercase">Qué debe completar el técnico:</label>
-                            <input
-                              type="text"
-                              value={tempDetallesFaltantes}
-                              onChange={(e) => setTempDetallesFaltantes(e.target.value)}
-                              placeholder="Ej: Adjuntar foto de placa de inversor y registrar HH."
-                              className="w-full bg-slate-900 border border-slate-800 rounded px-2 py-1 text-xs text-white outline-none"
-                            />
-                          </div>
-                        </div>
-
-                        <div>
-                          <label className="text-[10px] text-slate-500 block uppercase">Instrucciones detalladas de corrección:</label>
-                          <textarea
-                            rows={2}
-                            value={tempComentarioDevolucion}
-                            onChange={(e) => setTempComentarioDevolucion(e.target.value)}
-                            placeholder="Detalle los hallazgos técnicos y las correcciones que debe realizar el equipo de terreno antes de volver a solicitar cierre..."
-                            className="w-full bg-slate-900 border border-slate-800 rounded p-2 text-xs text-white outline-none resize-none"
-                          ></textarea>
-                        </div>
-
-                        <button
-                          onClick={handleDevolveToField}
-                          className="w-full py-1.5 bg-rose-500 hover:bg-rose-600 text-white font-bold rounded font-mono uppercase text-[10px]"
-                        >
-                          Enviar Orden de Devolución a Campo ↩
-                        </button>
-                      </div>
-                    )}
-                  </div>
-
-                  {/* LÍNEA DE TIEMPO / TIMELINE DE CIERRE */}
-                  <div className="p-4 bg-slate-950/60 border border-slate-900 rounded-xl space-y-3">
-                    <h4 className="text-xs font-bold text-white uppercase flex items-center gap-1.5 border-b border-slate-900 pb-2">
-                      ⏳ Historial y Línea de Tiempo de Cierre
-                    </h4>
-                    <div className="relative border-l-2 border-slate-800 ml-3.5 pl-5 space-y-3.5 text-[11px]">
-                      {/* Técnico / Proponente */}
-                      <div className="relative">
-                        <span className="absolute -left-7 top-1 bg-emerald-500 h-3.5 w-3.5 rounded-full flex items-center justify-center">
-                          <span className="h-1.5 w-1.5 rounded-full bg-slate-950"></span>
-                        </span>
-                        <div className="font-bold text-slate-200">1. PROPUESTA TÉCNICA DE CIERRE</div>
-                        <p className="text-[10px] text-slate-400">Usuario ejecutor: <span className="text-slate-300">{editingOt.responsable}</span></p>
-                        <p className="text-[10px] text-slate-500 italic mt-0.5">"{editingOt.comentarioPropuestaCierre || 'Checklist finalizado sin novedades en terreno.'}"</p>
-                      </div>
-
-                      {/* Supervisor */}
-                      <div className="relative">
-                        <span className={`absolute -left-7 top-1 h-3.5 w-3.5 rounded-full flex items-center justify-center ${
-                          editingOt.comentarioSupervisor ? 'bg-cyan-400' : 'bg-slate-800'
-                        }`}>
-                          <span className="h-1.5 w-1.5 rounded-full bg-slate-950"></span>
-                        </span>
-                        <div className={`font-bold ${editingOt.comentarioSupervisor ? 'text-slate-200' : 'text-slate-500'}`}>2. VALIDACIÓN SUPERVISOR TERRENO</div>
-                        {editingOt.comentarioSupervisor ? (
-                          <div className="mt-0.5 space-y-0.5">
-                            <p className="text-[10px] text-slate-400">Usuario: <span className="text-slate-300">{editingOt.supervisorTerreno || editingOt.supervisor}</span></p>
-                            <p className="text-[10px] text-slate-500 italic">"{editingOt.comentarioSupervisor}"</p>
-                          </div>
-                        ) : (
-                          <p className="text-[9px] text-slate-600 italic">Pendiente de validación de supervisor.</p>
-                        )}
-                      </div>
-
-                      {/* Coordinador */}
-                      <div className="relative">
-                        <span className={`absolute -left-7 top-1 h-3.5 w-3.5 rounded-full flex items-center justify-center ${
-                          editingOt.comentarioCoordinador ? 'bg-blue-400' : 'bg-slate-800'
-                        }`}>
-                          <span className="h-1.5 w-1.5 rounded-full bg-slate-950"></span>
-                        </span>
-                        <div className={`font-bold ${editingOt.comentarioCoordinador ? 'text-slate-200' : 'text-slate-500'}`}>3. VALIDACIÓN COORDINADOR O&M</div>
-                        {editingOt.comentarioCoordinador ? (
-                          <div className="mt-0.5 space-y-0.5">
-                            <p className="text-[10px] text-slate-400">Usuario: <span className="text-slate-300">{editingOt.coordinadorOM || editingOt.coordinador}</span></p>
-                            <p className="text-[10px] text-slate-500 italic">"{editingOt.comentarioCoordinador}"</p>
-                          </div>
-                        ) : (
-                          <p className="text-[9px] text-slate-600 italic">Pendiente de validación de coordinador.</p>
-                        )}
-                      </div>
-
-                      {/* Jefe O&M */}
-                      <div className="relative">
-                        <span className={`absolute -left-7 top-1 h-3.5 w-3.5 rounded-full flex items-center justify-center ${
-                          editingOt.estado === 'Cerrada' ? 'bg-emerald-500' : 'bg-slate-800'
-                        }`}>
-                          <span className="h-1.5 w-1.5 rounded-full bg-slate-950"></span>
-                        </span>
-                        <div className={`font-bold ${editingOt.estado === 'Cerrada' ? 'text-slate-200' : 'text-slate-500'}`}>4. APROBACIÓN FINAL Y CIERRE</div>
-                        {editingOt.estado === 'Cerrada' ? (
-                          <div className="mt-0.5 space-y-0.5">
-                            <p className="text-[10px] text-slate-400">Aprobador: <span className="text-slate-300">{editingOt.jefaturaO_M || 'Jefe de O&M'}</span></p>
-                            <p className="text-[10px] text-slate-500 italic">"{editingOt.comentarioJefeOM || 'Cierre formal de orden de trabajo acreditado.'}"</p>
-                            {editingOt.fechaCierre && <p className="text-[10px] text-emerald-400">Fecha Cierre: {editingOt.fechaCierre}</p>}
-                          </div>
-                        ) : (
-                          <p className="text-[9px] text-slate-600 italic">Pendiente de aprobación de Jefatura O&M.</p>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* REPORT PACK: COPIABLE TEXT SUMMARY */}
-                  <div className="p-4 bg-slate-950/40 border border-slate-900 rounded-xl space-y-3">
-                    <h4 className="text-xs font-mono text-slate-300 uppercase font-bold flex justify-between items-center">
-                      <span>Reporte de Cierre de OT (Copiable)</span>
-                      <button
-                        onClick={() => handleCopyToClipboard(getExportMarkdown(editingOt))}
-                        className="bg-slate-900 hover:bg-slate-850 text-emerald-400 text-[10px] font-mono px-2 py-1 rounded border border-slate-800 flex items-center gap-1"
-                      >
-                        <Copy className="h-3 w-3" /> Copiar Reporte
-                      </button>
-                    </h4>
-                    <p className="text-[9px] text-slate-500 font-mono italic">
-                      *La exportación documental avanzada se integrará en una fase futura con ORBI DOCS IA.
-                    </p>
-                    <textarea
-                      readOnly
-                      rows={12}
-                      value={getExportMarkdown(editingOt)}
-                      className="w-full bg-slate-950 border border-slate-900 rounded p-3 text-[10px] text-slate-400 font-mono focus:outline-none resize-none leading-relaxed"
-                    ></textarea>
-                  </div>
-                </div>
-              )}
-            </div>
-
-            {/* Panel Actions / Signatures Footer */}
-            <div className="bg-slate-950 p-5 border-t border-slate-850 space-y-3">
-              {/* Quick Actions Actions Row */}
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="text-[9px] font-mono text-slate-500 uppercase font-bold block w-full mb-1">Firmas Digitales Transversales Rápidas:</span>
-                
-                {userRole === 'HSE' && (
-                  <button
-                    onClick={() => handleAddSignature('HSE')}
-                    disabled={editingOt.validacionHSE === 'Aprobado'}
-                    className="bg-emerald-500/10 hover:bg-emerald-500/25 text-emerald-400 font-bold text-[10px] font-mono px-3 py-1.5 rounded-lg border border-emerald-500/20 disabled:opacity-50"
-                  >
-                    Firmar como HSE Specialist
-                  </button>
-                )}
-
-                {userRole === 'CALIDAD' && (
-                  <button
-                    onClick={() => handleAddSignature('CALIDAD')}
-                    disabled={editingOt.validacionCalidad === 'Aprobado'}
-                    className="bg-emerald-500/10 hover:bg-emerald-500/25 text-emerald-400 font-bold text-[10px] font-mono px-3 py-1.5 rounded-lg border border-emerald-500/20 disabled:opacity-50"
-                  >
-                    Firmar como Quality Specialist
-                  </button>
-                )}
-
-                {userRole === 'JEFE_OM' && (
-                  <button
-                    onClick={() => handleAddSignature('JEFE_OM')}
-                    className="bg-emerald-500/10 hover:bg-emerald-500/25 text-emerald-400 font-bold text-[10px] font-mono px-3 py-1.5 rounded-lg border border-emerald-500/20"
-                  >
-                    Firma Aprobador Jefe O&M
-                  </button>
-                )}
-
-                {userRole === 'COORDINADOR_OM' && (
-                  <button
-                    onClick={() => handleAddSignature('COORDINADOR_OM')}
-                    className="bg-emerald-500/10 hover:bg-emerald-500/25 text-emerald-400 font-bold text-[10px] font-mono px-3 py-1.5 rounded-lg border border-emerald-500/20"
-                  >
-                    Validación Coordinador O&M
-                  </button>
-                )}
-
-                {editingOt.estado === 'Cerrada' && ['JEFE_OM', 'SUPER_ADMIN_ORBI'].includes(userRole) && (
-                  <button
-                    onClick={() => handleStateChange('Reabierta')}
-                    className="bg-fuchsia-500/15 hover:bg-fuchsia-500/25 text-fuchsia-400 font-bold text-[10px] font-mono px-3 py-1.5 rounded-lg border border-fuchsia-500/20 animate-pulse"
-                  >
-                    🔓 Reabrir Orden de Trabajo (Cerrada)
-                  </button>
-                )}
-              </div>
-
-              {/* 17A Fase 2: activo, motivo de espera, codificación de falla y horas hombre */}
-              <OTMaintenanceFields
-                ot={editingOt}
-                ots={ots}
-                puedeCobrar={ROLES_COBRO.includes(userRole as RoleType)}
-                userName={activeUserName}
-                canEditPlanning={['SUPER_ADMIN_ORBI', 'GERENCIA', 'JEFE_OM', 'COORDINADOR_OM', 'PLANIFICACION', 'SUPERVISOR_TERRENO'].includes(userRole)}
-                onChange={(patch) => setEditingOt({ ...editingOt, ...patch })}
-              />
-
-              {/* State transition control block */}
-              <div className="flex items-center gap-2 pt-2 border-t border-slate-900">
-                <span className="text-[10px] font-mono text-slate-400 font-bold">Cambiar Estado:</span>
-                <select
-                  value={editingOt.estado}
-                  onChange={(e) => handleStateChange(e.target.value as OTEstado)}
-                  className="bg-slate-900 border border-slate-800 text-xs text-white rounded p-1.5 font-mono outline-none cursor-pointer focus:border-emerald-500"
-                >
-                  <option value={editingOt.estado}>{editingOt.estado} ({softwrenchCodeOf(editingOt.estado)})</option>
-                  {nextEstados(editingOt.estado).map(st => (
-                    <option key={st} value={st}>{st} ({softwrenchCodeOf(st)})</option>
-                  ))}
-                </select>
-              </div>
-
-              {/* General Save & Close Row */}
-              <div className="flex gap-3 pt-2">
-                <button
-                  onClick={() => setEditingOt(null)}
-                  className="flex-1 px-4 py-2.5 rounded-xl border border-slate-800 hover:bg-slate-950 text-xs font-mono text-slate-400 transition-colors"
-                >
-                  Cancelar
-                </button>
-                <button
-                  onClick={handleSaveEdit}
-                  className="flex-1 px-4 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-slate-950 font-bold text-xs font-mono flex items-center justify-center gap-1 transition-all"
-                >
-                  <Check className="h-4 w-4" /> Guardar Ficha Completa
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* RENDER OT CARDS GRID */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        {filteredOts.map((ot) => {
-          let typeColor = 'text-sky-400 bg-sky-500/5 border-sky-500/10';
-          if (ot.tipo === 'Correctiva') typeColor = 'text-rose-400 bg-rose-500/5 border-rose-500/10';
-          else if (ot.tipo === 'HSE') typeColor = 'text-emerald-400 bg-emerald-500/5 border-emerald-500/10';
-          else if (ot.tipo === 'Calidad') typeColor = 'text-purple-400 bg-purple-500/5 border-purple-500/10';
-          else if (ot.tipo === 'Comisionamiento') typeColor = 'text-amber-400 bg-amber-500/5 border-amber-500/10';
-
-          let stateColor = 'bg-slate-850 text-slate-400 border border-slate-800';
-          if (ot.estado === 'En terreno' || ot.estado === 'En ejecución') stateColor = 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20';
-          else if (ot.estado === 'Cerrada') stateColor = 'bg-slate-950 text-slate-600 border border-slate-900 line-through';
-          else if (ot.estado === 'Finalizada') stateColor = 'bg-indigo-500/10 text-indigo-400 border border-indigo-500/20';
-          else if (ot.estado === 'Bloqueada') stateColor = 'bg-rose-500/10 text-rose-400 border border-rose-500/20 animate-pulse';
-          else if (ot.estado === 'Borrador') stateColor = 'bg-slate-900 text-slate-500 border border-slate-850 border-dashed';
-          else if (ot.estado === 'Lista para revisión') stateColor = 'bg-cyan-500/10 text-cyan-400 border border-cyan-500/20';
-          else if (ot.estado === 'En revisión Supervisor') stateColor = 'bg-sky-500/10 text-sky-400 border border-sky-500/20';
-          else if (ot.estado === 'En revisión Coordinador') stateColor = 'bg-indigo-500/10 text-indigo-400 border border-indigo-500/20';
-          else if (ot.estado === 'En revisión HSE') stateColor = 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20';
-          else if (ot.estado === 'En revisión Calidad') stateColor = 'bg-purple-500/10 text-purple-400 border border-purple-500/20';
-          else if (ot.estado === 'Pendiente aprobación Jefe O&M') stateColor = 'bg-amber-500/10 text-amber-400 border border-amber-500/20';
-          else if (ot.estado === 'Devuelta a ejecución') stateColor = 'bg-rose-500/10 text-rose-400 border border-rose-500/20 animate-pulse';
-          else if (ot.estado === 'Reabierta') stateColor = 'bg-fuchsia-500/10 text-fuchsia-400 border border-fuchsia-500/20';
-
-          return (
-            <div
-              key={ot.codigo}
-              onClick={() => handleEditClick(ot)}
-              className="bg-slate-900/50 hover:bg-slate-900 border border-slate-800/80 hover:border-slate-700 rounded-xl p-4 flex flex-col justify-between transition-all cursor-pointer group shadow-sm"
-            >
-              <div>
-                {/* Card Header */}
-                <div className="flex justify-between items-center mb-3">
-                  <div className="flex items-center gap-1.5">
-                    <span className="text-[10px] font-mono text-emerald-400 bg-emerald-500/5 px-1.5 py-0.5 rounded border border-emerald-500/10">
-                      {ot.codigo}
-                    </span>
-                    <span className={`text-[9px] font-mono px-2 py-0.5 rounded border ${typeColor}`}>
-                      {ot.tipo}
-                    </span>
-                  </div>
-
-                  <span className={`text-[9px] font-mono px-2 py-0.5 rounded ${stateColor}`}>
-                    {ot.estado}
-                  </span>
-                </div>
-
-                {/* Planta solar and Asset */}
-                <div className="mb-3">
-                  <div className="flex items-center gap-1.5 flex-wrap">
-                    <h4 className="text-xs font-semibold text-slate-400">{ot.plantaNombre}</h4>
-                    {(() => {
-                      const badge = getPlantBadgeInfo(ot.legacyPlantId || ot.plantaId || ot.plantaNombre, ot.plantaId);
-                      if (badge.label === 'PLANTA MASTER CONFIRMADA') return null;
-                      return (
-                        <span className={`text-[9px] px-1.5 py-0.5 rounded font-mono border ${badge.styleToken}`} title={badge.tooltip}>
-                          {badge.label}
-                        </span>
-                      );
-                    })()}
-                  </div>
-                  <h3 className="text-sm font-bold text-white group-hover:text-emerald-400 transition-colors mt-0.5">{ot.activo}</h3>
-                </div>
-
-                {/* short observations */}
-                <p className="text-xs text-slate-400 line-clamp-2 italic mb-4">
-                  "{ot.observaciones}"
-                </p>
-              </div>
-
-              {/* Card Footer */}
-              <div className="pt-3 border-t border-slate-950 flex flex-col gap-2.5">
-                <div className="flex justify-between items-center text-[10px] font-mono text-slate-500">
-                  <span className="flex items-center gap-1">
-                    <User className="h-3.5 w-3.5" /> Resp: <strong className="text-slate-300 font-semibold">{ot.responsable}</strong>
-                  </span>
-
-                  <span className="flex items-center gap-1">
-                    <Clock className="h-3.5 w-3.5" /> {ot.hhReales} de {ot.hhEstimadas} HH
-                  </span>
-                </div>
-
-                <div className="flex items-center justify-between gap-3">
-                  {/* Disponibility Risk indicators */}
-                  <div className="flex items-center gap-1 text-[10px] font-mono text-slate-500">
-                    <span>Riesgo Disp:</span>
-                    <span className={`font-bold uppercase ${['Riesgo crítico', 'Riesgo alto'].includes(ot.riesgoDisponibilidad) ? 'text-rose-400 animate-pulse' : ['Riesgo medio', 'En observación'].includes(ot.riesgoDisponibilidad) ? 'text-amber-400' : 'text-slate-500'}`}>
-                      {ot.riesgoDisponibilidad}
-                    </span>
-                  </div>
-
-                  {/* Progress slide indicator */}
-                  <div className="flex items-center gap-2">
-                    <div className="w-20 bg-slate-950 border border-slate-900 rounded-full h-1.5 overflow-hidden">
-                      <div className="bg-emerald-500 h-1.5 rounded-full" style={{ width: `${ot.avance}%` }}></div>
-                    </div>
-                    <span className="text-[10px] font-bold font-mono text-emerald-400">{ot.avance}%</span>
-                  </div>
-                </div>
-
-                {/* Evidences indicator */}
-                {ot.evidencia && (
-                  <div className="bg-slate-950/60 text-[9px] font-mono px-2 py-1 rounded text-emerald-400 border border-emerald-500/10 flex items-center gap-1 mt-1">
-                    <CheckCircle className="h-3 w-3" /> Evidencia: {ot.evidencia.nombreArchivo}
-                  </div>
-                )}
-              </div>
-            </div>
-          );
-        })}
-
-        {filteredOts.length === 0 && (
-          <div className="col-span-full text-center py-12 text-slate-500 font-mono text-xs border border-dashed border-slate-800 rounded-2xl bg-slate-950/20">
-            No se encontraron órdenes de trabajo registradas con estos filtros.
-          </div>
-        )}
-      </div>
-    </>
-  )}
-</div>
+    </div>
   );
 }

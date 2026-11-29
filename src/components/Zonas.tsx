@@ -5,7 +5,6 @@
 
 import React from 'react';
 import {
-  Map,
   MapPin,
   User,
   Zap,
@@ -14,10 +13,12 @@ import {
   AlertOctagon,
   ShieldAlert,
   ArrowRight,
-  TrendingUp,
-  Award
+  CloudSun,
 } from 'lucide-react';
 import { Planta, OT, OrganigramaNode } from '../types';
+import PageHeader from './ui/PageHeader';
+import Button from './ui/Button';
+import { Badge } from './ui/StatusBadge';
 
 interface ZonasProps {
   plantas: Planta[];
@@ -32,15 +33,12 @@ export default function Zonas({
   organigrama,
   onNavigate,
 }: ZonasProps) {
-  
+
   const zonas = [
     {
       id: 'Norte',
       nombre: 'Zona Norte',
       region: 'Región de Tarapacá, Antofagasta y Atacama',
-      color: 'from-amber-600/20 to-orange-600/10 border-amber-500/30',
-      textAccent: 'text-amber-400',
-      badgeAccent: 'bg-amber-500/10 text-amber-400 border-amber-500/20',
       supervisorId: '5', // Alejandro Rojas
       clima: 'Despoblado de nubes, radiación máxima. Polvo constante.'
     },
@@ -48,9 +46,6 @@ export default function Zonas({
       id: 'Centro',
       nombre: 'Zona Centro',
       region: 'Región de Coquimbo, Metropolitana y O\'Higgins',
-      color: 'from-emerald-600/20 to-teal-600/10 border-emerald-500/30',
-      textAccent: 'text-emerald-400',
-      badgeAccent: 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20',
       supervisorId: '6', // Mauricio Valdés
       clima: 'Nubosidad matinal parcial, radiación moderada.'
     },
@@ -58,9 +53,6 @@ export default function Zonas({
       id: 'Sur',
       nombre: 'Zona Sur',
       region: 'Región del Maule, Ñuble y Biobío',
-      color: 'from-blue-600/20 to-indigo-600/10 border-blue-500/30',
-      textAccent: 'text-blue-400',
-      badgeAccent: 'bg-blue-500/10 text-blue-400 border-blue-500/20',
       supervisorId: '7', // Francisco Jara
       clima: 'Nublado con lloviznas intermitentes. Limpieza natural activa.'
     }
@@ -70,19 +62,19 @@ export default function Zonas({
   const getZoneMetrics = (zonaId: 'Norte' | 'Centro' | 'Sur') => {
     const plantasZona = plantas.filter((p) => p.zona === zonaId);
     const totalMwp = plantasZona.reduce((acc, p) => acc + p.mwp, 0);
-    
+
     // Nombres de plantas en esta zona
     const nombresPlantas = plantasZona.map((p) => p.id);
-    
+
     // OTs de plantas en esta zona
     const otsZona = ots.filter((o) => nombresPlantas.includes(o.plantaId));
-    
+
     const otsAbiertas = otsZona.filter((o) => o.estado !== 'Cerrada' && o.estado !== 'Finalizada').length;
     const hhConsumidas = otsZona.reduce((acc, o) => acc + o.hhReales, 0);
     const preventivosAtrasados = otsZona.filter(
       (o) => o.tipo === 'Preventiva' && o.estado === 'Nueva' && new Date(o.fechaLimite) < new Date('2026-07-06')
     ).length;
-    
+
     const correctivosCriticos = otsZona.filter(
       (o) => o.tipo === 'Correctiva' && o.prioridad === 'Crítica' && o.estado !== 'Cerrada'
     ).length;
@@ -98,7 +90,7 @@ export default function Zonas({
     if (preventivosAtrasados > 0) {
       alertas.push(`${preventivosAtrasados} Mantenimiento Preventivo atrasado.`);
     }
-    
+
     // Alerta de disponibilidad de planta
     const plantasDetenidas = plantasZona.filter((p) => p.estado === 'Fuera de Servicio' || p.estado === 'Limitada');
     if (plantasDetenidas.length > 0) {
@@ -107,7 +99,8 @@ export default function Zonas({
       });
     }
 
-    if (alertas.length === 0) {
+    const sinAlertas = alertas.length === 0;
+    if (sinAlertas) {
       alertas.push('Operación estable sin desvíos reportados.');
     }
 
@@ -120,169 +113,141 @@ export default function Zonas({
       correctivosCriticos,
       supervisor: supervisor ? supervisor.name : 'No Asignado',
       supervisorEmail: supervisor ? supervisor.email : '',
-      alertas
+      alertas,
+      sinAlertas,
     };
   };
 
   return (
     <div className="space-y-6">
-      {/* Cabecera del Módulo */}
-      <div className="bg-slate-900/40 border border-slate-800 p-5 rounded-2xl flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
-        <div>
-          <h2 className="text-lg font-bold text-white flex items-center gap-2">
-            <Map className="h-5 w-5 text-emerald-400" /> Zonas Operacionales O&M
-          </h2>
-          <p className="text-xs text-slate-500 mt-1">
-            Distribución de activos solares, personal y control de eventos georreferenciados.
-          </p>
-        </div>
-        
-        <div className="text-xs font-mono bg-slate-950/80 px-3 py-1.5 rounded-lg border border-slate-800 text-slate-400">
-          ZONAS ACTIVAS: <span className="text-emerald-400 font-bold">3 REGIONES</span>
-        </div>
-      </div>
+      <PageHeader titulo="Zonas Operacionales" migas={['Inicio', 'Zonas Operacionales']}>
+        <p className="text-sm text-ink-muted">
+          Distribución de plantas, personal y eventos de mantenimiento en las 3 zonas.
+        </p>
+      </PageHeader>
 
       {/* Grid de 3 Zonas Principales */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         {zonas.map((zona) => {
           const metrics = getZoneMetrics(zona.id as any);
-          const isCritical = metrics.correctivosCriticos > 0;
 
           return (
-            <div
+            <section
               key={zona.id}
-              className={`bg-slate-900/40 backdrop-blur-md rounded-2xl border ${zona.color} p-5 flex flex-col justify-between transition-all hover:translate-y-[-2px] shadow-xl relative overflow-hidden group`}
+              aria-label={zona.nombre}
+              className="bg-surface rounded-[var(--radius-card)] border border-line p-5 flex flex-col justify-between"
             >
-              {/* Elementos Estéticos Ambientales */}
-              <div className="absolute top-0 right-0 h-28 w-28 bg-gradient-to-br from-white/5 to-transparent rounded-full blur-2xl"></div>
-
               <div>
                 {/* Cabecera de la Zona */}
-                <div className="flex justify-between items-start mb-4">
-                  <div>
-                    <span className={`text-[10px] font-mono px-2 py-0.5 rounded ${zona.badgeAccent} uppercase tracking-wider`}>
-                      {zona.id}
-                    </span>
-                    <h3 className="text-lg font-bold text-white mt-1 group-hover:text-emerald-400 transition-colors">
-                      {zona.nombre}
-                    </h3>
-                  </div>
-                  <MapPin className={`h-5 w-5 ${zona.textAccent}`} />
+                <div className="flex justify-between items-start gap-3 mb-1">
+                  <h2 className="text-lg font-semibold text-ink">{zona.nombre}</h2>
+                  <MapPin className="h-5 w-5 text-ink-muted shrink-0" aria-hidden="true" />
                 </div>
 
-                <p className="text-[11px] text-slate-400 font-medium mb-3">
-                  {zona.region}
-                </p>
+                <p className="text-sm text-ink-muted mb-4">{zona.region}</p>
 
                 {/* Supervisor de la Zona */}
-                <div className="bg-slate-950/80 rounded-xl p-3 border border-slate-800/60 mb-4 flex items-center gap-3">
-                  <div className="h-8 w-8 rounded-full bg-slate-900 flex items-center justify-center border border-slate-800">
-                    <User className="h-4 w-4 text-slate-400" />
+                <div className="bg-surface-raised rounded-[var(--radius-control)] p-3 border border-line mb-4 flex items-center gap-3">
+                  <div className="h-9 w-9 rounded-full bg-surface flex items-center justify-center border border-line shrink-0">
+                    <User className="h-4 w-4 text-ink-muted" aria-hidden="true" />
                   </div>
-                  <div>
-                    <div className="text-[10px] text-slate-500 font-mono flex items-center gap-1">
-                      <Award className="h-3 w-3 text-emerald-400" /> SUPERVISOR RESPONSABLE
-                    </div>
-                    <div className="text-xs font-bold text-white">{metrics.supervisor}</div>
-                    <div className="text-[10px] text-slate-500 font-mono truncate">{metrics.supervisorEmail}</div>
+                  <div className="min-w-0">
+                    <div className="text-xs font-medium text-ink-muted">Supervisor responsable</div>
+                    <div className="text-sm font-semibold text-ink">{metrics.supervisor}</div>
+                    {metrics.supervisorEmail && (
+                      <div className="text-xs text-ink-muted truncate">{metrics.supervisorEmail}</div>
+                    )}
                   </div>
                 </div>
 
                 {/* KPIs de la Zona */}
-                <div className="grid grid-cols-2 gap-3 mb-4 pt-3 border-t border-slate-950">
-                  <div className="bg-slate-950/30 p-2.5 rounded-lg border border-slate-800/40">
-                    <div className="text-[10px] text-slate-500 font-mono flex items-center gap-1">
-                      <Zap className="h-3.5 w-3.5 text-emerald-400" /> POTENCIA MWP
-                    </div>
-                    <div className="text-sm font-bold text-slate-200 font-mono mt-1">{metrics.mwp} MWp</div>
-                    <div className="text-[9px] text-slate-500 font-mono">{metrics.plantas.length} Plantas</div>
+                <dl className="grid grid-cols-2 gap-3 mb-4">
+                  <div className="bg-surface-raised p-3 rounded-[var(--radius-control)] border border-line">
+                    <dt className="text-xs font-medium text-ink-muted flex items-center gap-1.5">
+                      <Zap className="h-3.5 w-3.5" aria-hidden="true" /> Potencia
+                    </dt>
+                    <dd className="text-base font-semibold text-ink mt-1 tabular-nums">{metrics.mwp} MWp</dd>
+                    <dd className="text-xs text-ink-muted">{metrics.plantas.length} plantas</dd>
                   </div>
 
-                  <div className="bg-slate-950/30 p-2.5 rounded-lg border border-slate-800/40">
-                    <div className="text-[10px] text-slate-500 font-mono flex items-center gap-1">
-                      <Hammer className="h-3.5 w-3.5 text-sky-400" /> OTs EN CURSO
-                    </div>
-                    <div className="text-sm font-bold text-slate-200 font-mono mt-1">{metrics.otsAbiertas} Abiertas</div>
-                    <div className="text-[9px] text-slate-500 font-mono">{metrics.hhConsumidas} HH Consumidas</div>
-                  </div>
-                </div>
-
-                {/* Sub-KPIs de mantenimiento */}
-                <div className="grid grid-cols-2 gap-3 mb-4">
-                  <div className="bg-slate-950/30 p-2.5 rounded-lg border border-slate-800/40">
-                    <div className="text-[10px] text-slate-500 font-mono flex items-center gap-1">
-                      <Clock className="h-3.5 w-3.5 text-amber-500" /> PREV. PENDIENTES
-                    </div>
-                    <div className={`text-sm font-bold font-mono mt-1 ${metrics.preventivosAtrasados > 0 ? 'text-amber-400' : 'text-slate-300'}`}>
-                      {metrics.preventivosAtrasados} Atrasados
-                    </div>
+                  <div className="bg-surface-raised p-3 rounded-[var(--radius-control)] border border-line">
+                    <dt className="text-xs font-medium text-ink-muted flex items-center gap-1.5">
+                      <Hammer className="h-3.5 w-3.5" aria-hidden="true" /> OTs en curso
+                    </dt>
+                    <dd className="text-base font-semibold text-ink mt-1 tabular-nums">{metrics.otsAbiertas} abiertas</dd>
+                    <dd className="text-xs text-ink-muted tabular-nums">{metrics.hhConsumidas} HH registradas</dd>
                   </div>
 
-                  <div className="bg-slate-950/30 p-2.5 rounded-lg border border-slate-800/40">
-                    <div className="text-[10px] text-slate-500 font-mono flex items-center gap-1">
-                      <ShieldAlert className="h-3.5 w-3.5 text-rose-400" /> CORR. CRÍTICOS
-                    </div>
-                    <div className={`text-sm font-bold font-mono mt-1 ${metrics.correctivosCriticos > 0 ? 'text-rose-400 animate-pulse' : 'text-slate-300'}`}>
-                      {metrics.correctivosCriticos} Críticos
-                    </div>
+                  <div className="bg-surface-raised p-3 rounded-[var(--radius-control)] border border-line">
+                    <dt className="text-xs font-medium text-ink-muted flex items-center gap-1.5">
+                      <Clock className="h-3.5 w-3.5" aria-hidden="true" /> Preventivos atrasados
+                    </dt>
+                    <dd className={`text-base font-semibold mt-1 tabular-nums ${metrics.preventivosAtrasados > 0 ? 'text-warn' : 'text-ink'}`}>
+                      {metrics.preventivosAtrasados}
+                    </dd>
                   </div>
-                </div>
 
-                {/* Caja de Alertas y Mensajería */}
-                <div className="mt-4 pt-3 border-t border-slate-950">
-                  <div className="text-[10px] font-mono text-slate-500 uppercase tracking-wider mb-2 flex items-center gap-1.5">
-                    <AlertOctagon className="h-3.5 w-3.5 text-rose-500" /> Alertas Operativas de Zona
+                  <div className="bg-surface-raised p-3 rounded-[var(--radius-control)] border border-line">
+                    <dt className="text-xs font-medium text-ink-muted flex items-center gap-1.5">
+                      <ShieldAlert className="h-3.5 w-3.5" aria-hidden="true" /> Correctivos críticos
+                    </dt>
+                    <dd className={`text-base font-semibold mt-1 tabular-nums ${metrics.correctivosCriticos > 0 ? 'text-danger' : 'text-ink'}`}>
+                      {metrics.correctivosCriticos}
+                    </dd>
                   </div>
-                  
-                  <div className="bg-slate-950/90 rounded-lg p-2.5 border border-slate-900 font-mono text-[10px] space-y-1.5 max-h-[85px] overflow-y-auto">
+                </dl>
+
+                {/* Alertas de la zona */}
+                <div className="pt-4 border-t border-line">
+                  <h3 className="text-xs font-medium text-ink-muted mb-2 flex items-center gap-1.5">
+                    <AlertOctagon className={`h-3.5 w-3.5 ${metrics.sinAlertas ? '' : 'text-danger'}`} aria-hidden="true" />
+                    Alertas de la zona
+                  </h3>
+                  <ul className="space-y-1.5 max-h-28 overflow-y-auto text-sm">
                     {metrics.alertas.map((alerta, idx) => (
-                      <div key={idx} className="flex items-start gap-1 text-slate-400 leading-normal">
-                        <span className="text-emerald-500">•</span>
+                      <li key={idx} className={`flex items-start gap-2 ${metrics.sinAlertas ? 'text-ink-muted' : 'text-ink'}`}>
+                        <span
+                          aria-hidden="true"
+                          className={`mt-2 h-1.5 w-1.5 shrink-0 rounded-full ${metrics.sinAlertas ? 'bg-ok' : 'bg-warn'}`}
+                        />
                         <span>{alerta}</span>
-                      </div>
+                      </li>
                     ))}
-                  </div>
+                  </ul>
                 </div>
               </div>
 
-              {/* Botón de Acción a Filtro */}
-              <div className="mt-5 flex gap-2">
-                <button
-                  onClick={() => onNavigate('Plantas', { zona: zona.id })}
-                  className="flex-1 bg-slate-950 hover:bg-slate-900 border border-slate-800 text-[10px] text-slate-400 hover:text-white font-mono py-2 rounded-lg transition-colors flex items-center justify-center gap-1"
-                >
-                  Ver Plantas <ArrowRight className="h-3 w-3" />
-                </button>
-                <button
-                  onClick={() => onNavigate('OTs', { zona: zona.id })}
-                  className="flex-1 bg-slate-950 hover:bg-slate-900 border border-slate-800 text-[10px] text-slate-400 hover:text-white font-mono py-2 rounded-lg transition-colors flex items-center justify-center gap-1"
-                >
-                  Filtrar OTs <ArrowRight className="h-3 w-3" />
-                </button>
+              {/* Acciones */}
+              <div className="mt-5 grid grid-cols-2 gap-2">
+                <Button size="sm" onClick={() => onNavigate('Plantas', { zona: zona.id })}>
+                  Ver plantas <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                </Button>
+                <Button size="sm" onClick={() => onNavigate('OTs', { zona: zona.id })}>
+                  Ver OTs <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                </Button>
               </div>
-            </div>
+            </section>
           );
         })}
       </div>
 
-      {/* Clima Operacional e Informe Logístico */}
-      <div className="bg-slate-900/20 border border-slate-800 rounded-2xl p-5">
-        <h3 className="text-xs font-bold text-white mb-3">📡 Análisis Ambiental y Restricciones Climáticas</h3>
+      {/* Condiciones climáticas */}
+      <section aria-labelledby="zonas-clima" className="bg-surface border border-line rounded-[var(--radius-card)] p-5">
+        <h2 id="zonas-clima" className="text-base font-semibold text-ink mb-4 flex items-center gap-2">
+          <CloudSun className="h-4 w-4 text-ink-muted" aria-hidden="true" /> Condiciones climáticas de cada zona
+        </h2>
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-          {zonas.map((z) => {
-            const metrics = getZoneMetrics(z.id as any);
-            return (
-              <div key={z.id} className="bg-slate-950/40 border border-slate-800/60 rounded-xl p-3 flex gap-2">
-                <div className="h-2 w-2 rounded-full bg-emerald-500 mt-1.5 shrink-0"></div>
-                <div>
-                  <h4 className="text-xs font-bold text-slate-200">{z.nombre}</h4>
-                  <p className="text-[11px] text-slate-500 font-mono mt-0.5">{z.clima}</p>
-                </div>
+          {zonas.map((z) => (
+            <div key={z.id} className="bg-surface-raised border border-line rounded-[var(--radius-control)] p-3">
+              <div className="flex items-center gap-2">
+                <h3 className="text-sm font-semibold text-ink">{z.nombre}</h3>
+                <Badge tono="neutral">Referencial</Badge>
               </div>
-            );
-          })}
+              <p className="text-sm text-ink-muted mt-1">{z.clima}</p>
+            </div>
+          ))}
         </div>
-      </div>
+      </section>
     </div>
   );
 }
