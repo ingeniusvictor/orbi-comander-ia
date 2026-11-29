@@ -152,6 +152,16 @@ export default function DataGrid<T>({
   const [pagina, setPagina] = useState(0);
   const [menuCols, setMenuCols] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
+  // Ancho visible de la tabla: el detalle desplegado se ajusta a él y no queda corrido si la tabla es más ancha
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const [anchoVisible, setAnchoVisible] = useState<number | null>(null);
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(() => setAnchoVisible(el.clientWidth));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
 
   const visibles = columns.filter(c => !ocultas.includes(c.id));
   const filtradas = useMemo(() => aplicarGrid(rows, columns, filtros, orden), [rows, columns, filtros, orden]);
@@ -240,7 +250,7 @@ export default function DataGrid<T>({
         </div>
       )}
 
-      <div className="overflow-x-auto rounded-[var(--radius-card)] border border-line bg-surface">
+      <div ref={scrollRef} className="overflow-x-auto rounded-[var(--radius-card)] border border-line bg-surface">
         <table className="w-full table-fixed border-collapse text-sm" style={{ minWidth: anchoMinimo }}>
           <caption className="sr-only">{caption}</caption>
           <colgroup>
@@ -362,7 +372,9 @@ export default function DataGrid<T>({
                   </tr>
                   {abierta && (
                     <tr data-expandida="1" className="border-b border-line bg-surface-raised/60">
-                      <td colSpan={columnasTotales} className="px-4 py-4">{renderExpandida!(r)}</td>
+                      <td colSpan={columnasTotales} className="py-4">
+                        <div className="sticky left-0 px-4" style={anchoVisible ? { width: anchoVisible } : undefined}>{renderExpandida!(r)}</div>
+                      </td>
                     </tr>
                   )}
                 </React.Fragment>

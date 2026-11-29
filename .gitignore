@@ -17,3 +17,4 @@ test-results/
 
 # Capturas de trabajo del rediseño (las reducidas van en docs/auditoria-ux/r2/)
 docs/auditoria-ux/r2-*/
+docs/ejemplos/*.pdf

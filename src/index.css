@@ -478,3 +478,15 @@
 ::-webkit-scrollbar-thumb:hover {
   background: var(--color-slate-600);
 }
+
+/* Informe de OT (InformeOT.tsx): al imprimir solo aparece el informe, en A4 con número de página */
+@media print {
+  body.con-informe-ot > *:not(#informe-ot) { display: none !important; }
+  body.con-informe-ot { background: #fff !important; }
+  #informe-ot { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  @page {
+    size: A4;
+    margin: 12mm 12mm 14mm;
+    @bottom-right { content: "Página " counter(page) " de " counter(pages); font-size: 8pt; color: #64748b; }
+  }
+}

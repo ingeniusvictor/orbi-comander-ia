@@ -10,7 +10,7 @@
  *   firmas y validaciones según rol, y evidencias que deben apuntar a un archivo real.
  */
 import type { OT, OTEstado, RoleType } from '../src/types';
-import { transitionOT, softwrenchCodeOf, estadoInicial, ROLES_CREACION } from '../src/domain/otStateMachine';
+import { transitionOT, softwrenchCodeOf, estadoInicial, ROLES_CREACION, ROLES_REVISION_QA } from '../src/domain/otStateMachine';
 import { validateLaborLine, totalLaborHours, type LaborLine } from '../src/domain/cmms';
 import { buildFollowUpOT, canCreateFollowUpFrom, validateFollowUpInput } from '../src/domain/seguimiento';
 import { ROLES_COBRO } from '../src/domain/aprobacion';
@@ -84,10 +84,13 @@ const APPROVAL_SIGNERS: Record<string, RoleType[]> = {
   supervisor: ['SUPERVISOR_TERRENO', 'COORDINADOR_OM', 'JEFE_OM', 'SUPER_ADMIN_ORBI'],
   hse: ['HSE', 'JEFE_OM', 'SUPER_ADMIN_ORBI'],
   calidad: ['CALIDAD', 'JEFE_OM', 'SUPER_ADMIN_ORBI'],
+  // 17G: quien completa una OT en "Revisión QA" (supervisión, coordinación o analista)
+  revisionqa: ROLES_REVISION_QA,
 };
 
 function approvalKind(rol: string): string | null {
-  const r = rol.toLowerCase().replace(/[^a-z]/g, '');
+  const r = rol.normalize('NFD').toLowerCase().replace(/[^a-z]/g, '');
+  if (r === 'revisionqa') return 'revisionqa';
   if (r.includes('jefe')) return 'jefeom';
   if (r.includes('coordinador')) return 'coordinador';
   if (r.includes('supervisor')) return 'supervisor';

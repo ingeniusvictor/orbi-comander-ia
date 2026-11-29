@@ -7,6 +7,7 @@
  * dejándola "Por asignar" para el supervisor), rechazan con motivo o marcan el trabajo como cobrable.
  * El servidor vuelve a validar todo. "Revisar" despliega las acciones bajo la fila.
  */
+import { nombresDelEquipo } from '../data/equipoStore';
 import React, { useMemo, useState } from 'react';
 import { Check, X, Receipt, Radio, ExternalLink } from 'lucide-react';
 import type { OT, OrganigramaNode, RoleType } from '../types';
@@ -46,12 +47,16 @@ export function origenTexto(ot: OT): string {
 
 /** Técnicos e ingenieros del organigrama (su cargo es texto libre) más quienes ya tienen OTs asignadas. */
 export function listaTecnicos(organigrama: OrganigramaNode[], ots: OT[]): string[] {
-  const nombres = new Set<string>();
+  // Primero quienes tienen cuenta en ORBI (pueden recibir la OT); después el organigrama de referencia
+  const usuarios = nombresDelEquipo(['TECNICO_OM', 'INGENIERO_OM']).sort((a, b) => a.localeCompare(b, 'es'));
+  const otros = new Set<string>();
   for (const n of organigrama) {
-    if (n.activo !== false && (n.role === 'TECNICO_OM' || n.role === 'INGENIERO_OM' || /t[eé]cnico|ingeniero/i.test(String(n.role)))) nombres.add(n.name);
+    if (n.activo !== false && (n.role === 'TECNICO_OM' || n.role === 'INGENIERO_OM' || /t[eé]cnico|ingeniero/i.test(String(n.role)))) otros.add(n.name);
   }
-  for (const o of ots) if (o.responsable?.trim()) nombres.add(o.responsable.trim());
-  return [...nombres].sort((a, b) => a.localeCompare(b, 'es'));
+  for (const o of ots) if (o.responsable?.trim()) otros.add(o.responsable.trim());
+  const yaListados = new Set(usuarios);
+  const resto = [...otros].filter(n => n && !n.startsWith('(') && n !== 'Por definir' && !yaListados.has(n)).sort((a, b) => a.localeCompare(b, 'es'));
+  return [...usuarios, ...resto];
 }
 
 export default function BandejaAprobacion({ ots, organigrama, userRole, activeUserName, onUpdate, onAbrir }: Props) {

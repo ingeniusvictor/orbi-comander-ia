@@ -20,7 +20,9 @@
     "capturas:dev": "playwright test -c playwright.capturas-dev.config.ts",
     "user:prod": "node dist/cli.cjs",
     "serve:prod": "node -e \"process.env.NODE_ENV='production';require('./dist/server.cjs')\"",
-    "e2e": "npm run build && playwright test"
+    "e2e": "npm run build && playwright test",
+    "demo:preparar": "tsx scripts/prepararDemo.ts",
+    "demo": "tsx scripts/demo.ts"
   },
   "dependencies": {
     "@fontsource-variable/inter": "^5.2.8",

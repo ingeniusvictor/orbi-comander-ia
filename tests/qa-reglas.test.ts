@@ -207,3 +207,21 @@ test('aprobación: solo jefatura devuelve una OT a "Por aprobar" (ni el técnico
   }
   assert.equal(transitionOT(makeOT({ estado: 'Programada' }), 'Nueva', { usuario: 'Felipe Soto', rol: 'JEFE_OM' }).ok, true);
 });
+
+test('17G: completar desde la bandeja "Por revisar" (camino del cliente) acepta la firma "Revisión QA" del analista', async () => {
+  const { completarOT } = await import('../src/domain/cierre');
+  const enQA = makeOT({ codigo: 'OT-QA-BANDEJA', tipo: 'Preventiva', estado: 'Revisión QA', motivoQA: 'Revisar aislamiento', avance: 100 } as Partial<OT>);
+  const s0: StoredOT = { ot: enQA, version: 3, fieldVersions: {} };
+  for (const [rol, nombre, esperado] of [['ANALISTA_OM', 'Analista', true], ['COORDINADOR_OM', 'Coord', true], ['CENTRO_CONTROL', 'CC', false]] as const) {
+    const r = completarOT(enQA, { usuario: nombre, rol });
+    if (!r.ok) { assert.equal(esperado, false, `${rol}: ${(r as { error: string }).error}`); continue; }
+    // El cliente envía los campos cambiados y la transición (igual que queueOTChanges)
+    const changes: Record<string, unknown> = {};
+    for (const k of Object.keys(r.ot) as (keyof OT)[]) {
+      if (k === 'estado' || k === 'lifecycleHistory') continue;
+      if (JSON.stringify(r.ot[k]) !== JSON.stringify(enQA[k])) changes[k] = r.ot[k];
+    }
+    const res = applyOTPatch(s0, { baseVersion: 3, changes, transition: { to: 'Completada' } }, { displayName: nombre, role: rol }, () => true);
+    assert.equal(res.ok, esperado, `${rol}: ${res.ok ? 'aceptado' : (res as { error: string }).error}`);
+  }
+});

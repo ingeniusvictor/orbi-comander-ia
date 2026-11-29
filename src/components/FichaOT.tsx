@@ -22,6 +22,7 @@ import type { OT, OTEstado, PTW, Planta, RoleType } from '../types';
 import { transitionOT, nextEstados, softwrenchCodeOf, closureBlockers, esCompletada, esRevisionQA, esTerminadaEnTerreno, rolesQueRevisan, ROLES_REVISION } from '../domain/otStateMachine';
 import { completarOT, devolverATerreno, pasarARevisionQA, etapaRevision, ETAPAS_REVISION } from '../domain/cierre';
 import HallazgoSeguimiento from './HallazgoSeguimiento';
+import InformeOT from './InformeOT';
 import { requiresFailureCode } from '../domain/cmms';
 import { followUpsOf } from '../domain/seguimiento';
 import { ROLES_COBRO } from '../domain/aprobacion';
@@ -296,6 +297,8 @@ export default function FichaOT({
   };
 
   const reporte = useMemo(() => reporteCierre(draft, planta?.zona), [draft, planta?.zona]);
+  const [informe, setInforme] = useState(false);
+
   const copiarReporte = () => {
     navigator.clipboard?.writeText(reporte).then(() => notify('Reporte de cierre copiado.'), () => notify('No se pudo copiar el reporte.'));
   };
@@ -343,6 +346,7 @@ export default function FichaOT({
 
   return (
     <div id="panel-editor-ot" className="space-y-5">
+      {informe && <InformeOT ot={draft} plantas={plantas} permisos={permisos} generadoPor={activeUserName} onClose={() => setInforme(false)} />}
       <PageHeader
         titulo="Editar OT"
         migas={['Órdenes de trabajo', 'Lista', draft.codigo]}
@@ -358,7 +362,7 @@ export default function FichaOT({
               Siguiente <ChevronRight className="h-4 w-4" aria-hidden="true" />
             </Button>
             <span className="mx-1 h-6 w-px bg-line" aria-hidden="true" />
-            <Button variant="ghost" icon={<Printer />} onClick={() => window.print()}>Imprimir</Button>
+            <Button variant="ghost" icon={<Printer />} onClick={() => setInforme(true)}>Imprimir / PDF</Button>
             <Button variant="ghost" icon={<Copy />} onClick={copiarReporte}>Copiar reporte</Button>
             <div className="ml-auto flex items-center gap-3">
               {sucio && <span className="text-sm text-warn" role="status">Cambios sin guardar</span>}

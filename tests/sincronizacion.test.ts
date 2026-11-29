@@ -6,7 +6,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { OT } from '../src/types';
 import { applyOTPatch, type StoredOT } from '../server/otSync';
-import { rebasarSiguientes } from '../src/data/outboxRules';
+import { rebasarSiguientes, encolarCambio } from '../src/data/outboxRules';
 
 const tecnico = { displayName: 'Víctor León', role: 'TECNICO_OM' as const };
 const base: StoredOT = {
@@ -51,4 +51,27 @@ test('el rebase solo toca los cambios pendientes de esa misma OT', () => {
   assert.deepEqual(cola.map(o => o.baseVersion), [5, 3, undefined, 9]);
   rebasarSiguientes(cola, 'OT-1', undefined);
   assert.equal(cola[3].baseVersion, 9, 'sin versión no cambia nada');
+});
+
+test('cola sin señal: muchas fotos en la misma OT quedan en un solo cambio pendiente', () => {
+  type Op = { kind: string; codigo: string; baseVersion: number; changes: Record<string, unknown>; transition?: { to: string } };
+  const cola: Op[] = [];
+  let pack: unknown[] = [];
+  for (let i = 0; i < 300; i++) {
+    pack = [...pack, { evidenceId: `EV-${i}` }];
+    encolarCambio(cola, { kind: 'patch', codigo: 'OT-A', baseVersion: 4, changes: { evidencePack: pack } }, false);
+  }
+  assert.equal(cola.length, 1);
+  assert.equal((cola[0].changes.evidencePack as unknown[]).length, 300);
+  // Un cambio de estado no se junta (debe viajar con su orden); otra OT tampoco
+  encolarCambio(cola, { kind: 'patch', codigo: 'OT-A', baseVersion: 4, changes: { avance: 100 }, transition: { to: 'Por revisar' } }, false);
+  encolarCambio(cola, { kind: 'patch', codigo: 'OT-B', baseVersion: 1, changes: { observaciones: 'x' } }, false);
+  assert.equal(cola.length, 3);
+  // El cambio que se está enviando no se modifica
+  const enVuelo: Op[] = [{ kind: 'patch', codigo: 'OT-C', baseVersion: 2, changes: { a: 1 } }];
+  encolarCambio(enVuelo, { kind: 'patch', codigo: 'OT-C', baseVersion: 2, changes: { b: 2 } }, true);
+  assert.equal(enVuelo.length, 2);
+  // Con otra versión de base no se junta (evita falsos conflictos)
+  encolarCambio(enVuelo, { kind: 'patch', codigo: 'OT-C', baseVersion: 3, changes: { c: 3 } }, true);
+  assert.equal(enVuelo.length, 3);
 });

@@ -11,7 +11,7 @@
  */
 import type { OT, OTEstado } from '../types';
 import { setCollectionWriteListener, notifyStorageError } from './storage';
-import { reintentoTrasRechazo, esRechazoTransitorio, rebasarSiguientes } from './outboxRules';
+import { reintentoTrasRechazo, esRechazoTransitorio, rebasarSiguientes, encolarCambio } from './outboxRules';
 import { queuePhoto, listQueuedPhotos, removeQueuedPhoto, replacePlaceholders, LOCAL_ID_PREFIX, rememberResolvedPhotos, resolvePlaceholders, stripDeadPhotoRefs, clearPhotoQueue } from './photoQueue';
 
 export const SYNC_EVENTS = {
@@ -410,7 +410,7 @@ export function queueOTChanges(prev: OT[], nextRaw: OT[]): void {
       transition = { to: ot.estado, comentario: last?.estadoNuevo === ot.estado ? last.comentario : undefined };
     }
     if (Object.keys(changes).length === 0 && !transition) continue;
-    outbox.push({ kind: 'patch', codigo: ot.codigo, baseVersion: ot._version, changes: changes as Partial<OT>, transition });
+    encolarCambio(outbox, { kind: 'patch', codigo: ot.codigo, baseVersion: ot._version, changes: changes as Partial<OT>, transition }, processing);
   }
   writeJson(OUTBOX_KEY, outbox);
   emitPending();

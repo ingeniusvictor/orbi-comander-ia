@@ -2,6 +2,7 @@
  * Programación (ORBI Workspace): vistas del calendario, lista, conflictos y formulario de programación.
  * Solo usa tokens de color (claro y oscuro). Las fechas salen de `fechaInicio` de cada OT.
  */
+import { nombresDelEquipo } from '../data/equipoStore';
 import React, { useState } from 'react';
 import { AlertTriangle, CheckCircle2, ChevronRight, X } from 'lucide-react';
 import { OT, Planta, OTEstado } from '../types';
@@ -482,9 +483,9 @@ function ScheduleModalBody({
 
   const zona = plantas.find(p => p.id === ot.plantaId || p.name === ot.plantaNombre)?.zona;
 
-  const supervisores = [...new Set(['Alejandro Rojas', 'Mauricio Valdés', 'Francisco Jara', ...(ot.supervisor ? [ot.supervisor] : [])])];
+  const supervisores = [...new Set([...nombresDelEquipo(['SUPERVISOR_TERRENO']), 'Alejandro Rojas', 'Mauricio Valdés', 'Francisco Jara', ...(ot.supervisor ? [ot.supervisor] : [])])];
   // Técnicos de referencia más quienes ya tienen OTs asignadas (usuarios reales del piloto)
-  const tecnicos = [...new Set(['Cristián Barraza', 'Eduardo Carvallo', 'Daniel Godoy', 'Yasmín Castro', 'Beatriz Loyola', 'Héctor Mellado',
+  const tecnicos = [...new Set([...nombresDelEquipo(['TECNICO_OM', 'INGENIERO_OM']), 'Cristián Barraza', 'Eduardo Carvallo', 'Daniel Godoy', 'Yasmín Castro', 'Beatriz Loyola', 'Héctor Mellado',
     ...ots.map(o => o.responsable?.trim()).filter((n): n is string => Boolean(n) && n !== 'Por definir')])].sort((a, b) => a.localeCompare(b, 'es'));
   const motivos = [
     'Clima / Condiciones Atmosféricas',

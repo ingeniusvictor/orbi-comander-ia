@@ -95,9 +95,12 @@ async function startServer() {
   // 17D: alarmas de VCOM → correctivos (solo si el portal O&M está configurado)
   if (programarAlarmas(db)) console.log('[ORBI] Revisión de alarmas VCOM activada.');
 
-  // JSON global de 256 kb; las colecciones compartidas tienen su propio límite (2 MB)
+  // JSON global de 256 kb; las OTs 4 MB; las colecciones compartidas tienen su propio límite (2 MB)
   const jsonParser = express.json({ limit: '256kb' });
-  app.use((req, res, next) => (req.path.startsWith('/api/collections/') ? next() : jsonParser(req, res, next)));
+  // Una OT anual puede llevar miles de fotos: su lista de evidencias viaja completa en cada cambio (~0,4 kB por foto)
+  const otParser = express.json({ limit: '4mb' });
+  app.use((req, res, next) => (req.path.startsWith('/api/collections/') ? next()
+    : req.path.startsWith('/api/ots') ? otParser(req, res, next) : jsonParser(req, res, next)));
   app.use(sessionMiddleware(db));
 
   // Cabeceras básicas de seguridad HTTP

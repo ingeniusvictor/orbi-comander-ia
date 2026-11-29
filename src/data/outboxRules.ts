@@ -49,3 +49,26 @@ export function rebasarSiguientes(cola: { kind: string; codigo: string; baseVers
     if (o.codigo === codigo && o.kind === 'patch') o.baseVersion = version;
   }
 }
+
+/**
+ * Agrega un cambio a la cola. Si el último cambio pendiente de la misma OT aún no se envía, se basa en
+ * la misma versión y el nuevo no cambia el estado, se juntan en uno (los valores nuevos mandan).
+ * Así, 300 fotos tomadas sin señal en una OT anual no dejan 300 copias de la lista de evidencias
+ * guardadas en el teléfono (llenaban el almacenamiento del navegador).
+ * `primeroEnVuelo`: el primer elemento de la cola se está enviando y no se puede modificar.
+ */
+export function encolarCambio<T extends { kind: string; codigo: string }>(cola: T[], op: T, primeroEnVuelo: boolean): void {
+  if (op.kind === 'patch' && !(op as unknown as PatchOp).transition) {
+    const nuevo = op as unknown as PatchOp;
+    for (let i = cola.length - 1; i >= 0; i--) {
+      if (cola[i].codigo !== op.codigo) continue;
+      const previo = cola[i] as unknown as PatchOp;
+      if (cola[i].kind === 'patch' && !(i === 0 && primeroEnVuelo) && previo.baseVersion === nuevo.baseVersion) {
+        previo.changes = { ...previo.changes, ...nuevo.changes };
+        return;
+      }
+      break;
+    }
+  }
+  cola.push(op);
+}

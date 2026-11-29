@@ -977,7 +977,8 @@ export default function VistaTerreno({
 
     const updatedOT: OT = {
       ...selectedOt,
-      hhReales: tempHhReales,
+      // Con líneas de HH el total lo calcula el servidor: no se envía (evita un falso conflicto)
+      hhReales: (selectedOt.laborLines?.length ?? 0) > 0 ? selectedOt.hhReales : tempHhReales,
       diagnosticoFinalTerreno: tempDiagnosticoFinal,
       accionRealizadaTerreno: tempAccionRealizada,
       repuestosRequeridas: tempSparesUsed.map(s => `${s.nombre} (x${s.cantidad})`),

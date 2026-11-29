@@ -96,6 +96,7 @@ import {
   resetLocalDataIfUserChanged, clearOTCache,
 } from './data/serverSync';
 import { warmPreviews, replacePlaceholders } from './data/photoQueue';
+import { actualizarEquipo } from './data/equipoStore';
 
 // 17A UX P2: cada módulo se descarga cuando se abre (el técnico ya no baja los 22 módulos al entrar)
 const HomeEjecutivo = lazy(() => import('./components/HomeEjecutivo'));
@@ -276,7 +277,7 @@ export default function App() {
       setUserName(info.user.displayName);
       initOutbox();
       void warmPreviews().then(refreshQueuedPhotoCount);
-      await bootstrapCollections();
+      await Promise.all([bootstrapCollections(), actualizarEquipo()]);
       loadLocalCollections();
       const serverOts = await fetchOTs();
       // Las OTs con cambios aún sin enviar conservan la versión local

@@ -18,6 +18,15 @@
         "serve:prod"
       ],
       "port": 3000
+    },
+    {
+      "name": "orbi-demo",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": [
+        "run",
+        "demo"
+      ],
+      "port": 3000
     }
   ]
 }

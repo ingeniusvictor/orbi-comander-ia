@@ -1,66 +1,160 @@
-# Guía Ejecutiva de Demostración para Gerencia — ORBI O&M Work Center
+# Guion de demostración para jefatura — ORBI O&M Work Center
 
-Esta guía está diseñada para conducir una demostración fluida, segura y de alto impacto de **12 minutos** frente a Gerencia General, Operaciones y Jefatura O&M.
+Demostración de **20 a 25 minutos** del flujo real de órdenes de trabajo (OT): se crean OTs en vivo, llegan al técnico o al ingeniero, se ejecutan desde el teléfono o el notebook, vuelven a revisión y el jefe de terreno ve todo el recorrido.
 
----
-
-## 1. Preparación Previa (2 minutos antes de la reunión)
-
-1. **Verificar estado del servidor:**
-   - Ejecuta `npm run dev` (o `npm start` tras `npm run build`).
-   - Comprueba en tu navegador o terminal que `http://localhost:3000/api/health` responde `"status": "ok"`.
-   - **Nota de contingencia:** No necesitas conexión externa obligatoria. Si `GEMINI_API_KEY` no está activa o falla la red de sala, **Foton Prime IA** conmuta automáticamente a su motor ejecutivo local con métricas reales de la cartera.
-
-2. **Restaurar datos limpios de demostración:**
-   - Ingresa a `http://localhost:3000` con rol **Jefe O&M** (`Felipe Soto`).
-   - Ve al módulo **Demo Readiness Center** (o **Executive Demo Hub**) y pulsa **Reset Demo Data** para asegurar que los casos de Cantillana (`26-29221` y `OT-26-29222`) estén en su estado inicial.
+El flujo completo está explicado para la operación en [FLUJO_OT.md](FLUJO_OT.md).
 
 ---
 
-## 2. Guion Cronológico de Presentación (12 Minutos)
+## 1. Preparación (el día anterior y 15 minutos antes)
 
-### Hito 1 — Visión Estratégica y Control Ejecutivo (`2.0 min`)
-- **Vista:** `Home Ejecutivo` (Rol: **Jefe O&M** o **Gerencia**).
-- **Qué mostrar:**
-  - Consola unificada con disponibilidad de cartera fotovoltaica, cumplimiento de SLA, estado de flota y alertas críticas en tiempo real.
-  - Cambio instantáneo de identidad en el selector superior de roles para demostrar gobernanza por perfil (12 roles RBAC).
-- **Mensaje clave:**
-  > *«ORBI elimina las planillas Excel desconectadas y los reportes por WhatsApp: unifica planificación, ejecución en terreno, seguridad HSE e informes ejecutivos en una sola plataforma.»*
+### Base de demostración
 
-### Hito 2 — Experiencia Móvil Cero Burocracia para Terreno (`2.5 min`)
-- **Vista:** Cambiar rol a **Técnico de Terreno (`TECNICO_OM`)** → `Vista Terreno (Mi Agenda)`.
-- **Caso demo:** **OT `26-29221` — PM Anual Inversores Sungrow SG250 (Planta Solar Cantillana)**.
-- **Qué mostrar:**
-  - Interfaz móvil limpia: el técnico ve únicamente sus tareas asignadas del día, checklist técnico guiado y captura fotográfica estructurada (*Antes / Durante / Después* en Modo Limpieza).
-- **Mensaje clave:**
-  > *«El técnico en planta no pierde tiempo armando informes: ejecuta su checklist, registra evidencias y descuenta repuestos desde el terreno.»*
+La demo usa una base propia (`data/demo`), separada de la base del piloto. Contiene el catastro de plantas, los activos y planes de Cantillana, el inventario de repuestos y un usuario por rol. **No trae OTs antiguas:** todo lo que se vea se crea durante la demo (salvo la inspección mensual de Cantillana, que el plan preventivo genera solo).
 
-### Hito 3 — Planificación Inteligente y Prevención de Sobrecarga (`2.5 min`)
-- **Vista:** Volver a **Jefe O&M** o **Supervisor Terreno** → `ORBI Workspace` (`Scheduler IA` y `Resource Planner`).
-- **Qué mostrar:**
-  - Bandeja de OTs sin programar (*Triage Inbox*), asignación visual en calendario y **Detector de Conflictos** (alerta automática por sobrecarga `>12h/día` o `>45h/semana` y colisiones geográficas).
-- **Mensaje clave:**
-  > *«Antes de despachar una camioneta a planta, el sistema valida disponibilidad, fatiga laboral y cumplimiento de permisos.»*
+```powershell
+npm run demo:preparar -- --reiniciar
+```
 
-### Hito 4 — Seguridad Operacional (PTW / LOTO) e Inventario Geocercado (`2.5 min`)
-- **Vista:** `PTW Center` e `Inventario O&M`.
-- **Caso demo:** **OT `OT-26-29222` — Correctiva Inversor Central C2 Cantillana**.
-- **Qué mostrar:**
-  - Bloqueo preventivo: ninguna maniobra crítica avanza sin AST y firmas digitales cruzadas en `PTW Center`.
-  - Stock estanco por planta en `Inventario O&M`: bloqueo automático de saldos negativos y trazabilidad de movimientos por OT.
+```powershell
+npm run demo
+```
 
-### Hito 5 — Analítica Directiva IA y Dossier PDF en Un Click (`2.5 min`)
-- **Vista:** `ORBI Insight Center` y `Report Center`.
-- **Qué mostrar:**
-  - Ejecutar una consulta directiva en **Foton Prime IA** (*«Diagnóstico de plantas críticas y saturación de cuadrillas»*).
-  - Mostrar los semáforos documentales en `Report Center` y previsualizar el **Report Pack A4** listo para cliente y archivo estandarizado en **SharePoint Router**.
+- `demo:preparar -- --reiniciar` borra la base de demo y la crea de nuevo (detén antes `npm run demo`). Úsalo antes de cada ensayo y antes de la presentación.
+- Los usuarios y contraseñas quedan en `data/demo/USUARIOS_DEMO.txt` (fuera de git). Cambian cada vez que se reinicia la base: imprime la hoja después del último reinicio.
+
+### Usuarios (uno por papel)
+
+| Papel en la demo | Usuario | Qué muestra |
+| :--- | :--- | :--- |
+| Jefe de Terreno Demo | `demo.jefe` | Ve todos los flujos; aprueba solo gasto extra |
+| Supervisor Demo | `demo.supervisor` | Crea y asigna OTs; revisa y completa |
+| Técnico Demo | `demo.tecnico` | Ejecuta en el teléfono |
+| Ingeniero Demo | `demo.ingeniero` | Ejecuta en el notebook |
+| Analista Demo | `demo.analista` | Crea OTs para el supervisor; Revisión QA |
+| Centro de Control Demo | `demo.centro` | Monitoreo 24/7; emergencias directas al técnico |
+| Coordinador Demo | `demo.coordinador` | Contratistas y mandante; Revisión QA |
+
+La planta de la demo es **Cantillana**: su supervisor en el catastro de la demo es "Supervisor Demo", así que las OTs sin técnico le llegan a él.
+
+### Una sola instalación, todos conectados
+
+ORBI se instala y se inicia **solo en un notebook** (el del presentador). Los demás notebooks y teléfonos **no instalan nada**: abren el navegador en la dirección de ese notebook (sección 4) y cada persona entra con su usuario. Así todos trabajan sobre la misma base y lo que hace uno lo ve el otro (la lista se actualiza sola cada 20 segundos y al volver a la ventana). Si cada notebook tuviera su propia instalación, cada uno tendría una base distinta y las OTs no viajarían entre ellos.
+
+Los usuarios de la base del piloto (por ejemplo `jefe.prueba`) no existen en la base de demo: con `npm run demo` se entra con los usuarios `demo.*`.
+
+### Equipos
+
+- **Notebook del presentador (proyector):** jefe de terreno, supervisor y analista, cada uno en una ventana de navegador distinta (o una ventana normal y otra privada) para no cerrar sesión a cada rato.
+- **Teléfono:** técnico. **Segundo notebook o tablet (opcional):** ingeniero.
+- Acceso desde los teléfonos: ver la sección 4.
+
+### Revisión 15 minutos antes
+
+- [ ] `npm run demo` corriendo y `http://localhost:3000/api/health` responde `ok`.
+- [ ] El teléfono abre ORBI con la dirección de la red (sección 4) y el técnico entra.
+- [ ] Cada ventana tiene su sesión abierta (jefe, supervisor, analista).
+- [ ] Una foto de prueba a mano en el teléfono (por ejemplo, un fusible o un inversor).
 
 ---
 
-## 3. Respuestas Rápidas a Preguntas de Gerencia
+## 2. Guion
 
-| Pregunta frecuente | Respuesta recomendada |
+### Paso 1 — El problema (1 min) · Jefe de terreno · Inicio
+
+Mostrar **Inicio**: tarjetas Por asignar, Por revisar, Vencidas y Por aprobar (gasto extra), más el panel **Flujo de OTs** con cuántas hay en cada estado.
+
+> «Hoy esto vive repartido entre SoftWrench, WhatsApp y planillas. Aquí cada OT tiene un estado, un responsable y un plazo, y la jefatura lo ve en una pantalla.»
+
+### Paso 2 — El supervisor crea una OT y la asigna directo (3 min) · Supervisor
+
+1. OT Center → **Nueva OT**: Correctiva, planta **Cantillana**, activo "Inversor 1.07", descripción breve.
+2. En Responsables, elegir **Técnico Demo**. En Confirmación, **Crear OT**.
+3. La OT queda **"Asignada"**: no pasa por aprobación.
+
+> «La OT normal no espera aprobación: el supervisor la crea y le llega al técnico en el momento.»
+
+### Paso 3 — El técnico la ejecuta en el teléfono (5 min) · Técnico (teléfono)
+
+1. En **Mis OT Asignadas** aparece la OT nueva. Abrirla.
+2. **Confirmar llegada e iniciar** → queda **"En progreso"**.
+3. AST: marcar la declaración, un riesgo y firmar.
+4. Checklist: responder los puntos (Hecho / No aplica / Hallazgo).
+5. Fotos: escribir qué muestra y **Tomar o elegir foto**.
+6. Recursos: codificación de falla (problema, causa, acción), **Registrar mis horas** y diagnóstico.
+7. Opcional: **Pausar (con motivo)** y **Reanudar**, para mostrar que la pausa queda registrada.
+8. Cierre: **Terminar: enviar a revisión del supervisor**.
+
+> «El técnico no arma informes: el checklist, las fotos y las horas quedan en la OT mientras trabaja.»
+
+### Paso 4 — El supervisor revisa y completa (2 min) · Supervisor
+
+1. OT Center → **Por revisar**: la OT aparece con los días desde el término y lo que falta.
+2. Abrir la ficha para mostrar checklist, fotos, horas y bitácora.
+3. Seleccionar y **Completar**. Queda **"Completada"** (estado final).
+4. Mencionar que también puede **Devolver a terreno** con un motivo, y la OT vuelve al técnico como "Devuelta a ejecución".
+
+**Informe en PDF:** en la ficha de la OT, **Imprimir / PDF** abre el informe completo (datos, trabajo realizado, checklist, horas, permisos, revisión, historial, fotos agrupadas en Antes / Durante / Después con su descripción, y firmas). En el diálogo de impresión elegir "Guardar como PDF". Ejemplo con datos inventados: `docs/ejemplos/informe-ot-ejemplo.pdf` (se genera con `npx tsx tests/carga/informe-pdf.ts 30 docs/ejemplos/informe-ot-ejemplo.pdf` tras `npm run build`).
+
+### Paso 5 — Analista → supervisor → ingeniero → Revisión QA (5 min)
+
+1. **Analista:** Nueva OT **sin técnico** ("Sin técnico: la asigna el supervisor de la planta"), por ejemplo un inversor con caída de producción por riesgo de multa. Queda **"Por asignar"**.
+2. **Supervisor:** pestaña **Por asignar** → **Asignar** al **Ingeniero Demo**.
+3. **Ingeniero (notebook):** en Vista Terreno ve su lista a la izquierda y la OT completa a la derecha. La ejecuta y en Cierre elige **Terminar: requiere revisión QA**, con un comentario (por ejemplo: "fusibles quemados dos veces este año, posible falla de aislamiento").
+4. **Analista:** **Por revisar** → la OT aparece en etapa "Revisión QA" con el comentario. **Completar** (o crear un correctivo de seguimiento desde la ficha).
+
+> «Lo complejo no se cierra a ciegas: pasa a Revisión QA, y la pueden resolver supervisión, coordinación o el analista.»
+
+### Paso 6 — Centro de Control: emergencia de fin de semana (2 min) · Centro de Control
+
+1. Nueva OT tipo **Emergencia**, prioridad Crítica, asignada directo al **Técnico Demo** (por ejemplo: "Sábado 03:10, planta desconectada, reconectador abierto").
+2. Mostrar en el teléfono que le llegó **"Asignada"** al técnico, sin pasar por nadie.
+
+### Paso 7 — Gasto extra: la única aprobación de jefatura (2 min) · Supervisor → Jefe de terreno
+
+1. **Supervisor:** Nueva OT con la casilla **"Requiere aprobación de jefatura (gasto extra)"** (por ejemplo, cambio de aceite del transformador con empresa externa). Queda **"Nueva"**, en **Por aprobar**.
+2. **Jefe de terreno:** Inicio → tarjeta **Por aprobar (gasto extra)** → **Revisar** → **Aprobar y asignar** (o Rechazar con motivo; o Marcar como cobrable al cliente).
+
+### Paso 8 — La vista del jefe de terreno (2 min) · Jefe de terreno
+
+- **Inicio:** el panel Flujo de OTs refleja todo lo que se hizo en la demo.
+- **OT Center → Plazos:** vencidas y por vencer, por planta o por cliente.
+- **Registro de Auditoría:** quién hizo cada cambio y cuándo.
+
+> «Cada paso quedó registrado con usuario y hora. Esto es lo que hoy no podemos reconstruir.»
+
+---
+
+## 3. Preguntas frecuentes
+
+| Pregunta | Respuesta |
 | :--- | :--- |
-| **¿Está conectado hoy a Softwrench o SharePoint productivo?** | No en esta versión candidata (`Sandbox Mode`): opera con datos maestros reales aislados para garantizar velocidad y cero riesgo de modificar registros productivos durante la evaluación. La capa de persistencia ya está modularizada (`src/data/storage.ts`) para conectar APIs REST/PostgreSQL en la fase de despliegue. |
-| **¿Qué pasa si se cae internet en una planta remota?** | La arquitectura opera con persistencia local resiliente (`localStorage` + exportación/importación de snapshots JSON) y motor analítico local de contingencia. |
-| **¿Cómo se asegura la calidad de los datos de plantas?** | El proyecto incluye un validador automatizado (`npm run validate:data`) que reconcilia los códigos históricos (`P01..P14`) con el catastro maestro `ORBI-PV-xxx` y aísla los datos de benchmark externo. |
+| ¿Reemplaza a SoftWrench? | Por ahora corre en paralelo. Las OTs y los planes de SoftWrench se pueden importar (ya se probó con Cantillana), y cada OT importada tiene su enlace "Ver en SoftWrench". |
+| ¿Qué pasa sin señal en planta? | Instalada como app (con HTTPS), el técnico abre sus OTs y trabaja sin señal; las fotos y los cambios se envían solos al volver la conexión. En la demo por la red de la oficina (sin HTTPS) el modo sin señal no está activo. |
+| ¿Quién puede hacer qué? | Cada usuario tiene un rol; el servidor revisa cada cambio (por ejemplo, el técnico solo ve y modifica sus OTs, y solo jefatura aprueba gasto extra). |
+| ¿Qué pasa con una OT anual de 300 o más fotos? | Se probó con 1.000 fotos en una OT: cada foto se sube y guarda en milésimas de segundo (el teléfono la reduce antes a 1.600 px). El límite es 3.000 fotos por OT. El informe PDF de 400 fotos tarda unos 15 segundos en prepararse y queda en 46 páginas (~25 MB). Sin señal, las fotos esperan en el teléfono y se suben solas. |
+| ¿Las horas sirven para remuneraciones? | No. Son horas referenciales para gestionar la OT. |
+| ¿Hay inteligencia artificial? | El asistente FOTON PRIME está planificado como fase siguiente (modelo local más los datos de Tritec). En esta demo no se presenta. |
+| ¿Las alarmas del SCADA crean OTs? | Está listo: una alarma VCOM alta o crítica abierta más de 30 minutos crea un correctivo "Por asignar". Falta que TI habilite el acceso al portal O&M. |
+
+---
+
+## 4. Acceso desde los teléfonos (red de la oficina)
+
+1. El notebook que corre `npm run demo` y los teléfonos deben estar en la **misma red Wi-Fi**.
+2. Ver la dirección del notebook:
+
+   ```powershell
+   (Get-NetIPAddress -AddressFamily IPv4 -InterfaceAlias 'Wi-Fi').IPAddress
+   ```
+
+3. En el teléfono abrir `http://<esa dirección>:3000` (por ejemplo `http://192.168.1.106:3000`).
+4. Si no abre, Windows está bloqueando la conexión. La primera vez que corre Node, Windows pregunta si se permite el acceso: elegir **Redes privadas**. Si ya se respondió que no, permitir el puerto 3000 (PowerShell como administrador):
+
+   ```powershell
+   New-NetFirewallRule -DisplayName "ORBI demo 3000" -Direction Inbound -Protocol TCP -LocalPort 3000 -Action Allow -Profile Private
+   ```
+
+5. Redes de invitados o corporativas a veces aíslan los equipos entre sí. En ese caso, compartir internet desde el teléfono del presentador y conectar a él el notebook y los demás teléfonos.
+
+Por la red de la oficina la conexión no usa HTTPS: la app funciona completa en el navegador, pero no se instala ni trabaja sin señal. Para el piloto en terreno ver [PILOTO_DESPLIEGUE.md](PILOTO_DESPLIEGUE.md).

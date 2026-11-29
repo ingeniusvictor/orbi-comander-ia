@@ -10,7 +10,8 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { notify } from './Toaster';
 import { ChevronLeft, ChevronRight, X, PlusCircle, Check, FolderSync, ShieldCheck, CheckCircle, AlertTriangle, AlertOctagon } from 'lucide-react';
-import { OT, Planta, OrganigramaNode, OTEstado, OTType, OTPrioridad, PlanPreventivo, PTW } from '../types';
+import { OT, Planta, OrganigramaNode, OTEstado, OTType, OTPrioridad, PlanPreventivo, PTW, RoleType } from '../types';
+import { ROLES_CONFIG } from '../data/rolesConfig';
 import EvidenceVault from './EvidenceVault';
 import SharePointRouter from './SharePointRouter';
 import PTWCenter from './PTWCenter';
@@ -31,6 +32,7 @@ import { ROLES_CREACION, estadoInicial, esPorAsignar } from '../domain/otStateMa
 import { esperaAprobacion } from '../domain/aprobacion';
 import { plazoDe } from '../domain/plazos';
 import { localIsoDate } from '../domain/cmms';
+import { personasAsignables, nombresDelEquipo } from '../data/equipoStore';
 
 
 interface OTManagerProps {
@@ -393,9 +395,13 @@ export default function OTManager({
     SUPERVISOR_TERRENO: 'Supervisor Terreno',
     COORDINADOR_OM: 'Coordinador O&M',
   };
-  const technicians = organigrama.filter((n) => n.role === 'TECNICO_OM' || n.role === 'INGENIERO_OM');
-  const supervisors = organigrama.filter((n) => n.role === 'SUPERVISOR_TERRENO');
-  const coordinators = organigrama.filter((n) => n.role === 'COORDINADOR_OM' || n.role === 'JEFE_OM');
+  // Usuarios de la plataforma primero (pueden recibir la OT), luego el organigrama de referencia
+  const technicians = personasAsignables(organigrama, ['TECNICO_OM', 'INGENIERO_OM']);
+  const supervisors = personasAsignables(organigrama, ['SUPERVISOR_TERRENO']);
+  const coordinators = personasAsignables(organigrama, ['COORDINADOR_OM', 'JEFE_OM']);
+  // Reservar flota, repuestos y herramientas y agendar en Programación es de supervisión y planificación
+  // (mismas reglas que el servidor). Analista y centro de control crean la OT; el supervisor la programa.
+  const puedeGestionarRecursos = ['SUPER_ADMIN_ORBI', 'GERENCIA', 'JEFE_OM', 'COORDINADOR_OM', 'SUPERVISOR_TERRENO', 'PLANIFICACION', 'INGENIERO_OM'].includes(userRole);
 
   const TIPOS_PERMITIDOS: OTType[] = [
     'Preventiva',
@@ -558,7 +564,7 @@ export default function OTManager({
     );
 
     // 2. Fleet integration
-    if (finalOt.vehiculoRequerido && finalOt.vehiculoSugerido && onUpdateVehiculos) {
+    if (puedeGestionarRecursos && finalOt.vehiculoRequerido && finalOt.vehiculoSugerido && onUpdateVehiculos) {
       const updatedVehiculos = vehiculos.map(v => {
         if (v.nombre === finalOt.vehiculoSugerido || v.patente === finalOt.vehiculoSugerido) {
           return {
@@ -575,7 +581,7 @@ export default function OTManager({
     }
 
     // 3. Spares integration
-    if (finalOt.repuestosRequeridos && finalOt.repuestosRequeridos.length > 0 && onUpdateRepuestos) {
+    if (puedeGestionarRecursos && finalOt.repuestosRequeridos && finalOt.repuestosRequeridos.length > 0 && onUpdateRepuestos) {
       const updatedRepuestos = repuestos.map(r => {
         if (finalOt.repuestosRequeridos?.includes(r.nombre || r.codigo)) {
           return {
@@ -592,7 +598,7 @@ export default function OTManager({
     }
 
     // 4. Tools integration
-    if (finalOt.herramientasRequeridas && finalOt.herramientasRequeridas.length > 0 && onUpdateHerramientas) {
+    if (puedeGestionarRecursos && finalOt.herramientasRequeridas && finalOt.herramientasRequeridas.length > 0 && onUpdateHerramientas) {
       const updatedHerramientas = herramientas.map(h => {
         if (finalOt.herramientasRequeridas?.includes(h.nombre || h.codigo)) {
           return {
@@ -609,7 +615,7 @@ export default function OTManager({
     }
 
     // 5. Workspace Calendar integration
-    if (finalOt.requiereProgramacionWorkspace && targetState !== 'Borrador' && onUpdatePlanificacion) {
+    if (puedeGestionarRecursos && finalOt.requiereProgramacionWorkspace && targetState !== 'Borrador' && onUpdatePlanificacion) {
       const newPlan: PlanPreventivo = {
         id: `PLAN-${Date.now().toString().substring(6)}`,
         plantaId: finalOt.plantaId,
@@ -1024,7 +1030,7 @@ export default function OTManager({
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                     <div>
                       <label className="text-[10px] font-mono text-slate-500 uppercase font-bold">Jefe de terreno</label>
-                      <input type="text" disabled value="Felipe Soto" className="w-full bg-slate-950 border border-slate-800/80 rounded-lg p-2.5 text-xs text-slate-400 font-mono outline-none cursor-not-allowed" />
+                      <input type="text" disabled value={nombresDelEquipo(['JEFE_OM'])[0] || 'Sin jefe de terreno registrado'} className="w-full bg-slate-950 border border-slate-800/80 rounded-lg p-2.5 text-xs text-slate-400 font-mono outline-none cursor-not-allowed" />
                     </div>
 
                     <div>
@@ -1034,7 +1040,7 @@ export default function OTManager({
                         onChange={(e) => setWizardOt({ ...wizardOt, coordinadorOM: e.target.value })}
                         className="w-full bg-slate-950 border border-slate-800 rounded-lg p-2.5 text-xs text-white focus:border-emerald-500 outline-none"
                       >
-                        {coordinators.map(c => <option key={c.id} value={c.name}>{c.name} ({c.role})</option>)}
+                        {coordinators.map(c => <option key={c.id} value={c.name}>{c.name} ({ROLES_CONFIG[c.role as RoleType]?.title ?? c.role})</option>)}
                       </select>
                     </div>
 
@@ -1045,7 +1051,7 @@ export default function OTManager({
                         onChange={(e) => setWizardOt({ ...wizardOt, supervisorTerreno: e.target.value })}
                         className="w-full bg-slate-950 border border-slate-800 rounded-lg p-2.5 text-xs text-white focus:border-emerald-500 outline-none"
                       >
-                        {supervisors.map(s => <option key={s.id} value={s.name}>{s.name} ({s.zona})</option>)}
+                        {supervisors.map(s => <option key={s.id} value={s.name}>{s.name}{s.zona ? ` (${s.zona})` : ''}</option>)}
                       </select>
                     </div>
 
@@ -1134,7 +1140,7 @@ export default function OTManager({
                       <input type="text" placeholder="Ej. OT-2026-004 o Ninguna" value={wizardOt.dependencias} onChange={(e) => setWizardOt({ ...wizardOt, dependencias: e.target.value })} className="w-full bg-slate-950 border border-slate-800 rounded-lg p-2.5 text-xs text-white focus:border-emerald-500 outline-none" />
                     </div>
 
-                    <div className="flex items-center py-2">
+                    {puedeGestionarRecursos && <div className="flex items-center py-2">
                       <label className="flex items-center gap-2 cursor-pointer text-xs text-white">
                         <input
                           type="checkbox"
@@ -1142,9 +1148,9 @@ export default function OTManager({
                           onChange={(e) => setWizardOt({ ...wizardOt, requiereProgramacionWorkspace: e.target.checked })}
                           className="rounded border-slate-800 text-emerald-500 focus:ring-emerald-500 bg-slate-950 h-4 w-4"
                         />
-                        <span>Crear y Sincronizar en ORBI Workspace</span>
+                        <span>Agendar también en Programación</span>
                       </label>
-                    </div>
+                    </div>}
                   </div>
                 </div>
               )}

@@ -30,7 +30,8 @@ import type { OT, Escalation } from '../src/types';
 
 const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
 /** Cuotas de fotos: por OT y por persona en 24 horas. */
-const MAX_FOTOS_POR_OT = 400;
+// Un mantenimiento anual (39 inversores × antes/durante/después + detalles) supera las 300 fotos
+const MAX_FOTOS_POR_OT = 3000;
 const MAX_BYTES_DIA_USUARIO = 1024 * 1024 * 1024;
 const IMAGE_TYPES: Record<string, { ext: string; magic: (b: Buffer) => boolean }> = {
   'image/jpeg': { ext: 'jpg', magic: b => b.length > 3 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff },
@@ -277,6 +278,16 @@ export function createApiRouter(db: Db): express.Router {
       return;
     }
     res.json({ version });
+  });
+
+  // ---------- Equipo: usuarios activos para asignar OTs (nombre y rol, sin datos de cuenta) ----------
+  router.get('/equipo', (req, res) => {
+    if (['TECNICO_OM', 'LECTURA_CLIENTE'].includes(req.user!.role)) {
+      res.status(403).json({ error: 'Sin acceso a la lista del equipo.' });
+      return;
+    }
+    const rows = db.prepare('SELECT display_name AS nombre, role AS rol FROM users WHERE active = 1 ORDER BY display_name').all() as { nombre: string; rol: string }[];
+    res.json({ equipo: rows });
   });
 
   // ---------- Planes preventivos ----------

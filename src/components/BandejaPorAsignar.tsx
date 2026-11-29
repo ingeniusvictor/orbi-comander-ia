@@ -132,13 +132,13 @@ export default function BandejaPorAsignar({ ots, plantas, organigrama, userRole,
           OTs sin técnico (del analista, de hallazgos en terreno o de alarmas): {visibles.length}{!verTodas ? ' de tus plantas' : ''}, las que más esperan primero.
         </p>
         {esSupervisor && mias.length > 0 && (
-          <label className="inline-flex min-h-11 items-center gap-2 text-sm text-ink">
+          <label className="flex w-fit min-h-11 items-center gap-2 text-sm text-ink">
             <input type="checkbox" className="h-5 w-5 accent-[var(--color-accent-strong)]" checked={todas} onChange={e => setTodas(e.target.checked)} />
             Ver todas las plantas ({filas.length})
           </label>
         )}
         {alarmas && (
-          <p className="inline-flex items-center gap-1.5 text-xs text-ink-muted">
+          <p className="flex items-center gap-1.5 text-xs text-ink-muted">
             <Radio className="h-3.5 w-3.5" aria-hidden="true" />
             {!alarmas.configurada ? 'Alarmas del SCADA (VCOM): aún no conectadas. Los correctivos por alarma aparecerán aquí al conectarlas.'
               : alarmas.error ? `Alarmas del SCADA (VCOM): no se pudieron revisar (${alarmas.error}).`
