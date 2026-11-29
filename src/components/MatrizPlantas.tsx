@@ -1,40 +1,20 @@
 /**
  * @license
  * SPDX-License-Identifier: Apache-2.0
+ *
+ * Matriz de Plantas: catastro de plantas en tabla (estilo lista de SoftWrench) y ficha por pestañas.
  */
 
-import React, { useState } from 'react';
-import {
-  Sun,
-  Search,
-  Filter,
-  ExternalLink,
-  Edit2,
-  Calendar,
-  AlertTriangle,
-  MapPin,
-  Clock,
-  User,
-  X,
-  Check,
-  Plus,
-  Trash2,
-  RotateCcw,
-  Shield,
-  Zap,
-  Database,
-  CheckCircle2,
-  Info,
-  Globe,
-  Radio,
-  Video,
-  Activity,
-  FileText,
-  Layers,
-  ChevronRight
-} from 'lucide-react';
+import React, { useId, useState } from 'react';
+import { Search, ExternalLink, AlertTriangle, MapPin, X, Check, Plus, Trash2, RotateCcw, Zap, Globe, Radio, Layers, Eye } from 'lucide-react';
 import { Planta, OrganigramaNode } from '../types';
 import { INITIAL_PLANTAS } from '../data/db';
+import PageHeader from './ui/PageHeader';
+import Button from './ui/Button';
+import Tabs, { panelId, tabId } from './ui/Tabs';
+import DataGrid, { type GridColumn } from './ui/DataGrid';
+import { Badge, type Tono } from './ui/StatusBadge';
+import { inputClass, selectClass, textareaClass } from './ui/FormSection';
 
 interface MatrizPlantasProps {
   plantas: Planta[];
@@ -244,906 +224,507 @@ export default function MatrizPlantas({
   const baseCount = totalPlantas - enrichedCount;
   const altaConfidenceCount = plantas.filter(p => p.confidence === 'Alta').length;
 
+  const abrirRegistro = () => {
+    setCreateError(null);
+    setNewPlanta({
+      orbi_id: `ORBI-PV-${(plantas.length + 1).toString().padStart(3, '0')}`,
+      name: '',
+      cliente: '',
+      commune: '',
+      region: 'Metropolitana',
+      zona: 'Centro',
+      mwp: 3.0,
+      data_level: 'Base inicial',
+      confidence: 'Sin validar',
+      supervisor: supervisors[0]?.name || 'Alejandro Rojas',
+      ingeniero: engineers[0]?.name || 'Yasmín Castro',
+      estado: 'Operacional',
+      ultimoMantenimiento: new Date().toISOString().split('T')[0],
+      proximoMantenimiento: new Date(Date.now() + 30 * 24 * 3600 * 1000).toISOString().split('T')[0],
+      criticidad: 'Sin validar',
+      linkDocumental: 'https://sharepoint.orbi.internal/om/docs',
+      credentials_included: false,
+    });
+    setShowCreateModal(true);
+  };
+
+  const pct = (n: number) => (totalPlantas ? Math.round((n / totalPlantas) * 100) : 0);
+  const potenciaInterna = (p: Planta) => (p.internal_power_mw !== null && p.internal_power_mw !== undefined ? p.internal_power_mw : p.mwp);
+  const hayFiltros = searchTerm || filterZona !== 'Todas' || filterEstado !== 'Todos' || filterDataLevel !== 'Todos' || filterCliente !== 'Todos' || filterConfidence !== 'Todas';
+  const limpiarFiltros = () => {
+    setSearchTerm(''); setFilterZona('Todas'); setFilterEstado('Todos'); setFilterDataLevel('Todos'); setFilterCliente('Todos'); setFilterConfidence('Todas');
+  };
+
+  const columnas: GridColumn<Planta>[] = [
+    { id: 'id', header: 'ID', value: p => p.orbi_id || p.id, mono: true, width: '120px', canHide: false },
+    { id: 'nombre', header: 'Planta', value: p => p.name || p.plant_name, render: p => <span className="font-medium text-ink">{p.name || p.plant_name}</span>, canHide: false, width: '16%' },
+    { id: 'cliente', header: 'Cliente', value: p => p.cliente || p.client },
+    { id: 'ubicacion', header: 'Comuna', value: p => (p.commune ? `${p.commune}, ${p.region}` : p.region) },
+    { id: 'zona', header: 'Zona', value: p => p.zona, width: '90px' },
+    { id: 'potencia', header: 'Potencia', value: p => `${potenciaInterna(p)} MW`, sortValue: p => Number(potenciaInterna(p)) || 0, align: 'right', width: '110px' },
+    { id: 'dc', header: 'Potencia DC', value: p => (p.construction_dc_mwp !== null && p.construction_dc_mwp !== undefined ? `${p.construction_dc_mwp} MWp` : '—'), sortValue: p => Number(p.construction_dc_mwp) || 0, align: 'right', width: '110px', defaultHidden: true },
+    { id: 'inversor', header: 'Inversores', value: p => p.inverter_model || '—', defaultHidden: true },
+    { id: 'datos', header: 'Ficha', value: p => (p.data_level === 'Enriquecida' ? 'Completa' : 'Datos iniciales'), render: p => <Badge tono={p.data_level === 'Enriquecida' ? 'ok' : 'info'}>{p.data_level === 'Enriquecida' ? 'Completa' : 'Datos iniciales'}</Badge>, width: '140px' },
+    { id: 'confiabilidad', header: 'Confiabilidad CEN', value: p => p.confidence, render: p => <Badge tono={TONO_CONFIABILIDAD[p.confidence] || 'neutral'}>{p.confidence}</Badge>, width: '150px' },
+    { id: 'estado', header: 'Estado', value: p => p.estado, render: p => <Badge tono={TONO_ESTADO[p.estado] || 'neutral'} punto>{p.estado}</Badge>, width: '160px' },
+  ];
+
+  const filtroSelect = (label: string, value: string, onChange: (v: string) => void, opciones: { value: string; label: string }[]) => (
+    <label className="block min-w-0">
+      <span className={etiqueta}>{label}</span>
+      <select className={selectClass} value={value} onChange={e => onChange(e.target.value)}>
+        {opciones.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
+      </select>
+    </label>
+  );
+
   return (
-    <div className="space-y-6">
-      {/* Cabecera Principal y KPIs */}
-      <div className="bg-slate-900/60 border border-slate-800 p-6 rounded-2xl space-y-4">
-        <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 border-b border-slate-800/80 pb-4">
-          <div>
-            <div className="flex items-center gap-2">
-              <span className="text-[10px] font-mono px-2.5 py-0.5 rounded bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 font-bold uppercase tracking-wider">
-                ORBI MASTER DATABASE v1.0
-              </span>
-              <span className="text-[10px] font-mono text-slate-400">
-                PORTAFOLIO TRITEC-INTERVENTO O&M
-              </span>
-            </div>
-            <h2 className="text-xl font-bold text-white mt-1 flex items-center gap-2">
-              <Sun className="h-6 w-6 text-emerald-400" /> Matriz de Activos Solares Master
-            </h2>
-            <p className="text-xs text-slate-400 mt-1 max-w-3xl">
-              Catastro técnico unificado de {totalPlantas} plantas solares (PMGD/PMG), con auditoría técnica interna, validación pública CEN y semáforos de confiabilidad operacional.
-            </p>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2.5">
-            {canEdit ? (
-              <>
-                <button
-                  onClick={() => {
-                    setCreateError(null);
-                    setNewPlanta({
-                      orbi_id: `ORBI-PV-${(plantas.length + 1).toString().padStart(3, '0')}`,
-                      name: '',
-                      cliente: '',
-                      commune: '',
-                      region: 'Metropolitana',
-                      zona: 'Centro',
-                      mwp: 3.0,
-                      data_level: 'Base inicial',
-                      confidence: 'Sin validar',
-                      supervisor: supervisors[0]?.name || 'Alejandro Rojas',
-                      ingeniero: engineers[0]?.name || 'Yasmín Castro',
-                      estado: 'Operacional',
-                      ultimoMantenimiento: new Date().toISOString().split('T')[0],
-                      proximoMantenimiento: new Date(Date.now() + 30 * 24 * 3600 * 1000).toISOString().split('T')[0],
-                      criticidad: 'Sin validar',
-                      linkDocumental: 'https://sharepoint.orbi.internal/om/docs',
-                      credentials_included: false,
-                    });
-                    setShowCreateModal(true);
-                  }}
-                  className="bg-emerald-500 hover:bg-emerald-600 text-slate-950 font-bold text-xs font-mono px-4 py-2 rounded-xl flex items-center gap-2 transition-all shadow-lg shadow-emerald-500/10 cursor-pointer"
-                >
-                  <Plus className="h-4 w-4" /> Registrar Planta Master
-                </button>
-
-                <button
-                  onClick={() => setShowRestoreConfirm(true)}
-                  className="bg-slate-950 hover:bg-slate-900 border border-slate-800 hover:border-slate-700 text-slate-400 hover:text-slate-200 font-mono text-xs px-3 py-2 rounded-xl flex items-center gap-1.5 transition-colors cursor-pointer"
-                  title="Restaurar base master de 59 plantas"
-                >
-                  <RotateCcw className="h-3.5 w-3.5 text-slate-400" /> Reset Master DB
-                </button>
-              </>
-            ) : (
-              <div className="flex items-center gap-1.5 text-xs font-mono px-3 py-2 rounded-xl bg-amber-500/10 text-amber-400 border border-amber-500/20 uppercase font-semibold">
-                <Shield className="h-4 w-4 text-amber-400" /> MODO LECTURA AUDITORÍA
-              </div>
-            )}
-          </div>
-        </div>
-
-        {/* Tarjetas KPI de Resumen Master */}
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-          <div className="bg-slate-950/80 p-3.5 rounded-xl border border-slate-800">
-            <div className="text-[10px] font-mono text-slate-500 uppercase tracking-wider flex items-center gap-1.5">
-              <Database className="h-3.5 w-3.5 text-slate-400" /> Total Catastro
-            </div>
-            <div className="text-xl font-bold font-mono text-white mt-1">
-              {totalPlantas} <span className="text-xs font-normal text-slate-400">Activos</span>
-            </div>
-          </div>
-
-          <div className="bg-slate-950/80 p-3.5 rounded-xl border border-slate-800">
-            <div className="text-[10px] font-mono text-slate-500 uppercase tracking-wider flex items-center gap-1.5">
-              <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400" /> Fichas Enriquecidas
-            </div>
-            <div className="text-xl font-bold font-mono text-emerald-400 mt-1">
-              {enrichedCount} <span className="text-xs font-normal text-slate-400">({Math.round((enrichedCount/totalPlantas)*100)}%)</span>
-            </div>
-          </div>
-
-          <div className="bg-slate-950/80 p-3.5 rounded-xl border border-slate-800">
-            <div className="text-[10px] font-mono text-slate-500 uppercase tracking-wider flex items-center gap-1.5">
-              <Layers className="h-3.5 w-3.5 text-sky-400" /> Base Inicial
-            </div>
-            <div className="text-xl font-bold font-mono text-sky-400 mt-1">
-              {baseCount} <span className="text-xs font-normal text-slate-400">({Math.round((baseCount/totalPlantas)*100)}%)</span>
-            </div>
-          </div>
-
-          <div className="bg-slate-950/80 p-3.5 rounded-xl border border-slate-800">
-            <div className="text-[10px] font-mono text-slate-500 uppercase tracking-wider flex items-center gap-1.5">
-              <Shield className="h-3.5 w-3.5 text-amber-400" /> Confiabilidad Alta CEN
-            </div>
-            <div className="text-xl font-bold font-mono text-amber-400 mt-1">
-              {altaConfidenceCount} <span className="text-xs font-normal text-slate-400">Validadas</span>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* Buscador y Barra de Filtros Avanzada */}
-      <div className="bg-slate-950/60 border border-slate-800/80 p-4 rounded-2xl space-y-3">
-        <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
-          {/* Barra de Búsqueda General */}
-          <div className="relative md:col-span-2">
-            <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-500" />
-            <input
-              type="text"
-              placeholder="Buscar por ID, Planta, Cliente, Comuna o Nombre CEN..."
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              className="w-full bg-slate-900 border border-slate-800 rounded-xl py-2 pl-9 pr-4 text-xs text-white focus:border-emerald-500/50 outline-none"
-            />
-          </div>
-
-          {/* Filtro Cliente */}
-          <div className="flex items-center gap-2 bg-slate-900 border border-slate-800 px-3 py-1.5 rounded-xl">
-            <User className="h-3.5 w-3.5 text-slate-500" />
-            <select
-              value={filterCliente}
-              onChange={(e) => setFilterCliente(e.target.value)}
-              className="bg-transparent text-xs text-slate-300 font-mono outline-none border-none cursor-pointer flex-1"
-            >
-              <option value="Todos" className="bg-slate-950 text-white">Todos los Clientes ({uniqueClients.length})</option>
-              {uniqueClients.map(c => (
-                <option key={c} value={c} className="bg-slate-950 text-white">{c}</option>
-              ))}
-            </select>
-          </div>
-
-          {/* Filtro Data Level */}
-          <div className="flex items-center gap-2 bg-slate-900 border border-slate-800 px-3 py-1.5 rounded-xl">
-            <Database className="h-3.5 w-3.5 text-slate-500" />
-            <select
-              value={filterDataLevel}
-              onChange={(e) => setFilterDataLevel(e.target.value)}
-              className="bg-transparent text-xs text-slate-300 font-mono outline-none border-none cursor-pointer flex-1"
-            >
-              <option value="Todos" className="bg-slate-950 text-white">Todos los Niveles Data</option>
-              <option value="Enriquecida" className="bg-slate-950 text-emerald-400">Enriquecida ({enrichedCount})</option>
-              <option value="Base inicial" className="bg-slate-950 text-sky-400">Base inicial ({baseCount})</option>
-            </select>
-          </div>
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2 border-t border-slate-900">
-          {/* Filtro Zona */}
-          <div className="flex items-center gap-2 bg-slate-900/80 border border-slate-800/80 px-3 py-1.5 rounded-xl">
-            <MapPin className="h-3.5 w-3.5 text-slate-500" />
-            <select
-              value={filterZona}
-              onChange={(e) => setFilterZona(e.target.value)}
-              className="bg-transparent text-xs text-slate-300 font-mono outline-none border-none cursor-pointer flex-1"
-            >
-              <option value="Todas" className="bg-slate-950 text-white">Todas las Zonas</option>
-              <option value="Norte" className="bg-slate-950 text-white">Zona Norte</option>
-              <option value="Centro" className="bg-slate-950 text-white">Zona Centro</option>
-              <option value="Sur" className="bg-slate-950 text-white">Zona Sur</option>
-            </select>
-          </div>
-
-          {/* Filtro Estado Operacional */}
-          <div className="flex items-center gap-2 bg-slate-900/80 border border-slate-800/80 px-3 py-1.5 rounded-xl">
-            <Activity className="h-3.5 w-3.5 text-slate-500" />
-            <select
-              value={filterEstado}
-              onChange={(e) => setFilterEstado(e.target.value)}
-              className="bg-transparent text-xs text-slate-300 font-mono outline-none border-none cursor-pointer flex-1"
-            >
-              <option value="Todos" className="bg-slate-950 text-white">Todos los Estados</option>
-              <option value="Operacional" className="bg-slate-950 text-white">Operacional</option>
-              <option value="Limitada" className="bg-slate-950 text-white">Limitada</option>
-              <option value="Fuera de Servicio" className="bg-slate-950 text-white">Fuera de Servicio</option>
-              <option value="En Mantenimiento" className="bg-slate-950 text-white">En Mantenimiento</option>
-            </select>
-          </div>
-
-          {/* Filtro Confiabilidad */}
-          <div className="flex items-center gap-2 bg-slate-900/80 border border-slate-800/80 px-3 py-1.5 rounded-xl">
-            <Shield className="h-3.5 w-3.5 text-slate-500" />
-            <select
-              value={filterConfidence}
-              onChange={(e) => setFilterConfidence(e.target.value)}
-              className="bg-transparent text-xs text-slate-300 font-mono outline-none border-none cursor-pointer flex-1"
-            >
-              <option value="Todas" className="bg-slate-950 text-white">Todas las Confiabilidades</option>
-              <option value="Alta" className="bg-slate-950 text-emerald-400">Alta (Validadas CEN)</option>
-              <option value="Media" className="bg-slate-950 text-amber-400">Media</option>
-              <option value="Baja" className="bg-slate-950 text-rose-400">Baja</option>
-              <option value="Sin validar" className="bg-slate-950 text-slate-400">Sin validar</option>
-            </select>
-          </div>
-        </div>
-      </div>
-
-      {/* Grid de Tarjetas de Plantas Master */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-        {filteredPlantas.map((planta) => {
-          const isEnriched = planta.data_level === 'Enriquecida';
-          const isAlta = planta.confidence === 'Alta';
-          const isMedia = planta.confidence === 'Media';
-
-          let statusBg = 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20';
-          let statusIndicator = 'bg-emerald-500';
-          if (planta.estado === 'Limitada') {
-            statusBg = 'bg-amber-500/10 text-amber-400 border-amber-500/20';
-            statusIndicator = 'bg-amber-500';
-          } else if (planta.estado === 'Fuera de Servicio') {
-            statusBg = 'bg-rose-500/10 text-rose-400 border-rose-500/20';
-            statusIndicator = 'bg-rose-500';
-          } else if (planta.estado === 'En Mantenimiento') {
-            statusBg = 'bg-orange-500/10 text-orange-400 border-orange-500/20';
-            statusIndicator = 'bg-orange-500';
-          }
-
-          return (
-            <div
-              key={planta.orbi_id || planta.id}
-              className="bg-slate-900/60 hover:bg-slate-900 border border-slate-800 hover:border-slate-700 rounded-2xl p-5 flex flex-col justify-between transition-all group shadow-md"
-            >
-              <div>
-                {/* Cabecera Tarjeta: Badges Data Level y Confiabilidad */}
-                <div className="flex items-center justify-between gap-2 mb-2">
-                  <span className="text-[10px] font-mono font-bold text-slate-400 bg-slate-950 px-2 py-0.5 rounded border border-slate-800">
-                    {planta.orbi_id || planta.id}
-                  </span>
-
-                  <div className="flex items-center gap-1.5">
-                    {/* Badge Data Level */}
-                    <span className={`text-[9px] font-mono px-2 py-0.5 rounded-full font-bold flex items-center gap-1 border ${
-                      isEnriched 
-                        ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/30' 
-                        : 'bg-sky-500/10 text-sky-400 border-sky-500/30'
-                    }`}>
-                      {isEnriched ? <Zap className="h-2.5 w-2.5" /> : <Layers className="h-2.5 w-2.5" />}
-                      {planta.data_level}
-                    </span>
-
-                    {/* Badge Confiabilidad */}
-                    <span className={`text-[9px] font-mono px-1.5 py-0.5 rounded font-semibold border ${
-                      isAlta ? 'bg-emerald-950 text-emerald-300 border-emerald-800' :
-                      isMedia ? 'bg-amber-950 text-amber-300 border-amber-800' :
-                      planta.confidence === 'Baja' ? 'bg-rose-950 text-rose-300 border-rose-800' :
-                      'bg-slate-950 text-slate-400 border-slate-800'
-                    }`}>
-                      {planta.confidence}
-                    </span>
-                  </div>
-                </div>
-
-                {/* Nombre de la Planta y Cliente */}
-                <div className="mb-3">
-                  <h3 className="text-base font-bold text-white group-hover:text-emerald-400 transition-colors flex items-center gap-2">
-                    {planta.name || planta.plant_name}
-                  </h3>
-                  <div className="text-xs text-slate-400 flex items-center justify-between mt-0.5">
-                    <span className="font-semibold text-slate-300">{planta.cliente || planta.client}</span>
-                    <span className="text-[10px] font-mono text-slate-500">{planta.commune ? `${planta.commune}, ${planta.region}` : planta.region}</span>
-                  </div>
-                </div>
-
-                {/* Magnitudes de Potencia Independientes */}
-                <div className="grid grid-cols-3 gap-2 bg-slate-950/80 p-2.5 rounded-xl border border-slate-900 mb-3 text-center">
-                  <div>
-                    <div className="text-[8px] font-mono text-slate-500 uppercase">Interna (MW)</div>
-                    <div className="text-xs font-bold text-emerald-400 font-mono mt-0.5">
-                      {planta.internal_power_mw !== null && planta.internal_power_mw !== undefined ? `${planta.internal_power_mw} MW` : `${planta.mwp} MW`}
-                    </div>
-                  </div>
-
-                  <div>
-                    <div className="text-[8px] font-mono text-slate-500 uppercase">Pública AC (MW)</div>
-                    <div className="text-xs font-bold text-sky-400 font-mono mt-0.5">
-                      {planta.public_ac_mw !== null && planta.public_ac_mw !== undefined ? `${planta.public_ac_mw} MW` : 'N/D'}
-                    </div>
-                  </div>
-
-                  <div>
-                    <div className="text-[8px] font-mono text-slate-500 uppercase">Const. DC (MWp)</div>
-                    <div className="text-xs font-bold text-amber-400 font-mono mt-0.5">
-                      {planta.construction_dc_mwp !== null && planta.construction_dc_mwp !== undefined ? `${planta.construction_dc_mwp} MWp` : 'N/D'}
-                    </div>
-                  </div>
-                </div>
-
-                {/* Equipamiento Técnico Clave (si está enriquecida) */}
-                {isEnriched && (
-                  <div className="space-y-1 mb-3 bg-slate-950/40 p-2.5 rounded-xl border border-slate-900/60 text-[10px] font-mono">
-                    {planta.tracker && (
-                      <div className="flex justify-between text-slate-400">
-                        <span className="text-slate-500">Tracker:</span>
-                        <span className="text-slate-200">{planta.tracker}</span>
-                      </div>
-                    )}
-                    {planta.inverter_model && (
-                      <div className="flex justify-between text-slate-400">
-                        <span className="text-slate-500">Inversor:</span>
-                        <span className="text-slate-200 truncate max-w-[160px]">{planta.inverter_model}</span>
-                      </div>
-                    )}
-                    {planta.substation && (
-                      <div className="flex justify-between text-slate-400">
-                        <span className="text-slate-500">S/E CEN:</span>
-                        <span className="text-slate-200">{planta.substation}</span>
-                      </div>
-                    )}
-                  </div>
-                )}
-
-                {/* Semáforo de Estado Operacional */}
-                <div className="flex items-center justify-between text-[11px] pt-2 border-t border-slate-950/80 mb-3">
-                  <span className="text-slate-500 font-mono">Estado Operacional:</span>
-                  <span className={`text-[10px] font-mono px-2 py-0.5 rounded font-semibold flex items-center gap-1.5 border ${statusBg}`}>
-                    <span className={`h-1.5 w-1.5 rounded-full ${statusIndicator}`}></span>
-                    {planta.estado}
-                  </span>
-                </div>
-              </div>
-
-              {/* Botones de Acción */}
-              <div className="flex items-center gap-2 pt-3 border-t border-slate-950/80">
-                <button
-                  onClick={() => handleEditClick(planta)}
-                  className="flex-1 bg-slate-950 hover:bg-slate-900 border border-slate-800 hover:border-emerald-500/30 text-xs font-mono text-slate-300 hover:text-emerald-400 py-2 rounded-xl transition-all flex items-center justify-center gap-1.5 cursor-pointer"
-                >
-                  <FileText className="h-3.5 w-3.5" /> Ficha Técnica Completa
-                </button>
-
-                {planta.maps_url && (
-                  <a
-                    href={planta.maps_url}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="p-2 bg-slate-950 hover:bg-slate-900 border border-slate-800 text-slate-400 hover:text-white rounded-xl transition-colors"
-                    title="Ver en Google Maps"
-                  >
-                    <ExternalLink className="h-3.5 w-3.5" />
-                  </a>
-                )}
-              </div>
-            </div>
-          );
-        })}
-
-        {filteredPlantas.length === 0 && (
-          <div className="col-span-full text-center py-16 text-slate-500 font-mono text-xs border border-dashed border-slate-800 rounded-2xl bg-slate-950/20">
-            No se encontraron plantas en la Base Master que coincidan con los filtros seleccionados.
-          </div>
+    <div>
+      <PageHeader
+        titulo="Matriz de Plantas"
+        migas={['Inicio', 'Matriz de Plantas']}
+        registros={filteredPlantas.length}
+        acciones={canEdit ? (
+          <>
+            <Button variant="primary" icon={<Plus />} onClick={abrirRegistro}>Registrar planta</Button>
+            <Button variant="ghost" icon={<RotateCcw />} onClick={() => setShowRestoreConfirm(true)}>Restaurar catastro original</Button>
+          </>
+        ) : (
+          <Badge tono="neutral"><Eye className="mr-1 inline h-3.5 w-3.5" aria-hidden="true" />Solo lectura</Badge>
         )}
+      >
+        <p className="max-w-3xl text-sm text-ink-muted">
+          Catastro técnico de las {totalPlantas} plantas solares del portafolio, con su validación pública en el CEN y el estado operacional de cada una.
+        </p>
+      </PageHeader>
+
+      <div className="space-y-6">
+        {/* Resumen */}
+        <dl className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+          {[
+            { label: 'Plantas en catastro', valor: totalPlantas, detalle: 'activas', tono: 'text-ink' },
+            { label: 'Fichas completas', valor: enrichedCount, detalle: `${pct(enrichedCount)} %`, tono: 'text-ok' },
+            { label: 'Fichas con datos iniciales', valor: baseCount, detalle: `${pct(baseCount)} %`, tono: 'text-info' },
+            { label: 'Validadas en el CEN (confiabilidad alta)', valor: altaConfidenceCount, detalle: `${pct(altaConfidenceCount)} %`, tono: 'text-ink' },
+          ].map(k => (
+            <div key={k.label} className="rounded-[var(--radius-card)] border border-line bg-surface p-4">
+              <dt className="text-sm text-ink-muted">{k.label}</dt>
+              <dd className="mt-1 flex items-baseline gap-2">
+                <span className={`font-display text-2xl font-semibold tabular-nums ${k.tono}`}>{k.valor}</span>
+                <span className="text-sm text-ink-muted">{k.detalle}</span>
+              </dd>
+            </div>
+          ))}
+        </dl>
+
+        {/* Filtros */}
+        <section aria-label="Filtros" className="rounded-[var(--radius-card)] border border-line bg-surface p-4">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-6">
+            <label className="block sm:col-span-2">
+              <span className={etiqueta}>Buscar</span>
+              <span className="relative block">
+                <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-muted" aria-hidden="true" />
+                <input
+                  type="search"
+                  placeholder="ID, planta, cliente, comuna o nombre CEN"
+                  value={searchTerm}
+                  onChange={(e) => setSearchTerm(e.target.value)}
+                  className={`${inputClass} pl-9`}
+                />
+              </span>
+            </label>
+            {filtroSelect('Cliente', filterCliente, setFilterCliente, [{ value: 'Todos', label: `Todos (${uniqueClients.length})` }, ...uniqueClients.map(c => ({ value: String(c), label: String(c) }))])}
+            {filtroSelect('Zona', filterZona, setFilterZona, [{ value: 'Todas', label: 'Todas' }, { value: 'Norte', label: 'Zona Norte' }, { value: 'Centro', label: 'Zona Centro' }, { value: 'Sur', label: 'Zona Sur' }])}
+            {filtroSelect('Estado', filterEstado, setFilterEstado, [{ value: 'Todos', label: 'Todos' }, ...['Operacional', 'Limitada', 'Fuera de Servicio', 'En Mantenimiento'].map(v => ({ value: v, label: v }))])}
+            {filtroSelect('Confiabilidad CEN', filterConfidence, setFilterConfidence, [{ value: 'Todas', label: 'Todas' }, { value: 'Alta', label: 'Alta (validadas)' }, { value: 'Media', label: 'Media' }, { value: 'Baja', label: 'Baja' }, { value: 'Sin validar', label: 'Sin validar' }])}
+          </div>
+          <div className="mt-4 flex flex-wrap items-end gap-4">
+            <div className="w-full sm:w-64">
+              {filtroSelect('Ficha', filterDataLevel, setFilterDataLevel, [{ value: 'Todos', label: 'Todas' }, { value: 'Enriquecida', label: `Completa (${enrichedCount})` }, { value: 'Base inicial', label: `Datos iniciales (${baseCount})` }])}
+            </div>
+            {hayFiltros && <Button variant="ghost" icon={<X />} onClick={limpiarFiltros}>Quitar filtros</Button>}
+          </div>
+        </section>
+
+        <DataGrid
+          rows={filteredPlantas}
+          columns={columnas}
+          rowKey={p => p.orbi_id || p.id}
+          caption="Plantas del catastro"
+          onRowClick={handleEditClick}
+          rowLabel={p => `Abrir ficha de ${p.name || p.plant_name}`}
+          rowTone={p => (p.estado === 'Fuera de Servicio' ? 'danger' : undefined)}
+          mostrarFiltros={false}
+          vacio="Ninguna planta coincide con los filtros."
+          minWidth="1000px"
+        />
       </div>
 
-      {/* MODAL DETALLE Y EDICIÓN COMPLETA FICHA PLANTA MASTER */}
+      {/* FICHA DE LA PLANTA */}
       {editingPlanta && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-md p-4">
-          <div className="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-4xl shadow-2xl relative max-h-[92vh] flex flex-col overflow-hidden">
-            {/* Cabecera del Modal */}
-            <div className="p-5 border-b border-slate-800 bg-slate-950/80 flex items-center justify-between">
-              <div>
-                <div className="flex items-center gap-2">
-                  <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 font-bold">
-                    {editingPlanta.orbi_id || editingPlanta.id}
-                  </span>
-                  <span className="text-[10px] font-mono text-slate-400 uppercase">
-                    {editingPlanta.portfolio || 'TRITEC-INTERVENTO O&M'}
-                  </span>
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" onClick={() => setEditingPlanta(null)}>
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="ficha-planta-titulo"
+            onClick={e => e.stopPropagation()}
+            className="relative flex max-h-[92vh] w-full max-w-4xl flex-col overflow-hidden rounded-[var(--radius-card)] border border-line bg-surface shadow-2xl"
+          >
+            <div className="flex items-start justify-between gap-4 border-b border-line px-6 py-5">
+              <div className="min-w-0">
+                <h2 id="ficha-planta-titulo" className="font-display text-xl font-semibold text-ink">
+                  {editingPlanta.name || editingPlanta.plant_name}
+                </h2>
+                <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-ink-muted">
+                  <span className="font-mono text-xs">{editingPlanta.orbi_id || editingPlanta.id}</span>
+                  <span>{editingPlanta.cliente || editingPlanta.client}</span>
+                  <Badge tono={TONO_ESTADO[editingPlanta.estado] || 'neutral'} punto>{editingPlanta.estado}</Badge>
+                  {!canEdit && <Badge>Solo lectura</Badge>}
                 </div>
-                <h3 className="text-lg font-bold text-white mt-1 flex items-center gap-2">
-                  <Sun className="h-5 w-5 text-emerald-400" /> Ficha Master: {editingPlanta.name || editingPlanta.plant_name}
-                </h3>
               </div>
-
               <button
+                type="button"
                 onClick={() => setEditingPlanta(null)}
-                className="p-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-slate-400 hover:text-white border border-slate-800 transition-colors"
+                aria-label="Cerrar ficha"
+                className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-[var(--radius-control)] text-ink-muted hover:bg-surface-raised hover:text-ink"
               >
-                <X className="h-5 w-5" />
+                <X className="h-5 w-5" aria-hidden="true" />
               </button>
             </div>
 
-            {/* Pestañas de Navegación Visual de Ficha */}
-            <div className="flex border-b border-slate-800 bg-slate-950/40 px-5 gap-2 overflow-x-auto">
-              <button
-                onClick={() => setActiveModalTab('identificacion')}
-                className={`py-3 px-3 text-xs font-mono font-bold flex items-center gap-1.5 border-b-2 transition-colors whitespace-nowrap cursor-pointer ${
-                  activeModalTab === 'identificacion'
-                    ? 'border-emerald-400 text-emerald-400 bg-emerald-500/5'
-                    : 'border-transparent text-slate-400 hover:text-slate-200'
-                }`}
-              >
-                <MapPin className="h-3.5 w-3.5" /> 1. Ubicación e ID
-              </button>
-
-              <button
-                onClick={() => setActiveModalTab('tecnicos')}
-                className={`py-3 px-3 text-xs font-mono font-bold flex items-center gap-1.5 border-b-2 transition-colors whitespace-nowrap cursor-pointer ${
-                  activeModalTab === 'tecnicos'
-                    ? 'border-emerald-400 text-emerald-400 bg-emerald-500/5'
-                    : 'border-transparent text-slate-400 hover:text-slate-200'
-                }`}
-              >
-                <Zap className="h-3.5 w-3.5" /> 2. Datos Técnicos
-              </button>
-
-              <button
-                onClick={() => setActiveModalTab('publica')}
-                className={`py-3 px-3 text-xs font-mono font-bold flex items-center gap-1.5 border-b-2 transition-colors whitespace-nowrap cursor-pointer ${
-                  activeModalTab === 'publica'
-                    ? 'border-emerald-400 text-emerald-400 bg-emerald-500/5'
-                    : 'border-transparent text-slate-400 hover:text-slate-200'
-                }`}
-              >
-                <Globe className="h-3.5 w-3.5" /> 3. Validación Pública CEN
-              </button>
-
-              <button
-                onClick={() => setActiveModalTab('infraestructura')}
-                className={`py-3 px-3 text-xs font-mono font-bold flex items-center gap-1.5 border-b-2 transition-colors whitespace-nowrap cursor-pointer ${
-                  activeModalTab === 'infraestructura'
-                    ? 'border-emerald-400 text-emerald-400 bg-emerald-500/5'
-                    : 'border-transparent text-slate-400 hover:text-slate-200'
-                }`}
-              >
-                <Layers className="h-3.5 w-3.5" /> 4. Infraestructura Operacional
-              </button>
-
-              <button
-                onClick={() => setActiveModalTab('telemetria')}
-                className={`py-3 px-3 text-xs font-mono font-bold flex items-center gap-1.5 border-b-2 transition-colors whitespace-nowrap cursor-pointer ${
-                  activeModalTab === 'telemetria'
-                    ? 'border-emerald-400 text-emerald-400 bg-emerald-500/5'
-                    : 'border-transparent text-slate-400 hover:text-slate-200'
-                }`}
-              >
-                <Radio className="h-3.5 w-3.5" /> 5. Telemetría y Riesgos
-              </button>
+            <div className="px-6">
+              <Tabs
+                ariaLabel="Secciones de la ficha"
+                idPrefix="ficha-planta"
+                value={activeModalTab}
+                onChange={setActiveModalTab}
+                tabs={[
+                  { id: 'identificacion', label: 'Ubicación', icon: <MapPin /> },
+                  { id: 'tecnicos', label: 'Datos técnicos', icon: <Zap /> },
+                  { id: 'publica', label: 'Registro CEN', icon: <Globe /> },
+                  { id: 'infraestructura', label: 'Conexión a la red', icon: <Layers /> },
+                  { id: 'telemetria', label: 'Monitoreo', icon: <Radio /> },
+                ]}
+              />
             </div>
 
-            {/* Contenido del Modal con Scroll */}
-            <div className="p-6 overflow-y-auto flex-1 space-y-5">
+            <fieldset
+              disabled={!canEdit}
+              role="tabpanel"
+              id={panelId('ficha-planta', activeModalTab)}
+              aria-labelledby={tabId('ficha-planta', activeModalTab)}
+              className="min-w-0 flex-1 space-y-6 overflow-y-auto px-6 py-6"
+            >
               {editError && (
-                <div className="bg-rose-500/10 border border-rose-500/30 text-rose-300 p-3.5 rounded-xl text-xs flex items-center gap-2 font-mono">
-                  <AlertTriangle className="h-4 w-4 text-rose-400 shrink-0" />
+                <div role="alert" className="flex items-center gap-2 rounded-[var(--radius-control)] border border-danger/30 bg-danger/10 px-4 py-3 text-sm text-ink">
+                  <AlertTriangle className="h-4 w-4 shrink-0 text-danger" aria-hidden="true" />
                   <span>{editError}</span>
                 </div>
               )}
 
-              {/* TAB 1: IDENTIFICACIÓN Y UBICACIÓN */}
               {activeModalTab === 'identificacion' && (
-                <div className="space-y-4">
-                  <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                    <div>
-                      <label className="text-[10px] font-mono text-slate-400 uppercase">ORBI ID / Código</label>
-                      <input
-                        type="text"
-                        disabled
-                        value={editingPlanta.orbi_id || editingPlanta.id}
-                        className="w-full bg-slate-950 border border-slate-800 rounded-xl p-2.5 text-xs text-emerald-400 font-mono mt-1"
-                      />
-                    </div>
-
-                    <div>
-                      <label className="text-[10px] font-mono text-slate-400 uppercase">Nombre de Planta</label>
-                      <input
-                        type="text"
-                        value={editingPlanta.name || editingPlanta.plant_name || ''}
-                        onChange={(e) => setEditingPlanta({ ...editingPlanta, name: e.target.value, plant_name: e.target.value })}
-                        className="w-full bg-slate-950 border border-slate-800 rounded-xl p-2.5 text-xs text-white focus:border-emerald-500 outline-none mt-1"
-                      />
-                    </div>
-
-                    <div>
-                      <label className="text-[10px] font-mono text-slate-400 uppercase">Cliente / Propietario</label>
-                      <input
-                        type="text"
-                        value={editingPlanta.cliente || editingPlanta.client || ''}
-                        onChange={(e) => setEditingPlanta({ ...editingPlanta, cliente: e.target.value, client: e.target.value })}
-                        className="w-full bg-slate-950 border border-slate-800 rounded-xl p-2.5 text-xs text-white focus:border-emerald-500 outline-none mt-1"
-                      />
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                    <div>
-                      <label className="text-[10px] font-mono text-slate-400 uppercase">Comuna</label>
-                      <input
-                        type="text"
-                        value={editingPlanta.commune || ''}
-                        onChange={(e) => setEditingPlanta({ ...editingPlanta, commune: e.target.value })}
-                        className="w-full bg-slate-950 border border-slate-800 rounded-xl p-2.5 text-xs text-white focus:border-emerald-500 outline-none mt-1"
-                      />
-                    </div>
-
-                    <div>
-                      <label className="text-[10px] font-mono text-slate-400 uppercase">Región</label>
-                      <input
-                        type="text"
-                        value={editingPlanta.region || ''}
-                        onChange={(e) => setEditingPlanta({ ...editingPlanta, region: e.target.value })}
-                        className="w-full bg-slate-950 border border-slate-800 rounded-xl p-2.5 text-xs text-white focus:border-emerald-500 outline-none mt-1"
-                      />
-                    </div>
-
-                    <div>
-                      <label className="text-[10px] font-mono text-slate-400 uppercase">Zona Operacional</label>
-                      <select
-                        value={editingPlanta.zona}
-                        onChange={(e) => setEditingPlanta({ ...editingPlanta, zona: e.target.value as any })}
-                        className="w-full bg-slate-950 border border-slate-800 rounded-xl p-2.5 text-xs text-white focus:border-emerald-500 outline-none mt-1"
-                      >
+                <div className="grid grid-cols-1 gap-x-5 gap-y-4 md:grid-cols-3">
+                  <Campo label="ID de la planta">
+                    {id => <input id={id} type="text" disabled value={editingPlanta.orbi_id || editingPlanta.id} className={`${inputClass} font-mono`} />}
+                  </Campo>
+                  <Campo label="Nombre de la planta">
+                    {id => <input id={id} type="text" value={editingPlanta.name || editingPlanta.plant_name || ''} onChange={(e) => setEditingPlanta({ ...editingPlanta, name: e.target.value, plant_name: e.target.value })} className={inputClass} />}
+                  </Campo>
+                  <Campo label="Cliente o propietario">
+                    {id => <input id={id} type="text" value={editingPlanta.cliente || editingPlanta.client || ''} onChange={(e) => setEditingPlanta({ ...editingPlanta, cliente: e.target.value, client: e.target.value })} className={inputClass} />}
+                  </Campo>
+                  <Campo label="Comuna">
+                    {id => <input id={id} type="text" value={editingPlanta.commune || ''} onChange={(e) => setEditingPlanta({ ...editingPlanta, commune: e.target.value })} className={inputClass} />}
+                  </Campo>
+                  <Campo label="Región">
+                    {id => <input id={id} type="text" value={editingPlanta.region || ''} onChange={(e) => setEditingPlanta({ ...editingPlanta, region: e.target.value })} className={inputClass} />}
+                  </Campo>
+                  <Campo label="Zona operacional">
+                    {id => (
+                      <select id={id} value={editingPlanta.zona} onChange={(e) => setEditingPlanta({ ...editingPlanta, zona: e.target.value as any })} className={selectClass}>
                         <option value="Norte">Zona Norte</option>
                         <option value="Centro">Zona Centro</option>
                         <option value="Sur">Zona Sur</option>
                       </select>
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    <div>
-                      <label className="text-[10px] font-mono text-slate-400 uppercase">Enlace Google Maps</label>
-                      <input
-                        type="text"
-                        value={editingPlanta.maps_url || ''}
-                        onChange={(e) => setEditingPlanta({ ...editingPlanta, maps_url: e.target.value })}
-                        placeholder="https://maps.app.goo.gl/..."
-                        className="w-full bg-slate-950 border border-slate-800 rounded-xl p-2.5 text-xs text-white font-mono outline-none mt-1"
-                      />
-                    </div>
-
-                    <div>
-                      <label className="text-[10px] font-mono text-slate-400 uppercase">Tipo de Activo</label>
-                      <input
-                        type="text"
-                        value={editingPlanta.asset_type || 'PMGD/PMG Solar FV'}
-                        onChange={(e) => setEditingPlanta({ ...editingPlanta, asset_type: e.target.value })}
-                        className="w-full bg-slate-950 border border-slate-800 rounded-xl p-2.5 text-xs text-white outline-none mt-1"
-                      />
-                    </div>
-                  </div>
+                    )}
+                  </Campo>
+                  <Campo label="Enlace de Google Maps" span2>
+                    {id => (
+                      <div className="flex gap-2">
+                        <input id={id} type="url" value={editingPlanta.maps_url || ''} onChange={(e) => setEditingPlanta({ ...editingPlanta, maps_url: e.target.value })} placeholder="https://maps.app.goo.gl/..." className={inputClass} />
+                        {editingPlanta.maps_url && (
+                          <a href={editingPlanta.maps_url} target="_blank" rel="noreferrer" className="inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-[var(--radius-control)] border border-line px-3 text-sm font-medium text-ink hover:bg-surface-raised">
+                            <ExternalLink className="h-4 w-4" aria-hidden="true" /> Abrir
+                          </a>
+                        )}
+                      </div>
+                    )}
+                  </Campo>
+                  <Campo label="Tipo de activo">
+                    {id => <input id={id} type="text" value={editingPlanta.asset_type || 'PMGD/PMG Solar FV'} onChange={(e) => setEditingPlanta({ ...editingPlanta, asset_type: e.target.value })} className={inputClass} />}
+                  </Campo>
                 </div>
               )}
 
-              {/* TAB 2: DATOS TÉCNICOS INTERNOS */}
               {activeModalTab === 'tecnicos' && (
-                <div className="space-y-4">
-                  <div className="p-4 bg-slate-950/60 rounded-xl border border-slate-800">
-                    <h4 className="text-xs font-bold font-mono text-emerald-400 uppercase tracking-wider mb-3">
-                      Magnitudes de Potencia Físicas
-                    </h4>
-                    <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                      <div>
-                        <label className="text-[10px] font-mono text-slate-400 uppercase">Potencia Interna AC (MW)</label>
-                        <input
-                          type="number"
-                          step="0.1"
-                          value={editingPlanta.internal_power_mw !== null && editingPlanta.internal_power_mw !== undefined ? editingPlanta.internal_power_mw : editingPlanta.mwp}
-                          onChange={(e) => setEditingPlanta({ ...editingPlanta, internal_power_mw: parseFloat(e.target.value), mwp: parseFloat(e.target.value) })}
-                          className="w-full bg-slate-900 border border-slate-800 rounded-xl p-2.5 text-xs text-emerald-400 font-bold font-mono mt-1"
-                        />
-                      </div>
-
-                      <div>
-                        <label className="text-[10px] font-mono text-slate-400 uppercase">Potencia Pública AC CEN (MW)</label>
-                        <input
-                          type="number"
-                          step="0.01"
-                          value={editingPlanta.public_ac_mw || ''}
-                          onChange={(e) => setEditingPlanta({ ...editingPlanta, public_ac_mw: e.target.value ? parseFloat(e.target.value) : null })}
-                          placeholder="Ej: 6.0"
-                          className="w-full bg-slate-900 border border-slate-800 rounded-xl p-2.5 text-xs text-sky-400 font-bold font-mono mt-1"
-                        />
-                      </div>
-
-                      <div>
-                        <label className="text-[10px] font-mono text-slate-400 uppercase">Potencia Construcción DC (MWp)</label>
-                        <input
-                          type="number"
-                          step="0.01"
-                          value={editingPlanta.construction_dc_mwp || ''}
-                          onChange={(e) => setEditingPlanta({ ...editingPlanta, construction_dc_mwp: e.target.value ? parseFloat(e.target.value) : null })}
-                          placeholder="Ej: 8.3"
-                          className="w-full bg-slate-900 border border-slate-800 rounded-xl p-2.5 text-xs text-amber-400 font-bold font-mono mt-1"
-                        />
-                      </div>
+                <>
+                  <section>
+                    <h3 className="mb-3 text-base font-semibold text-ink">Potencia</h3>
+                    <div className="grid grid-cols-1 gap-x-5 gap-y-4 md:grid-cols-3">
+                      <Campo label="Potencia interna AC (MW)">
+                        {id => <input id={id} type="number" step="0.1" value={potenciaInterna(editingPlanta)} onChange={(e) => setEditingPlanta({ ...editingPlanta, internal_power_mw: parseFloat(e.target.value), mwp: parseFloat(e.target.value) })} className={inputClass} />}
+                      </Campo>
+                      <Campo label="Potencia AC registrada en el CEN (MW)">
+                        {id => <input id={id} type="number" step="0.01" value={editingPlanta.public_ac_mw || ''} onChange={(e) => setEditingPlanta({ ...editingPlanta, public_ac_mw: e.target.value ? parseFloat(e.target.value) : null })} placeholder="Ej: 6.0" className={inputClass} />}
+                      </Campo>
+                      <Campo label="Potencia de construcción DC (MWp)">
+                        {id => <input id={id} type="number" step="0.01" value={editingPlanta.construction_dc_mwp || ''} onChange={(e) => setEditingPlanta({ ...editingPlanta, construction_dc_mwp: e.target.value ? parseFloat(e.target.value) : null })} placeholder="Ej: 8.3" className={inputClass} />}
+                      </Campo>
                     </div>
-                  </div>
-
-                  <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                    <div>
-                      <label className="text-[10px] font-mono text-slate-400 uppercase">Seguidor / Tracker</label>
-                      <input
-                        type="text"
-                        value={editingPlanta.tracker || ''}
-                        onChange={(e) => setEditingPlanta({ ...editingPlanta, tracker: e.target.value })}
-                        placeholder="Ej: TRINA VANGUARD / ARTECH"
-                        className="w-full bg-slate-950 border border-slate-800 rounded-xl p-2.5 text-xs text-white mt-1"
-                      />
+                  </section>
+                  <section>
+                    <h3 className="mb-3 text-base font-semibold text-ink">Equipos</h3>
+                    <div className="grid grid-cols-1 gap-x-5 gap-y-4 md:grid-cols-3">
+                      <Campo label="Seguidor (tracker)">
+                        {id => <input id={id} type="text" value={editingPlanta.tracker || ''} onChange={(e) => setEditingPlanta({ ...editingPlanta, tracker: e.target.value })} placeholder="Ej: TRINA VANGUARD / ARTECH" className={inputClass} />}
+                      </Campo>
+                      <Campo label="Modelo de inversores">
+                        {id => <input id={id} type="text" value={editingPlanta.inverter_model || ''} onChange={(e) => setEditingPlanta({ ...editingPlanta, inverter_model: e.target.value })} placeholder="Ej: SUNGROW SG250HX" className={inputClass} />}
+                      </Campo>
+                      <Campo label="Cantidad de inversores / CT">
+                        {id => <input id={id} type="text" value={editingPlanta.inverter_quantity || ''} onChange={(e) => setEditingPlanta({ ...editingPlanta, inverter_quantity: e.target.value })} placeholder="Ej: 39 INV / 2 CT" className={inputClass} />}
+                      </Campo>
                     </div>
-
-                    <div>
-                      <label className="text-[10px] font-mono text-slate-400 uppercase">Modelo Inversores</label>
-                      <input
-                        type="text"
-                        value={editingPlanta.inverter_model || ''}
-                        onChange={(e) => setEditingPlanta({ ...editingPlanta, inverter_model: e.target.value })}
-                        placeholder="Ej: SUNGROW STRING / SG250HX"
-                        className="w-full bg-slate-950 border border-slate-800 rounded-xl p-2.5 text-xs text-white mt-1"
-                      />
-                    </div>
-
-                    <div>
-                      <label className="text-[10px] font-mono text-slate-400 uppercase">Cantidad Inversores / CT</label>
-                      <input
-                        type="text"
-                        value={editingPlanta.inverter_quantity || ''}
-                        onChange={(e) => setEditingPlanta({ ...editingPlanta, inverter_quantity: e.target.value })}
-                        placeholder="Ej: 39 INV / 2 CT"
-                        className="w-full bg-slate-950 border border-slate-800 rounded-xl p-2.5 text-xs text-white mt-1"
-                      />
-                    </div>
-                  </div>
-                </div>
+                  </section>
+                </>
               )}
 
-              {/* TAB 3: VALIDACIÓN PÚBLICA CEN */}
               {activeModalTab === 'publica' && (
-                <div className="space-y-4">
-                  <div className="p-4 bg-slate-950/60 rounded-xl border border-slate-800 space-y-3">
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs font-bold font-mono text-sky-400 uppercase tracking-wider flex items-center gap-1.5">
-                        <Globe className="h-4 w-4 text-sky-400" /> Registro del Coordinador Eléctrico Nacional (CEN)
-                      </span>
-
-                      <span className={`text-[10px] font-mono px-2.5 py-0.5 rounded font-bold border ${
-                        editingPlanta.confidence === 'Alta' ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/30' :
-                        editingPlanta.confidence === 'Media' ? 'bg-amber-500/10 text-amber-400 border-amber-500/30' :
-                        'bg-slate-950 text-slate-400 border-slate-800'
-                      }`}>
-                        Confiabilidad: {editingPlanta.confidence}
-                      </span>
-                    </div>
-
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2">
-                      <div>
-                        <label className="text-[10px] font-mono text-slate-400 uppercase">Nombre Público Registrado CEN</label>
-                        <input
-                          type="text"
-                          value={editingPlanta.public_name_cen || ''}
-                          onChange={(e) => setEditingPlanta({ ...editingPlanta, public_name_cen: e.target.value })}
-                          placeholder="Ej: PMGD PFV PARQUE CANTILLANA"
-                          className="w-full bg-slate-900 border border-slate-800 rounded-xl p-2.5 text-xs text-white font-mono mt-1"
-                        />
-                      </div>
-
-                      <div>
-                        <label className="text-[10px] font-mono text-slate-400 uppercase">Titular / Propietario Público</label>
-                        <input
-                          type="text"
-                          value={editingPlanta.public_owner || ''}
-                          onChange={(e) => setEditingPlanta({ ...editingPlanta, public_owner: e.target.value })}
-                          placeholder="Ej: PARQUE SOLAR CANTILLANA SPA"
-                          className="w-full bg-slate-900 border border-slate-800 rounded-xl p-2.5 text-xs text-white font-mono mt-1"
-                        />
-                      </div>
-                    </div>
-
-                    <div>
-                      <label className="text-[10px] font-mono text-slate-400 uppercase">Nota de Validación e Identificación</label>
-                      <textarea
-                        rows={2}
-                        value={editingPlanta.validation_note || ''}
-                        onChange={(e) => setEditingPlanta({ ...editingPlanta, validation_note: e.target.value })}
-                        className="w-full bg-slate-900 border border-slate-800 rounded-xl p-2.5 text-xs text-slate-300 font-sans outline-none mt-1"
-                      />
-                    </div>
+                <section>
+                  <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="text-base font-semibold text-ink">Registro del Coordinador Eléctrico Nacional (CEN)</h3>
+                    <Badge tono={TONO_CONFIABILIDAD[editingPlanta.confidence] || 'neutral'}>Confiabilidad: {editingPlanta.confidence}</Badge>
                   </div>
-                </div>
+                  <div className="grid grid-cols-1 gap-x-5 gap-y-4 md:grid-cols-2">
+                    <Campo label="Nombre registrado en el CEN">
+                      {id => <input id={id} type="text" value={editingPlanta.public_name_cen || ''} onChange={(e) => setEditingPlanta({ ...editingPlanta, public_name_cen: e.target.value })} placeholder="Ej: PMGD PFV PARQUE CANTILLANA" className={inputClass} />}
+                    </Campo>
+                    <Campo label="Titular registrado">
+                      {id => <input id={id} type="text" value={editingPlanta.public_owner || ''} onChange={(e) => setEditingPlanta({ ...editingPlanta, public_owner: e.target.value })} placeholder="Ej: PARQUE SOLAR CANTILLANA SPA" className={inputClass} />}
+                    </Campo>
+                    <Campo label="Nota de validación" span2>
+                      {id => <textarea id={id} rows={3} value={editingPlanta.validation_note || ''} onChange={(e) => setEditingPlanta({ ...editingPlanta, validation_note: e.target.value })} className={textareaClass} />}
+                    </Campo>
+                  </div>
+                </section>
               )}
 
-              {/* TAB 4: INFRAESTRUCTURA OPERACIONAL */}
               {activeModalTab === 'infraestructura' && (
-                <div className="space-y-4">
-                  <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                    <div>
-                      <label className="text-[10px] font-mono text-slate-400 uppercase">Distribuidora Interna</label>
-                      <input
-                        type="text"
-                        value={editingPlanta.internal_distributor || ''}
-                        onChange={(e) => setEditingPlanta({ ...editingPlanta, internal_distributor: e.target.value })}
-                        placeholder="Ej: CGE"
-                        className="w-full bg-slate-950 border border-slate-800 rounded-xl p-2.5 text-xs text-white mt-1"
-                      />
-                    </div>
-
-                    <div>
-                      <label className="text-[10px] font-mono text-slate-400 uppercase">Reconectador / Recloser</label>
-                      <input
-                        type="text"
-                        value={editingPlanta.recloser || ''}
-                        onChange={(e) => setEditingPlanta({ ...editingPlanta, recloser: e.target.value })}
-                        placeholder="Ej: NOJA POWER"
-                        className="w-full bg-slate-950 border border-slate-800 rounded-xl p-2.5 text-xs text-white mt-1"
-                      />
-                    </div>
-
-                    <div>
-                      <label className="text-[10px] font-mono text-slate-400 uppercase">Montaje Reconectador</label>
-                      <input
-                        type="text"
-                        value={editingPlanta.recloser_mount || ''}
-                        onChange={(e) => setEditingPlanta({ ...editingPlanta, recloser_mount: e.target.value })}
-                        placeholder="Ej: Bajo / Alto / Telescópica"
-                        className="w-full bg-slate-950 border border-slate-800 rounded-xl p-2.5 text-xs text-white mt-1"
-                      />
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                    <div>
-                      <label className="text-[10px] font-mono text-slate-400 uppercase">Subestación de Conexión (S/E)</label>
-                      <input
-                        type="text"
-                        value={editingPlanta.substation || ''}
-                        onChange={(e) => setEditingPlanta({ ...editingPlanta, substation: e.target.value })}
-                        placeholder="Ej: HOSPITAL"
-                        className="w-full bg-slate-950 border border-slate-800 rounded-xl p-2.5 text-xs text-white mt-1"
-                      />
-                    </div>
-
-                    <div>
-                      <label className="text-[10px] font-mono text-slate-400 uppercase">Alimentador</label>
-                      <input
-                        type="text"
-                        value={editingPlanta.feeder || ''}
-                        onChange={(e) => setEditingPlanta({ ...editingPlanta, feeder: e.target.value })}
-                        placeholder="Ej: Alimentador Champa"
-                        className="w-full bg-slate-950 border border-slate-800 rounded-xl p-2.5 text-xs text-white mt-1"
-                      />
-                    </div>
-
-                    <div>
-                      <label className="text-[10px] font-mono text-slate-400 uppercase">Medidor Principal</label>
-                      <input
-                        type="text"
-                        value={editingPlanta.meter || ''}
-                        onChange={(e) => setEditingPlanta({ ...editingPlanta, meter: e.target.value })}
-                        placeholder="Ej: ION7400 / ION8650"
-                        className="w-full bg-slate-950 border border-slate-800 rounded-xl p-2.5 text-xs text-white mt-1"
-                      />
-                    </div>
-                  </div>
+                <div className="grid grid-cols-1 gap-x-5 gap-y-4 md:grid-cols-3">
+                  <Campo label="Distribuidora">
+                    {id => <input id={id} type="text" value={editingPlanta.internal_distributor || ''} onChange={(e) => setEditingPlanta({ ...editingPlanta, internal_distributor: e.target.value })} placeholder="Ej: CGE" className={inputClass} />}
+                  </Campo>
+                  <Campo label="Reconectador">
+                    {id => <input id={id} type="text" value={editingPlanta.recloser || ''} onChange={(e) => setEditingPlanta({ ...editingPlanta, recloser: e.target.value })} placeholder="Ej: NOJA POWER" className={inputClass} />}
+                  </Campo>
+                  <Campo label="Montaje del reconectador">
+                    {id => <input id={id} type="text" value={editingPlanta.recloser_mount || ''} onChange={(e) => setEditingPlanta({ ...editingPlanta, recloser_mount: e.target.value })} placeholder="Ej: Bajo / Alto / Telescópica" className={inputClass} />}
+                  </Campo>
+                  <Campo label="Subestación de conexión">
+                    {id => <input id={id} type="text" value={editingPlanta.substation || ''} onChange={(e) => setEditingPlanta({ ...editingPlanta, substation: e.target.value })} placeholder="Ej: HOSPITAL" className={inputClass} />}
+                  </Campo>
+                  <Campo label="Alimentador">
+                    {id => <input id={id} type="text" value={editingPlanta.feeder || ''} onChange={(e) => setEditingPlanta({ ...editingPlanta, feeder: e.target.value })} placeholder="Ej: Alimentador Champa" className={inputClass} />}
+                  </Campo>
+                  <Campo label="Medidor principal">
+                    {id => <input id={id} type="text" value={editingPlanta.meter || ''} onChange={(e) => setEditingPlanta({ ...editingPlanta, meter: e.target.value })} placeholder="Ej: ION7400 / ION8650" className={inputClass} />}
+                  </Campo>
                 </div>
               )}
 
-              {/* TAB 5: TELEMETRÍA Y RIESGOS */}
               {activeModalTab === 'telemetria' && (
-                <div className="space-y-4">
-                  <div className="p-4 bg-slate-950/60 rounded-xl border border-slate-800 space-y-3">
-                    <h4 className="text-xs font-bold font-mono text-amber-400 uppercase tracking-wider flex items-center gap-1.5">
-                      <Radio className="h-4 w-4 text-amber-400" /> Monitoreo y Telemetría
-                    </h4>
-
-                    <div className="grid grid-cols-2 md:grid-cols-4 gap-3 text-center">
-                      <div className="bg-slate-900 p-2.5 rounded-xl border border-slate-800">
-                        <div className="text-[9px] font-mono text-slate-500">SCADA</div>
-                        <div className="text-xs font-bold text-slate-300 font-mono mt-0.5">
-                          {editingPlanta.scada?.status || 'desconocido'}
-                        </div>
+                <section>
+                  <h3 className="mb-1 text-base font-semibold text-ink">Monitoreo</h3>
+                  <p className="mb-4 text-sm text-ink-muted">Estado de los sistemas de monitoreo registrados en el catastro. Las claves de acceso no se guardan en ORBI.</p>
+                  <dl className="grid grid-cols-2 gap-4 md:grid-cols-3">
+                    {[
+                      ['SCADA', editingPlanta.scada?.status],
+                      ['Estación meteorológica', editingPlanta.meteorology?.status],
+                      ['Cámaras (CCTV)', editingPlanta.cctv?.status],
+                    ].map(([label, estado]) => (
+                      <div key={label} className="rounded-[var(--radius-control)] border border-line bg-surface-raised px-4 py-3">
+                        <dt className="text-xs font-medium text-ink-muted">{label}</dt>
+                        <dd className="mt-1 text-sm font-semibold text-ink">{ESTADO_MONITOREO[String(estado || 'unknown')] || String(estado)}</dd>
                       </div>
-
-                      <div className="bg-slate-900 p-2.5 rounded-xl border border-slate-800">
-                        <div className="text-[9px] font-mono text-slate-500">Meteorología</div>
-                        <div className="text-xs font-bold text-slate-300 font-mono mt-0.5">
-                          {editingPlanta.meteorology?.status || 'desconocido'}
-                        </div>
-                      </div>
-
-                      <div className="bg-slate-900 p-2.5 rounded-xl border border-slate-800">
-                        <div className="text-[9px] font-mono text-slate-500">CCTV</div>
-                        <div className="text-xs font-bold text-slate-300 font-mono mt-0.5">
-                          {editingPlanta.cctv?.status || 'desconocido'}
-                        </div>
-                      </div>
-
-                      <div className="bg-slate-900 p-2.5 rounded-xl border border-slate-800">
-                        <div className="text-[9px] font-mono text-slate-500">Credenciales</div>
-                        <div className="text-xs font-bold text-emerald-400 font-mono mt-0.5">
-                          Excluidas (Seguro)
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                </div>
+                    ))}
+                  </dl>
+                </section>
               )}
-            </div>
+            </fieldset>
 
-            {/* Pie del Modal con Guardado */}
-            <div className="p-4 border-t border-slate-800 bg-slate-950 flex items-center justify-between">
-              <button
-                type="button"
-                onClick={() => setRetiringPlanta(editingPlanta)}
-                className="px-3 py-2 rounded-xl border border-rose-500/30 bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 text-xs font-mono flex items-center gap-1.5 transition-colors cursor-pointer"
-              >
-                <Trash2 className="h-3.5 w-3.5" /> Retirar de Master DB
-              </button>
-
+            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line px-6 py-4">
+              {canEdit ? (
+                <Button variant="danger" icon={<Trash2 />} onClick={() => setRetiringPlanta(editingPlanta)}>Retirar del catastro</Button>
+              ) : <span className="text-sm text-ink-muted">Solo jefatura y coordinación pueden modificar el catastro.</span>}
               <div className="flex items-center gap-2">
-                <button
-                  onClick={() => setEditingPlanta(null)}
-                  className="px-4 py-2 rounded-xl border border-slate-800 hover:bg-slate-900 text-xs font-mono text-slate-400 transition-colors cursor-pointer"
-                >
-                  Cancelar
-                </button>
-                <button
-                  onClick={handleSaveEdit}
-                  className="px-5 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-slate-950 font-bold text-xs font-mono flex items-center gap-1.5 transition-all shadow-lg shadow-emerald-500/10 cursor-pointer"
-                >
-                  <Check className="h-4 w-4" /> Guardar Cambios Ficha
-                </button>
+                <Button variant="ghost" onClick={() => setEditingPlanta(null)}>{canEdit ? 'Cancelar' : 'Cerrar'}</Button>
+                {canEdit && <Button variant="primary" icon={<Check />} onClick={handleSaveEdit}>Guardar cambios</Button>}
               </div>
             </div>
           </div>
         </div>
       )}
 
-      {/* Modal Confirmación Reset Master DB */}
+      {/* REGISTRAR PLANTA */}
+      {showCreateModal && canEdit && (
+        <Dialogo titulo="Registrar planta" onCerrar={() => setShowCreateModal(false)} ancho="max-w-2xl">
+          {createError && (
+            <div role="alert" className="flex items-center gap-2 rounded-[var(--radius-control)] border border-danger/30 bg-danger/10 px-4 py-3 text-sm text-ink">
+              <AlertTriangle className="h-4 w-4 shrink-0 text-danger" aria-hidden="true" />
+              <span>{createError}</span>
+            </div>
+          )}
+          <div className="grid grid-cols-1 gap-x-5 gap-y-4 sm:grid-cols-2">
+            <Campo label="ID de la planta">
+              {id => <input id={id} type="text" value={newPlanta.orbi_id || ''} onChange={e => setNewPlanta({ ...newPlanta, orbi_id: e.target.value })} className={`${inputClass} font-mono`} />}
+            </Campo>
+            <Campo label="Nombre de la planta">
+              {id => <input id={id} type="text" value={newPlanta.name || ''} onChange={e => setNewPlanta({ ...newPlanta, name: e.target.value })} className={inputClass} />}
+            </Campo>
+            <Campo label="Cliente o propietario">
+              {id => <input id={id} type="text" value={newPlanta.cliente || ''} onChange={e => setNewPlanta({ ...newPlanta, cliente: e.target.value })} className={inputClass} />}
+            </Campo>
+            <Campo label="Potencia (MWp)">
+              {id => <input id={id} type="number" step="0.1" min={0} value={newPlanta.mwp ?? ''} onChange={e => setNewPlanta({ ...newPlanta, mwp: parseFloat(e.target.value) })} className={inputClass} />}
+            </Campo>
+            <Campo label="Comuna">
+              {id => <input id={id} type="text" value={newPlanta.commune || ''} onChange={e => setNewPlanta({ ...newPlanta, commune: e.target.value })} className={inputClass} />}
+            </Campo>
+            <Campo label="Región">
+              {id => <input id={id} type="text" value={newPlanta.region || ''} onChange={e => setNewPlanta({ ...newPlanta, region: e.target.value })} className={inputClass} />}
+            </Campo>
+            <Campo label="Zona operacional">
+              {id => (
+                <select id={id} value={newPlanta.zona} onChange={e => setNewPlanta({ ...newPlanta, zona: e.target.value as any })} className={selectClass}>
+                  <option value="Norte">Zona Norte</option>
+                  <option value="Centro">Zona Centro</option>
+                  <option value="Sur">Zona Sur</option>
+                </select>
+              )}
+            </Campo>
+            <Campo label="Estado">
+              {id => (
+                <select id={id} value={newPlanta.estado} onChange={e => setNewPlanta({ ...newPlanta, estado: e.target.value as any })} className={selectClass}>
+                  {['Operacional', 'Limitada', 'Fuera de Servicio', 'En Mantenimiento'].map(v => <option key={v} value={v}>{v}</option>)}
+                </select>
+              )}
+            </Campo>
+            <Campo label="Supervisor">
+              {id => (
+                <select id={id} value={newPlanta.supervisor} onChange={e => setNewPlanta({ ...newPlanta, supervisor: e.target.value })} className={selectClass}>
+                  {supervisors.length === 0 && <option value={newPlanta.supervisor}>{newPlanta.supervisor}</option>}
+                  {supervisors.map(s => <option key={s.id} value={s.name}>{s.name}</option>)}
+                </select>
+              )}
+            </Campo>
+            <Campo label="Ingeniero">
+              {id => (
+                <select id={id} value={newPlanta.ingeniero} onChange={e => setNewPlanta({ ...newPlanta, ingeniero: e.target.value })} className={selectClass}>
+                  {engineers.length === 0 && <option value={newPlanta.ingeniero}>{newPlanta.ingeniero}</option>}
+                  {engineers.map(s => <option key={s.id} value={s.name}>{s.name}</option>)}
+                </select>
+              )}
+            </Campo>
+          </div>
+          <div className="flex justify-end gap-2 border-t border-line pt-4">
+            <Button variant="ghost" onClick={() => setShowCreateModal(false)}>Cancelar</Button>
+            <Button variant="primary" icon={<Plus />} onClick={handleCreatePlanta}>Registrar planta</Button>
+          </div>
+        </Dialogo>
+      )}
+
+      {/* RESTAURAR CATASTRO */}
       {showRestoreConfirm && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-md p-4">
-          <div className="bg-slate-900 border border-slate-800 rounded-2xl p-6 w-full max-w-md shadow-2xl relative space-y-4">
-            <div className="flex items-center gap-2 text-amber-400 font-bold text-sm border-b border-slate-800 pb-3">
-              <RotateCcw className="h-5 w-5 text-amber-400" />
-              Restaurar Base Master Original (59 Plantas)
-            </div>
-
-            <p className="text-xs text-slate-300 leading-relaxed">
-              ¿Está seguro de que desea restaurar las 59 plantas del catastro unificado? Se restablecerán todos los atributos master en <code className="text-amber-300 bg-slate-950 px-1 py-0.5 rounded border border-slate-800 font-mono">orbi_om_db_plantas</code>.
-            </p>
-
-            <div className="flex justify-end gap-3 pt-3 border-t border-slate-800">
-              <button
-                onClick={() => setShowRestoreConfirm(false)}
-                className="px-4 py-2 rounded-xl border border-slate-800 hover:bg-slate-950 text-xs font-mono text-slate-400 transition-colors cursor-pointer"
-              >
-                Cancelar
-              </button>
-
-              <button
-                onClick={() => {
-                  onUpdate(INITIAL_PLANTAS);
-                  setShowRestoreConfirm(false);
-                }}
-                className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-slate-950 font-bold text-xs font-mono flex items-center gap-1.5 transition-colors cursor-pointer"
-              >
-                <RotateCcw className="h-3.5 w-3.5" /> Confirmar Reset Master DB
-              </button>
-            </div>
+        <Dialogo titulo={`Restaurar el catastro original (${INITIAL_PLANTAS.length} plantas)`} onCerrar={() => setShowRestoreConfirm(false)}>
+          <p className="text-sm leading-relaxed text-ink">
+            Se reemplazan todas las fichas por los datos originales del catastro. Los cambios hechos a mano en las fichas se pierden.
+          </p>
+          <div className="flex justify-end gap-2 border-t border-line pt-4">
+            <Button variant="ghost" onClick={() => setShowRestoreConfirm(false)}>Cancelar</Button>
+            <Button variant="danger" icon={<RotateCcw />} onClick={() => { onUpdate(INITIAL_PLANTAS); setShowRestoreConfirm(false); }}>Restaurar catastro</Button>
           </div>
-        </div>
+        </Dialogo>
       )}
 
-      {/* Modal Confirmación Retirar Planta */}
+      {/* RETIRAR PLANTA */}
       {retiringPlanta && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-md p-4">
-          <div className="bg-slate-900 border border-slate-800 rounded-2xl p-6 w-full max-w-md shadow-2xl relative space-y-4">
-            <div className="flex items-center gap-2 text-rose-400 font-bold text-sm border-b border-slate-800 pb-3">
-              <Trash2 className="h-5 w-5 text-rose-400" />
-              Retirar Planta de la Base Master
-            </div>
-
-            <p className="text-xs text-slate-300 leading-relaxed">
-              ¿Desea retirar la planta <strong className="text-white">{retiringPlanta.name || retiringPlanta.plant_name}</strong> (ID: <code className="text-emerald-400 font-mono">{retiringPlanta.orbi_id || retiringPlanta.id}</code>)?
-            </p>
-
-            <div className="flex justify-end gap-3 pt-3 border-t border-slate-800">
-              <button
-                onClick={() => setRetiringPlanta(null)}
-                className="px-4 py-2 rounded-xl border border-slate-800 hover:bg-slate-950 text-xs font-mono text-slate-400 transition-colors cursor-pointer"
-              >
-                Cancelar
-              </button>
-
-              <button
-                onClick={handleConfirmRetiro}
-                className="px-4 py-2 rounded-xl bg-rose-500 hover:bg-rose-600 text-white font-bold text-xs font-mono flex items-center gap-1.5 transition-colors cursor-pointer"
-              >
-                <Trash2 className="h-3.5 w-3.5" /> Confirmar Retiro
-              </button>
-            </div>
+        <Dialogo titulo="Retirar planta del catastro" onCerrar={() => setRetiringPlanta(null)}>
+          <p className="text-sm leading-relaxed text-ink">
+            ¿Retirar <strong>{retiringPlanta.name || retiringPlanta.plant_name}</strong> (<span className="font-mono text-xs">{retiringPlanta.orbi_id || retiringPlanta.id}</span>) del catastro? Deja de aparecer en filtros y listas.
+          </p>
+          <div className="flex justify-end gap-2 border-t border-line pt-4">
+            <Button variant="ghost" onClick={() => setRetiringPlanta(null)}>Cancelar</Button>
+            <Button variant="danger" icon={<Trash2 />} onClick={handleConfirmRetiro}>Retirar planta</Button>
           </div>
-        </div>
+        </Dialogo>
       )}
+    </div>
+  );
+}
+
+const etiqueta = 'mb-1 block text-xs font-medium text-ink-muted';
+
+const TONO_ESTADO: Record<string, Tono> = {
+  Operacional: 'ok',
+  Limitada: 'warn',
+  'Fuera de Servicio': 'danger',
+  'En Mantenimiento': 'info',
+};
+
+const TONO_CONFIABILIDAD: Record<string, Tono> = {
+  Alta: 'ok',
+  Media: 'warn',
+  Baja: 'danger',
+};
+
+const ESTADO_MONITOREO: Record<string, string> = {
+  unknown: 'Sin información',
+  ok: 'Operativo',
+  online: 'En línea',
+  offline: 'Sin conexión',
+  partial: 'Parcial',
+};
+
+/** Etiqueta y control enlazados. */
+function Campo({ label, span2, children }: { label: string; span2?: boolean; children: (id: string) => React.ReactNode }) {
+  const id = useId();
+  return (
+    <div className={`min-w-0 ${span2 ? 'md:col-span-2' : ''}`}>
+      <label htmlFor={id} className={etiqueta}>{label}</label>
+      {children(id)}
+    </div>
+  );
+}
+
+function Dialogo({ titulo, onCerrar, ancho = 'max-w-md', children }: { titulo: string; onCerrar: () => void; ancho?: string; children: React.ReactNode }) {
+  const id = useId();
+  return (
+    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/50 p-4" onClick={onCerrar}>
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={id}
+        onClick={e => e.stopPropagation()}
+        className={`max-h-[92vh] w-full ${ancho} space-y-4 overflow-y-auto rounded-[var(--radius-card)] border border-line bg-surface p-6 shadow-2xl`}
+      >
+        <div className="flex items-start justify-between gap-3">
+          <h2 id={id} className="text-lg font-semibold text-ink">{titulo}</h2>
+          <button type="button" onClick={onCerrar} aria-label="Cerrar" className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-[var(--radius-control)] text-ink-muted hover:bg-surface-raised hover:text-ink">
+            <X className="h-5 w-5" aria-hidden="true" />
+          </button>
+        </div>
+        {children}
+      </div>
     </div>
   );
 }

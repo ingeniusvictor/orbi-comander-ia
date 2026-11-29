@@ -1,37 +1,31 @@
 import React, { useState, useEffect } from "react";
-import { motion, AnimatePresence } from "motion/react";
-import { 
-  Sliders, 
-  Database, 
-  Search, 
-  X, 
-  PlusCircle, 
-  Navigation, 
-  Radio, 
-  Check, 
-  Edit2, 
-  Trash2, 
-  MapPin, 
-  Compass, 
-  Activity, 
-  Clock, 
-  Wrench, 
-  ShieldAlert,
-  Car,
+import { confirmar } from '../../../components/Dialogo';
+import {
+  Search,
+  X,
+  PlusCircle,
+  Navigation,
+  Radio,
+  Check,
+  Edit2,
+  MapPin,
+  Clock,
+  Wrench,
   ChevronRight,
-  UserCheck,
   Building2,
-  FileText,
   Truck,
   RotateCcw,
   CheckCircle2,
-  AlertTriangle,
   Info,
-  Calendar,
-  Layers,
-  Sparkles,
-  Award
+  Layers
 } from "lucide-react";
+
+import PageHeader from "../../../components/ui/PageHeader";
+import Button from "../../../components/ui/Button";
+import Tabs, { panelId, tabId } from "../../../components/ui/Tabs";
+import { Badge, type Tono } from "../../../components/ui/StatusBadge";
+import { FormSection, Field, inputClass, selectClass } from "../../../components/ui/FormSection";
+import { notify } from "../../../components/Toaster";
 
 import { 
   Vehiculo, 
@@ -103,11 +97,10 @@ export default function OrbiFleetStandaloneShell({ userRole: propUserRole }: { u
     descripcion: ""
   });
 
-  // GPS Sync settings (SANDBOX MODE ONLY)
+  // Ubicación simulada (no hay GPS conectado)
   const [isGpsLinked, setIsGpsLinked] = useState(false);
   const [isGpsConnecting, setIsGpsConnecting] = useState(false);
   const [gpsProvider, setGpsProvider] = useState("Proveedor Enlace Sandbox SIM");
-  const [gpsApiKey, setGpsApiKey] = useState("SANDBOX-TOKEN-NO-OPERATIVO");
   const [gpsApiResponseLog, setGpsApiResponseLog] = useState<any>(null);
 
   // Editing mileage inline
@@ -127,15 +120,9 @@ export default function OrbiFleetStandaloneShell({ userRole: propUserRole }: { u
     }
   }, [vehicles]);
 
-  // Notifications
-  const [showNotification, setShowNotification] = useState<{
-    text: string;
-    type: "success" | "info" | "error";
-  } | null>(null);
-
+  // Avisos (componente común de la app)
   const triggerNotification = (text: string, type: "success" | "info" | "error" = "success") => {
-    setShowNotification({ text, type });
-    setTimeout(() => setShowNotification(null), 4000);
+    notify(text, type);
   };
 
   // Persist vehicles to localStorage
@@ -160,16 +147,9 @@ export default function OrbiFleetStandaloneShell({ userRole: propUserRole }: { u
           setIsGpsLinked(true);
           setGpsApiResponseLog({
             success: true,
-            mode: "sandbox-active",
-            message: `¡Simulación GPS Sandbox Activada! Telemetría simulada cargada para las 28 camionetas de la base canónica.`,
-            details: {
-              responseTimeMs: 120,
-              satellitesLocked: 14,
-              protocol: "Prot-SANDBOX-SIM-v1",
-              gpsQuality: "Sandbox Simulation Mode (No Real GPS)"
-            }
+            message: "Simulación activada: se muestran posiciones de ejemplo para cada camioneta."
           });
-          triggerNotification(`Enlace Sandbox GPS activo`, "success");
+          triggerNotification("Ubicación simulada activada.", "success");
 
           setVehicles(prev => prev.map(v => {
             let lat = -33.45;
@@ -210,22 +190,22 @@ export default function OrbiFleetStandaloneShell({ userRole: propUserRole }: { u
           setIsGpsLinked(false);
           setGpsApiResponseLog({
             success: true,
-            message: "Simulación Sandbox GPS pausada por el operador."
+            message: "Simulación apagada."
           });
-          triggerNotification("Enlace Sandbox GPS desvinculado", "info");
+          triggerNotification("Ubicación simulada apagada.", "info");
 
           setVehicles(prev => prev.map(v => ({
             ...v,
             gpsConnected: false,
             speedKmh: 0,
             heading: "N/A",
-            lastLocationName: "Enlace GPS Desactivado (Sandbox)"
+            lastLocationName: "Sin ubicación"
           })));
         }
       } catch (err: any) {
         setGpsApiResponseLog({
           success: false,
-          message: `Error en Gateway Sandbox: ${err.message}`
+          message: `No se pudo activar la simulación: ${err.message}`
         });
         setIsGpsLinked(false);
       } finally {
@@ -235,8 +215,8 @@ export default function OrbiFleetStandaloneShell({ userRole: propUserRole }: { u
   };
 
   // Restore factory canonical master database
-  const handleResetToFactory = () => {
-    if (window.confirm("¿Desea restablecer la base de datos canónica de Flota ORBI (28 asignaciones)? Se revertirán los cambios locales de esta sesión.")) {
+  const handleResetToFactory = async () => {
+    if (await confirmar({ titulo: '¿Restablecer la flota?', mensaje: 'Vuelven las 28 camionetas originales y se pierden los cambios hechos en este equipo.', accion: 'Restablecer', peligro: true })) {
       localStorage.removeItem("orbi_fleet_standalone_vehicles");
       const masterList = loadFleetMasterVehicles();
       setVehicles(masterList);
@@ -244,7 +224,7 @@ export default function OrbiFleetStandaloneShell({ userRole: propUserRole }: { u
       setIsGpsLinked(false);
       setGpsApiResponseLog(null);
       setSelectedVehicle(masterList[0] || null);
-      triggerNotification("Base de datos de Flota canónica restablecida (28 vehículos)", "info");
+      triggerNotification("Flota restablecida (28 camionetas).", "info");
     }
   };
 
@@ -312,1225 +292,855 @@ export default function OrbiFleetStandaloneShell({ userRole: propUserRole }: { u
     ? (vehicles.find(v => (v.fleet_id && v.fleet_id === selectedVehicle.fleet_id) || v.patente === selectedVehicle.patente) || selectedVehicle) 
     : null;
 
+  const handleGuardarVehiculo = () => {
+    const dispPlate = newVehicle.plate_display || newVehicle.patente || "PENDIENTE";
+    const normPlate = dispPlate.replace(/-/g, "").toUpperCase();
+    const fid = newVehicle.fleet_id || `FLEET-CH-${String(vehicles.length + 1).padStart(3, '0')}`;
+
+    const freshV: Vehiculo = {
+      fleet_id: fid,
+      portfolio: "Chile O&M",
+      patente: dispPlate,
+      plate: normPlate === "PENDIENTE" ? null : normPlate,
+      plate_display: dispPlate,
+      brand: newVehicle.brand || "Toyota",
+      marca: newVehicle.brand || "Toyota",
+      model: newVehicle.model || "Hilux 4x4",
+      modelo: newVehicle.model || "Hilux 4x4",
+      vehicle_type: "Pick-Up 4x4",
+      drive: "4x4",
+      fuel: "Diésel",
+      conductor: newVehicle.conductor || "Sin asignar",
+      asignadoA: newVehicle.conductor || "Sin asignar",
+      personalAsociado: [newVehicle.conductor || "Técnico O&M"],
+      zona: newVehicle.zona || "Centro",
+      estado: newVehicle.estado || "Asignado",
+      kilometraje: newVehicle.kilometraje || 0,
+      odometer_km_last_known: newVehicle.kilometraje || 0,
+      odometer_date: todayISO,
+      assignment: {
+        assignee: newVehicle.conductor || "Sin asignar",
+        zone: newVehicle.zona || "Centro",
+        base_city: newVehicle.zona === "Norte" ? "Copiapó" : newVehicle.zona === "Sur" ? "Chillán" : "Santiago",
+        status: (newVehicle.estado as any) || "Asignado"
+      },
+      leasing: {
+        company: (newVehicle.leasing?.company as any) || "Econorent",
+        contract_reference: `CTR-${Math.floor(Math.random()*9000)+1000}`,
+        start_date: "2025-01-01",
+        end_date: "2028-01-01",
+        term_months: 36,
+        monthly_uf: 24.5,
+        contract_status: "Vigente"
+      },
+      delivery: {
+        date: todayISO,
+        status: newVehicle.estado === "Pendiente entrega" ? "Pendiente" : "Entregado"
+      },
+      replacement: {
+        previous_provider: null,
+        previous_plate: null,
+        return_required: false
+      },
+      documentsMaster: {
+        soap_expiry: "2027-03-31",
+        technical_inspection_expiry: "2026-11-15",
+        circulation_permit_expiry: "2027-03-31",
+        status: "OK"
+      },
+      checklistMaster: {
+        last_date: todayISO,
+        status: "Aprobado",
+        compliance_pct: 100
+      },
+      gpsMaster: {
+        mode: "sandbox",
+        real_gps_enabled: false,
+        provider: "Enlace Sandbox SIM"
+      },
+      incidentsMaster: {
+        open_count: 0,
+        notes: []
+      },
+      data_quality: "Enriquecida",
+      vencimientoPermiso: "2027-03-31",
+      vencimientoRevision: "2026-11-15",
+      vencimientoSeguro: "2027-03-31"
+    };
+
+    setVehicles(prev => [freshV, ...prev]);
+    setIsAddingVehicle(false);
+    triggerNotification(`Camioneta ${freshV.fleet_id} (${freshV.plate_display}) registrada.`, "success");
+  };
+
+  const handleGuardarMantencion = () => {
+    if (!newMaint.patente) {
+      notify("Seleccione una camioneta.", "error");
+      return;
+    }
+    const freshM: MantenimientoVehiculo = {
+      id: `maint-${Date.now()}`,
+      patente: newMaint.patente,
+      fecha: newMaint.fecha || new Date().toISOString().split("T")[0],
+      tipo: newMaint.tipo as any,
+      km: newMaint.km || 0,
+      responsable: newMaint.responsable || "Taller Mecánico",
+      descripcion: newMaint.descripcion || "Mantenimiento preventivo general"
+    };
+
+    setMaintenances(prev => [freshM, ...prev]);
+
+    // Actualiza el kilometraje del vehículo
+    setVehicles(prev => prev.map(v => {
+      if ((v.plate_display || v.patente) === freshM.patente) {
+        return {
+          ...v,
+          kilometraje: Math.max(v.kilometraje || 0, freshM.km),
+          odometer_km_last_known: Math.max(v.odometer_km_last_known || 0, freshM.km),
+          odometer_date: freshM.fecha
+        };
+      }
+      return v;
+    }));
+
+    setIsAddingMaint(false);
+    triggerNotification(`Mantención registrada para la camioneta ${freshM.patente}.`, "success");
+    setNewMaint({ patente: "", fecha: new Date().toISOString().split("T")[0], tipo: "Preventivo", km: 0, responsable: "", descripcion: "" });
+  };
+
+  const guardarKm = (v: Vehiculo) => {
+    setVehicles(prev => prev.map(item => {
+      if ((item.fleet_id || item.patente) === (v.fleet_id || v.patente)) {
+        return {
+          ...item,
+          kilometraje: editingKmValue,
+          odometer_km_last_known: editingKmValue
+        };
+      }
+      return item;
+    }));
+    setEditingKmPatente(null);
+    triggerNotification(`Kilometraje de ${v.fleet_id} actualizado.`, "success");
+  };
+
+  const estadoDe = (v: Vehiculo) => v.assignment?.status || v.estado || "Asignado";
+  const tonoAsignacion = (estado: string): Tono =>
+    estado === "Asignado" ? "ok" : estado === "Pendiente entrega" ? "warn" : estado === "Pendiente patente" ? "info" : "neutral";
+
+  const chip = (activo: boolean) =>
+    `min-h-9 rounded-full border px-3 text-xs font-medium transition-colors ${
+      activo ? "border-accent bg-accent/10 text-ink" : "border-line bg-surface text-ink-muted hover:text-ink"
+    }`;
+
+  const TABS_FICHA: { id: typeof detailTab; label: string }[] = [
+    { id: 'id', label: 'Vehículo' },
+    { id: 'assign', label: 'Asignación' },
+    { id: 'leasing', label: 'Leasing' },
+    { id: 'delivery', label: 'Entrega' },
+    { id: 'maint', label: 'Odómetro' },
+    { id: 'docs', label: 'Documentos' },
+    { id: 'gps', label: 'Ubicación' },
+  ];
+
   return (
-    <div className="max-w-7xl mx-auto px-4 py-8 space-y-6">
-      
-      {/* Persistent Sandbox Warning Banner */}
-      <div className="bg-amber-500/10 border border-amber-500/30 text-amber-300 px-4 py-2.5 rounded-xl flex items-center justify-between gap-3 font-mono text-xs shadow-lg">
-        <div className="flex items-center gap-2 min-w-0">
-          <span className="w-2.5 h-2.5 rounded-full bg-amber-400 animate-pulse shrink-0" />
-          <span className="font-bold uppercase tracking-wide truncate">
-            MODULO 13B — SANDBOX — GPS SIMULADO — SIN GEOLOCALIZACIÓN REAL — NO OPERATIVO
-          </span>
-        </div>
-        <div className="flex items-center gap-2 shrink-0">
-          <span className="text-[10px] text-teal-400 font-bold bg-teal-500/10 px-2 py-0.5 rounded border border-teal-500/20 font-mono">
-            BASE CANÓNICA: 28 REGISTROS
-          </span>
-          <span className="text-[10px] text-amber-400/80 font-bold bg-amber-500/10 px-2 py-0.5 rounded border border-amber-500/20 uppercase hidden sm:inline font-mono">
-            NON-OPERATIONAL
-          </span>
-        </div>
-      </div>
-      
-      {/* Toast Notification */}
-      <AnimatePresence>
-        {showNotification && (
-          <motion.div 
-            initial={{ opacity: 0, y: -20 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -20 }}
-            className={`fixed top-4 right-4 z-50 px-4 py-3 rounded-xl border shadow-2xl flex items-center gap-3 font-sans text-xs ${
-              showNotification.type === "success" 
-                ? "bg-teal-950/90 border-teal-500/40 text-teal-300"
-                : showNotification.type === "error"
-                  ? "bg-red-950/90 border-red-500/40 text-red-300"
-                  : "bg-zinc-900/95 border-zinc-750 text-zinc-300"
-            }`}
-          >
-            <div className={`w-2 h-2 rounded-full ${
-              showNotification.type === "success" ? "bg-teal-400" : showNotification.type === "error" ? "bg-red-400" : "bg-zinc-400"
-            } animate-pulse`} />
-            <p className="font-semibold">{showNotification.text}</p>
-          </motion.div>
-        )}
-      </AnimatePresence>
+    <div className="space-y-6">
+      <PageHeader
+        titulo="Flota y Logística"
+        migas={['Inicio', 'Flota y Logística']}
+        registros={filteredVehicles.length}
+        acciones={
+          <>
+            <Button variant="primary" icon={<PlusCircle />} onClick={() => setIsAddingVehicle(!isAddingVehicle)}>
+              {isAddingVehicle ? "Cerrar formulario" : "Registrar camioneta"}
+            </Button>
+            <Button variant="secondary" icon={<Wrench />} onClick={() => setIsAddingMaint(!isAddingMaint)}>
+              {isAddingMaint ? "Cerrar mantención" : "Registrar mantención"}
+            </Button>
+            <Button variant="ghost" icon={<RotateCcw />} onClick={handleResetToFactory}>
+              Restablecer flota
+            </Button>
+          </>
+        }
+      >
+        <p className="text-sm text-ink-muted">
+          Camionetas de O&M: proveedores de leasing, entregas, reemplazos, odómetro, checklist y documentos al día.
+        </p>
+      </PageHeader>
 
-      {/* Header and Corporate branding */}
-      <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 border-b border-zinc-850 pb-6 text-left">
-        <div>
-          <div className="flex items-center gap-2">
-            <span className="text-[10px] font-mono text-teal-400 font-bold uppercase tracking-widest block">
-              ORBI COMMANDER CENTER — FLOTA Y LOGÍSTICA TERRENO
-            </span>
-            <span className="text-[9px] font-mono font-bold text-amber-400 bg-amber-500/10 border border-amber-500/20 px-2 py-0.5 rounded">
-              v1.0 MASTER DB
-            </span>
+      {/* Indicadores */}
+      <div className="grid grid-cols-2 gap-4 md:grid-cols-5">
+        <div className="space-y-1 rounded-[var(--radius-card)] border border-line bg-surface p-4">
+          <div className="flex items-center justify-between text-sm text-ink-muted">
+            <span>Total de camionetas</span>
+            <Layers aria-hidden="true" className="h-4 w-4" />
           </div>
-          <h1 className="text-2xl font-bold font-sans text-white tracking-tight flex items-center gap-2 mt-1">
-            <Truck size={24} className="text-teal-400" />
-            ORBI Fleet Master Database
-          </h1>
-          <p className="text-xs text-zinc-400 mt-1 max-w-3xl font-sans leading-relaxed">
-            Gestión canónica de la flota de vehículos O&M (28 asignaciones). Trazabilidad de proveedores leasing (Econorent / Gama), actas de entrega, reemplazos, control de odómetros, checklist operativo y estado documental legal.
-          </p>
+          <div className="text-2xl font-semibold tabular-nums text-ink">{totalVehicles}</div>
         </div>
 
-        {/* Action Controls */}
-        <div className="flex flex-wrap gap-2">
-          <button
-            onClick={handleResetToFactory}
-            className="px-3 py-1.5 bg-amber-500/10 border border-amber-500/30 text-amber-400 hover:bg-amber-500 hover:text-zinc-950 text-[10px] font-mono font-bold rounded-lg transition-all cursor-pointer flex items-center gap-1.5"
-            title="Restablecer base de datos canónica de 28 vehículos"
-          >
-            <RotateCcw size={11} />
-            RESTABLECER (28 VEHÍCULOS)
-          </button>
-          <button
-            onClick={() => setIsAddingMaint(!isAddingMaint)}
-            className="px-3 py-1.5 bg-zinc-900 border border-zinc-800 text-zinc-300 hover:border-zinc-700 text-[10px] font-mono font-bold rounded-lg transition-all cursor-pointer flex items-center gap-1.5"
-          >
-            <Wrench size={11} className="text-amber-500" />
-            + REGISTRAR MANTENCIÓN
-          </button>
-          <button
-            onClick={() => setIsAddingVehicle(!isAddingVehicle)}
-            className="px-3 py-1.5 bg-teal-500/15 border border-teal-500/30 text-teal-400 hover:bg-teal-500 hover:text-zinc-950 hover:border-transparent text-[10px] font-mono font-bold rounded-lg transition-all flex items-center gap-1.5 cursor-pointer"
-          >
-            <PlusCircle size={11} />
-            {isAddingVehicle ? "CERRAR FORMULARIO" : "REGISTRAR CAMIONETA"}
-          </button>
-        </div>
-      </div>
-
-      {/* Executive Metrics Strips Panel */}
-      <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
-        <div className="bg-zinc-900/60 border border-zinc-850 p-3.5 rounded-xl text-left space-y-1">
-          <div className="flex justify-between items-center text-zinc-500">
-            <span className="text-[9px] font-mono uppercase tracking-wider block font-bold">Total Asignaciones</span>
-            <Layers size={13} className="text-teal-400" />
+        <div className="space-y-1 rounded-[var(--radius-card)] border border-line bg-surface p-4">
+          <div className="flex items-center justify-between text-sm text-ink-muted">
+            <span>Asignadas</span>
+            <CheckCircle2 aria-hidden="true" className="h-4 w-4 text-ok" />
           </div>
-          <div className="flex justify-between items-baseline">
-            <span className="text-2xl font-bold font-sans text-white">{totalVehicles}</span>
-            <span className="text-[9px] font-mono text-teal-400 bg-teal-500/10 px-1.5 py-0.5 rounded font-bold">100% CANÓNICO</span>
-          </div>
-        </div>
-
-        <div className="bg-zinc-900/60 border border-zinc-850 p-3.5 rounded-xl text-left space-y-1">
-          <div className="flex justify-between items-center text-zinc-500">
-            <span className="text-[9px] font-mono uppercase tracking-wider block font-bold">Asignadas Activas</span>
-            <CheckCircle2 size={13} className="text-emerald-400" />
-          </div>
-          <div className="flex justify-between items-baseline">
-            <span className="text-2xl font-bold font-sans text-emerald-400">{assignedCount}</span>
-            <span className="text-[9px] font-mono text-emerald-400/80 bg-emerald-500/10 px-1.5 py-0.5 rounded font-bold">
-              {((assignedCount / totalVehicles) * 100).toFixed(0)}%
+          <div className="flex items-baseline justify-between gap-2">
+            <span className="text-2xl font-semibold tabular-nums text-ok">{assignedCount}</span>
+            <span className="text-xs text-ink-muted tabular-nums">
+              {totalVehicles > 0 ? ((assignedCount / totalVehicles) * 100).toFixed(0) : 0}%
             </span>
           </div>
         </div>
 
-        <div className="bg-zinc-900/60 border border-zinc-850 p-3.5 rounded-xl text-left space-y-1">
-          <div className="flex justify-between items-center text-zinc-500">
-            <span className="text-[9px] font-mono uppercase tracking-wider block font-bold">Pendientes Entrega/Patente</span>
-            <Clock size={13} className="text-amber-400" />
+        <div className="space-y-1 rounded-[var(--radius-card)] border border-line bg-surface p-4">
+          <div className="flex items-center justify-between text-sm text-ink-muted">
+            <span>Pendientes</span>
+            <Clock aria-hidden="true" className="h-4 w-4 text-warn" />
           </div>
-          <div className="flex justify-between items-baseline">
-            <span className="text-2xl font-bold font-sans text-amber-400">{pendingDeliveryCount + pendingPlateCount}</span>
-            <span className="text-[9px] font-mono text-amber-400 bg-amber-500/10 px-1.5 py-0.5 rounded font-bold">
-              {pendingDeliveryCount} Ent. / {pendingPlateCount} Pat.
-            </span>
+          <div className="flex items-baseline justify-between gap-2">
+            <span className="text-2xl font-semibold tabular-nums text-warn">{pendingDeliveryCount + pendingPlateCount}</span>
+            <span className="text-xs text-ink-muted">{pendingDeliveryCount} entrega · {pendingPlateCount} patente</span>
           </div>
         </div>
 
-        <div className="bg-zinc-900/60 border border-zinc-850 p-3.5 rounded-xl text-left space-y-1">
-          <div className="flex justify-between items-center text-zinc-500">
-            <span className="text-[9px] font-mono uppercase tracking-wider block font-bold">Proveedores Leasing</span>
-            <Building2 size={13} className="text-blue-400" />
+        <div className="space-y-1 rounded-[var(--radius-card)] border border-line bg-surface p-4">
+          <div className="flex items-center justify-between text-sm text-ink-muted">
+            <span>Proveedores de leasing</span>
+            <Building2 aria-hidden="true" className="h-4 w-4 text-info" />
           </div>
-          <div className="flex justify-between items-baseline">
-            <span className="text-2xl font-bold font-sans text-blue-400">2</span>
-            <span className="text-[9px] font-mono text-blue-300 bg-blue-500/10 px-1.5 py-0.5 rounded font-bold">
-              {econorentCount} Econ. / {gamaCount} Gama
-            </span>
+          <div className="flex items-baseline justify-between gap-2">
+            <span className="text-2xl font-semibold tabular-nums text-ink">2</span>
+            <span className="text-xs text-ink-muted">{econorentCount} Econorent · {gamaCount} Gama</span>
           </div>
         </div>
 
-        <div className="bg-zinc-900/60 border border-zinc-850 p-3.5 rounded-xl text-left space-y-1 col-span-2 md:col-span-1">
-          <div className="flex justify-between items-center text-zinc-500">
-            <span className="text-[9px] font-mono uppercase tracking-wider block font-bold">Devolución Requerida</span>
-            <RotateCcw size={13} className="text-purple-400" />
+        <div className="col-span-2 space-y-1 rounded-[var(--radius-card)] border border-line bg-surface p-4 md:col-span-1">
+          <div className="flex items-center justify-between text-sm text-ink-muted">
+            <span>Por devolver</span>
+            <RotateCcw aria-hidden="true" className="h-4 w-4 text-warn" />
           </div>
-          <div className="flex justify-between items-baseline">
-            <span className="text-2xl font-bold font-sans text-purple-400">{returnRequiredCount}</span>
-            <span className="text-[9px] font-mono text-purple-300 bg-purple-500/10 px-1.5 py-0.5 rounded font-bold uppercase">
-              REEMPLAZO
-            </span>
+          <div className="flex items-baseline justify-between gap-2">
+            <span className="text-2xl font-semibold tabular-nums text-ink">{returnRequiredCount}</span>
+            <span className="text-xs text-ink-muted">por reemplazo</span>
           </div>
         </div>
       </div>
 
-      {/* Forms Section (AnimatePresence) */}
-      <AnimatePresence>
-        {isAddingVehicle && (
-          <motion.div 
-            initial={{ opacity: 0, height: 0 }}
-            animate={{ opacity: 1, height: "auto" }}
-            exit={{ opacity: 0, height: 0 }}
-            className="overflow-hidden"
-          >
-            <div className="bg-zinc-900 border border-teal-500/30 rounded-xl p-4 space-y-3 text-left shadow-xl">
-              <span className="text-[11px] font-mono font-black text-teal-400 block uppercase">Registrar Nueva Camioneta en la Base Canónica</span>
-              <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 text-xs font-sans">
-                <div>
-                  <label className="text-zinc-500 block mb-1 font-mono">ID Flota (ej. FLEET-CH-029):</label>
-                  <input 
-                    type="text" 
-                    placeholder="FLEET-CH-029" 
-                    value={newVehicle.fleet_id}
-                    onChange={(e) => setNewVehicle(prev => ({...prev, fleet_id: e.target.value.toUpperCase()}))}
-                    className="w-full bg-zinc-950 border border-zinc-850 rounded-lg p-2 text-zinc-200 font-mono focus:outline-none focus:border-teal-500/40"
-                  />
-                </div>
-                <div>
-                  <label className="text-zinc-500 block mb-1 font-mono">Patente Visual (ej. VVBP-62):</label>
-                  <input 
-                    type="text" 
-                    placeholder="VVBP-62 o PENDIENTE" 
-                    value={newVehicle.plate_display}
-                    onChange={(e) => setNewVehicle(prev => ({...prev, plate_display: e.target.value.toUpperCase(), patente: e.target.value.toUpperCase()}))}
-                    className="w-full bg-zinc-950 border border-zinc-850 rounded-lg p-2 text-zinc-200 font-mono focus:outline-none focus:border-teal-500/40"
-                  />
-                </div>
-                <div>
-                  <label className="text-zinc-500 block mb-1">Marca / Modelo:</label>
-                  <input 
-                    type="text" 
-                    placeholder="Ej. Toyota Hilux 4x4" 
-                    value={newVehicle.brand}
-                    onChange={(e) => setNewVehicle(prev => ({...prev, brand: e.target.value, marca: e.target.value}))}
-                    className="w-full bg-zinc-950 border border-zinc-850 rounded-lg p-2 text-zinc-200 focus:outline-none focus:border-teal-500/40"
-                  />
-                </div>
-                <div>
-                  <label className="text-zinc-500 block mb-1">Proveedor Leasing:</label>
-                  <select 
-                    value={newVehicle.leasing?.company || "Econorent"}
-                    onChange={(e) => setNewVehicle(prev => ({...prev, leasing: { ...prev.leasing, company: e.target.value as any, contract_reference: null, start_date: null, end_date: null, term_months: 36, monthly_uf: 24.5, contract_status: "Vigente" }}))}
-                    className="w-full bg-zinc-950 border border-zinc-850 rounded-lg p-2 text-zinc-300 font-mono focus:outline-none focus:border-teal-500/40 cursor-pointer"
-                  >
-                    <option value="Econorent">Econorent</option>
-                    <option value="Gama Leasing">Gama Leasing</option>
-                  </select>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 text-xs font-sans">
-                <div>
-                  <label className="text-zinc-500 block mb-1">Conductor / Asignado a:</label>
-                  <input 
-                    type="text" 
-                    placeholder="Ej. Víctor León" 
-                    value={newVehicle.conductor}
-                    onChange={(e) => setNewVehicle(prev => ({...prev, conductor: e.target.value, asignadoA: e.target.value}))}
-                    className="w-full bg-zinc-950 border border-zinc-850 rounded-lg p-2 text-zinc-200 focus:outline-none focus:border-teal-500/40"
-                  />
-                </div>
-                <div>
-                  <label className="text-zinc-500 block mb-1">Zona Territorial:</label>
-                  <select 
-                    value={newVehicle.zona}
-                    onChange={(e) => setNewVehicle(prev => ({...prev, zona: e.target.value as any}))}
-                    className="w-full bg-zinc-950 border border-zinc-850 rounded-lg p-2 text-zinc-300 font-mono focus:outline-none focus:border-teal-500/40 cursor-pointer"
-                  >
-                    <option value="Sur">Sur</option>
-                    <option value="Centro">Centro</option>
-                    <option value="Norte">Norte</option>
-                    <option value="Centro (Lavado)">Centro (Lavado)</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="text-zinc-500 block mb-1">Estado Asignación:</label>
-                  <select 
-                    value={newVehicle.estado}
-                    onChange={(e) => setNewVehicle(prev => ({...prev, estado: e.target.value as any}))}
-                    className="w-full bg-zinc-950 border border-zinc-850 rounded-lg p-2 text-zinc-300 font-mono focus:outline-none focus:border-teal-500/40 cursor-pointer"
-                  >
-                    <option value="Asignado">Asignado</option>
-                    <option value="Pendiente entrega">Pendiente entrega</option>
-                    <option value="Pendiente patente">Pendiente patente</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="text-zinc-500 block mb-1">Kilometraje Inicial:</label>
-                  <input 
-                    type="number" 
-                    value={newVehicle.kilometraje}
-                    onChange={(e) => setNewVehicle(prev => ({...prev, kilometraje: Number(e.target.value), odometer_km_last_known: Number(e.target.value)}))}
-                    className="w-full bg-zinc-950 border border-zinc-850 rounded-lg p-2 text-zinc-200 font-mono focus:outline-none focus:border-teal-500/40"
-                  />
-                </div>
-              </div>
-
-              <div className="flex justify-end gap-2 text-xs font-mono pt-2 border-t border-zinc-850">
-                <button onClick={() => setIsAddingVehicle(false)} className="px-3 py-1.5 bg-zinc-800 text-zinc-400 rounded-lg cursor-pointer">CANCELAR</button>
-                <button 
-                  onClick={() => {
-                    const dispPlate = newVehicle.plate_display || newVehicle.patente || "PENDIENTE";
-                    const normPlate = dispPlate.replace(/-/g, "").toUpperCase();
-                    const fid = newVehicle.fleet_id || `FLEET-CH-${String(vehicles.length + 1).padStart(3, '0')}`;
-
-                    const freshV: Vehiculo = {
-                      fleet_id: fid,
-                      portfolio: "Chile O&M",
-                      patente: dispPlate,
-                      plate: normPlate === "PENDIENTE" ? null : normPlate,
-                      plate_display: dispPlate,
-                      brand: newVehicle.brand || "Toyota",
-                      marca: newVehicle.brand || "Toyota",
-                      model: newVehicle.model || "Hilux 4x4",
-                      modelo: newVehicle.model || "Hilux 4x4",
-                      vehicle_type: "Pick-Up 4x4",
-                      drive: "4x4",
-                      fuel: "Diésel",
-                      conductor: newVehicle.conductor || "Sin asignar",
-                      asignadoA: newVehicle.conductor || "Sin asignar",
-                      personalAsociado: [newVehicle.conductor || "Técnico O&M"],
-                      zona: newVehicle.zona || "Centro",
-                      estado: newVehicle.estado || "Asignado",
-                      kilometraje: newVehicle.kilometraje || 0,
-                      odometer_km_last_known: newVehicle.kilometraje || 0,
-                      odometer_date: todayISO,
-                      assignment: {
-                        assignee: newVehicle.conductor || "Sin asignar",
-                        zone: newVehicle.zona || "Centro",
-                        base_city: newVehicle.zona === "Norte" ? "Copiapó" : newVehicle.zona === "Sur" ? "Chillán" : "Santiago",
-                        status: (newVehicle.estado as any) || "Asignado"
-                      },
-                      leasing: {
-                        company: (newVehicle.leasing?.company as any) || "Econorent",
-                        contract_reference: `CTR-${Math.floor(Math.random()*9000)+1000}`,
-                        start_date: "2025-01-01",
-                        end_date: "2028-01-01",
-                        term_months: 36,
-                        monthly_uf: 24.5,
-                        contract_status: "Vigente"
-                      },
-                      delivery: {
-                        date: todayISO,
-                        status: newVehicle.estado === "Pendiente entrega" ? "Pendiente" : "Entregado"
-                      },
-                      replacement: {
-                        previous_provider: null,
-                        previous_plate: null,
-                        return_required: false
-                      },
-                      documentsMaster: {
-                        soap_expiry: "2027-03-31",
-                        technical_inspection_expiry: "2026-11-15",
-                        circulation_permit_expiry: "2027-03-31",
-                        status: "OK"
-                      },
-                      checklistMaster: {
-                        last_date: todayISO,
-                        status: "Aprobado",
-                        compliance_pct: 100
-                      },
-                      gpsMaster: {
-                        mode: "sandbox",
-                        real_gps_enabled: false,
-                        provider: "Enlace Sandbox SIM"
-                      },
-                      incidentsMaster: {
-                        open_count: 0,
-                        notes: []
-                      },
-                      data_quality: "Enriquecida",
-                      vencimientoPermiso: "2027-03-31",
-                      vencimientoRevision: "2026-11-15",
-                      vencimientoSeguro: "2027-03-31"
-                    };
-
-                    setVehicles(prev => [freshV, ...prev]);
-                    setIsAddingVehicle(false);
-                    triggerNotification(`Vehículo ${freshV.fleet_id} (${freshV.plate_display}) registrado en base canónica`, "success");
-                  }}
-                  className="px-3 py-1.5 bg-teal-500 hover:bg-teal-400 text-zinc-950 font-bold rounded-lg cursor-pointer font-mono text-xs"
-                >
-                  GUARDAR EN BASE CANÓNICA
-                </button>
-              </div>
-            </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
-
-      <AnimatePresence>
-        {isAddingMaint && (
-          <motion.div 
-            initial={{ opacity: 0, height: 0 }}
-            animate={{ opacity: 1, height: "auto" }}
-            exit={{ opacity: 0, height: 0 }}
-            className="overflow-hidden"
-          >
-            <div className="bg-zinc-900 border border-amber-500/30 rounded-xl p-4 space-y-3 text-left shadow-xl">
-              <span className="text-[11px] font-mono font-black text-amber-500 block uppercase">Registrar Mantención Mecánica en Taller</span>
-              <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 text-xs font-sans">
-                <div>
-                  <label className="text-zinc-500 block mb-1 font-mono">Vehículo / Patente:</label>
-                  <select
-                    value={newMaint.patente}
-                    onChange={(e) => setNewMaint(prev => ({...prev, patente: e.target.value}))}
-                    className="w-full bg-zinc-950 border border-zinc-850 rounded-lg p-2 text-zinc-300 font-mono focus:outline-none focus:border-amber-500/40 cursor-pointer"
-                  >
-                    <option value="">Seleccione camioneta...</option>
-                    {vehicles.map(v => (
-                      <option key={v.fleet_id || v.patente} value={v.plate_display || v.patente}>
-                        {v.fleet_id} — {v.plate_display || v.patente} ({v.brand || v.marca})
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div>
-                  <label className="text-zinc-500 block mb-1">Fecha taller:</label>
-                  <input 
-                    type="date" value={newMaint.fecha}
-                    onChange={(e) => setNewMaint(prev => ({...prev, fecha: e.target.value}))}
-                    className="w-full bg-zinc-950 border border-zinc-850 rounded-lg p-2 text-zinc-200 font-mono focus:outline-none focus:border-amber-500/40"
-                  />
-                </div>
-                <div>
-                  <label className="text-zinc-500 block mb-1">Tipo de Servicio:</label>
-                  <select 
-                    value={newMaint.tipo}
-                    onChange={(e) => setNewMaint(prev => ({...prev, tipo: e.target.value as any}))}
-                    className="w-full bg-zinc-950 border border-zinc-850 rounded-lg p-2 text-zinc-400 focus:outline-none focus:border-amber-500/40 cursor-pointer"
-                  >
-                    <option value="Preventivo">Preventivo (Mantención de pauta)</option>
-                    <option value="Correctivo">Correctivo (Reparación de falla)</option>
-                    <option value="Cambio de Aceite">Cambio de Aceite</option>
-                    <option value="Revisión Técnica">Revisión Técnica</option>
-                    <option value="Frenos/Alineación">Frenos/Alineación</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="text-zinc-500 block mb-1">Kilometraje taller:</label>
-                  <input 
-                    type="number" value={newMaint.km}
-                    onChange={(e) => setNewMaint(prev => ({...prev, km: Number(e.target.value)}))}
-                    className="w-full bg-zinc-950 border border-zinc-850 rounded-lg p-2 text-zinc-200 font-mono focus:outline-none focus:border-amber-500/40"
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs font-sans">
-                <div>
-                  <label className="text-zinc-500 block mb-1">Nombre Taller / Responsable:</label>
-                  <input 
-                    type="text" placeholder="Ej. Derco Center / Econorent Taller" value={newMaint.responsable}
-                    onChange={(e) => setNewMaint(prev => ({...prev, responsable: e.target.value}))}
-                    className="w-full bg-zinc-950 border border-zinc-850 rounded-lg p-2 text-zinc-200 focus:outline-none focus:border-amber-500/40"
-                  />
-                </div>
-                <div>
-                  <label className="text-zinc-500 block mb-1">Observaciones / Descripción del trabajo:</label>
-                  <input 
-                    type="text" placeholder="Mantención de pauta 40.000km, cambio de filtros y pastillas..." value={newMaint.descripcion}
-                    onChange={(e) => setNewMaint(prev => ({...prev, descripcion: e.target.value}))}
-                    className="w-full bg-zinc-950 border border-zinc-850 rounded-lg p-2 text-zinc-200 focus:outline-none focus:border-amber-500/40"
-                  />
-                </div>
-              </div>
-
-              <div className="flex justify-end gap-2 text-xs font-mono pt-2 border-t border-zinc-850">
-                <button onClick={() => setIsAddingMaint(false)} className="px-3 py-1.5 bg-zinc-800 text-zinc-400 rounded-lg cursor-pointer">CANCELAR</button>
-                <button 
-                  onClick={() => {
-                    if (!newMaint.patente) {
-                      alert("Por favor seleccione una camioneta.");
-                      return;
-                    }
-                    const freshM: MantenimientoVehiculo = {
-                      id: `maint-${Date.now()}`,
-                      patente: newMaint.patente,
-                      fecha: newMaint.fecha || new Date().toISOString().split("T")[0],
-                      tipo: newMaint.tipo as any,
-                      km: newMaint.km || 0,
-                      responsable: newMaint.responsable || "Taller Mecánico",
-                      descripcion: newMaint.descripcion || "Mantenimiento preventivo general"
-                    };
-
-                    setMaintenances(prev => [freshM, ...prev]);
-
-                    // Automatically update vehicle mileage
-                    setVehicles(prev => prev.map(v => {
-                      if ((v.plate_display || v.patente) === freshM.patente) {
-                        return { 
-                          ...v, 
-                          kilometraje: Math.max(v.kilometraje || 0, freshM.km),
-                          odometer_km_last_known: Math.max(v.odometer_km_last_known || 0, freshM.km),
-                          odometer_date: freshM.fecha
-                        };
-                      }
-                      return v;
-                    }));
-
-                    setIsAddingMaint(false);
-                    triggerNotification(`Bitácora ingresada para camioneta ${freshM.patente}`, "success");
-                    setNewMaint({ patente: "", fecha: new Date().toISOString().split("T")[0], tipo: "Preventivo", km: 0, responsable: "", descripcion: "" });
-                  }}
-                  className="px-3 py-1.5 bg-amber-500 hover:bg-amber-400 text-zinc-950 font-bold rounded-lg cursor-pointer font-mono text-xs"
-                >
-                  GUARDAR EN BITÁCORA
-                </button>
-              </div>
-            </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
-
-      {/* GPS Telemetry Satellite Control Panel (SANDBOX ONLY) */}
-      <div className="bg-zinc-900/50 border border-zinc-850 p-4 rounded-xl text-left space-y-4">
-        <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-3 border-b border-zinc-850 pb-3">
-          <div className="flex items-center gap-2">
-            <div className="p-2 bg-amber-500/10 border border-amber-500/30 text-amber-400 rounded-lg">
-              <Navigation size={15} className="rotate-45" />
-            </div>
-            <div>
-              <h4 className="text-xs font-mono font-bold text-amber-400 uppercase tracking-wider flex items-center gap-2">
-                Simulación Satelital GPS Sandbox
-                <span className="text-[8px] font-mono text-zinc-400 bg-zinc-800 px-1.5 py-0.5 rounded">
-                  MODO SANDBOX (NO REAL GPS)
-                </span>
-              </h4>
-              <p className="text-[10px] text-zinc-500 font-sans mt-0.5">
-                Simulador de telemetría sin conexión a APIs externas ni GPS en vivo. Genera posiciones ficticias de ruteo para verificar trazabilidad de la flota.
-              </p>
-            </div>
-          </div>
-
-          <div>
-            {isGpsLinked ? (
-              <span className="px-2 py-1 bg-teal-500/10 border border-teal-500/30 text-[9px] text-teal-300 font-bold rounded-lg animate-pulse uppercase tracking-wider flex items-center gap-1 font-mono">
-                ● SANDBOX ACTIVO ({vehicles.filter(v => v.gpsConnected).length} Camionetas)
-              </span>
-            ) : (
-              <span className="px-2 py-1 bg-zinc-800 border border-zinc-700 text-[9px] text-zinc-400 rounded-lg font-bold uppercase tracking-wider font-mono">
-                ○ SANDBOX INACTIVO
-              </span>
+      {/* Registrar camioneta */}
+      {isAddingVehicle && (
+        <FormSection
+          titulo="Registrar camioneta"
+          columnas={4}
+          acciones={
+            <>
+              <Button variant="secondary" size="sm" onClick={() => setIsAddingVehicle(false)}>Cancelar</Button>
+              <Button variant="primary" size="sm" icon={<Check />} onClick={handleGuardarVehiculo}>Guardar camioneta</Button>
+            </>
+          }
+        >
+          <Field label="ID de flota (p. ej. FLEET-CH-029)">
+            {(id) => (
+              <input
+                id={id}
+                type="text"
+                placeholder="FLEET-CH-029"
+                value={newVehicle.fleet_id}
+                onChange={(e) => setNewVehicle(prev => ({...prev, fleet_id: e.target.value.toUpperCase()}))}
+                className={`${inputClass} font-mono`}
+              />
             )}
-          </div>
-        </div>
-
-        {/* GPS Form Controls */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs font-sans">
-          <div>
-            <label className="text-zinc-500 block mb-1 font-mono text-[10px]">MODO DE SIMULACIÓN:</label>
-            <select 
-              value={gpsProvider}
-              onChange={(e) => setGpsProvider(e.target.value)}
-              className="w-full bg-zinc-950 border border-zinc-850 rounded-lg p-2 text-zinc-200 font-mono text-xs cursor-pointer focus:outline-none focus:border-amber-500/40"
-            >
-              <option value="Proveedor Enlace Sandbox SIM">Proveedor Enlace Sandbox SIM</option>
-              <option value="Sintonizador Satelital Virtual O&M">Sintonizador Satelital Virtual O&M</option>
-            </select>
-          </div>
-
-          <div>
-            <label className="text-zinc-500 block mb-1 font-mono text-[10px]">TOKEN SANDBOX (SIMULADO):</label>
-            <input
-              type="password"
-              value={gpsApiKey}
-              readOnly
-              className="w-full bg-zinc-950/80 border border-zinc-850 rounded-lg p-2 text-zinc-400 font-mono text-xs focus:outline-none"
-            />
-          </div>
-
-          <div className="flex items-end">
-            <button
-              onClick={handleToggleGps}
-              className={`w-full py-2 font-mono text-[10px] font-black rounded-lg transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
-                isGpsConnecting
-                  ? "bg-zinc-800 text-zinc-500 border border-zinc-850 cursor-not-allowed"
-                  : isGpsLinked
-                    ? "bg-red-500/10 border border-red-500/30 text-red-400 hover:bg-red-500 hover:text-zinc-950 hover:border-transparent"
-                    : "bg-teal-500 text-zinc-950 hover:bg-teal-400 border border-transparent"
-              }`}
-              disabled={isGpsConnecting}
-            >
-              {isGpsConnecting ? (
-                <>
-                  <span className="animate-spin text-zinc-500">⚙️</span>
-                  SINTONIZANDO SANDBOX...
-                </>
-              ) : isGpsLinked ? (
-                "DESACTIVAR SIMULACIÓN SANDBOX"
-              ) : (
-                <>
-                  <Radio size={12} className="animate-pulse" />
-                  ACTIVAR SIMULACIÓN SANDBOX GPS
-                </>
-              )}
-            </button>
-          </div>
-        </div>
-
-        {/* GPS Logger response strip */}
-        {gpsApiResponseLog && (
-          <div className={`p-3 rounded-xl border text-[10px] font-mono leading-relaxed space-y-1 ${
-            gpsApiResponseLog.success 
-              ? "bg-teal-950/25 border-teal-500/20 text-teal-400" 
-              : "bg-red-950/25 border-red-500/20 text-red-400"
-          }`}>
-            <div className="flex justify-between items-center font-bold">
-              <span>📡 REGISTRO GATEWAY SANDBOX:</span>
-              <span className="text-[8px] opacity-80">SANDBOX ACTIVO</span>
-            </div>
-            <p>{gpsApiResponseLog.message}</p>
-          </div>
-        )}
-      </div>
-
-      {/* Structured Filter & Search Bar */}
-      <div className="bg-zinc-900/40 border border-zinc-850 p-4 rounded-xl space-y-3 text-left">
-        
-        {/* Top Search Input & Total Count */}
-        <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
-          <div className="relative w-full sm:w-96">
-            <Search size={14} className="absolute left-3 top-2.5 text-zinc-500" />
-            <input 
-              type="text" 
-              placeholder="Buscar por ID, patente, modelo, conductor o leasing..." 
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full bg-zinc-950 border border-zinc-800 rounded-xl py-1.5 pl-9 pr-8 text-xs text-zinc-200 focus:outline-none focus:border-teal-500/40 font-mono"
-            />
-            {searchQuery && (
-              <button onClick={() => setSearchQuery("")} className="absolute right-3 top-2 text-zinc-500 hover:text-zinc-300">
-                <X size={14} />
-              </button>
+          </Field>
+          <Field label="Patente (p. ej. VVBP-62)">
+            {(id) => (
+              <input
+                id={id}
+                type="text"
+                placeholder="VVBP-62 o PENDIENTE"
+                value={newVehicle.plate_display}
+                onChange={(e) => setNewVehicle(prev => ({...prev, plate_display: e.target.value.toUpperCase(), patente: e.target.value.toUpperCase()}))}
+                className={`${inputClass} font-mono`}
+              />
             )}
-          </div>
-
-          <div className="flex items-center gap-2 font-mono text-[10px]">
-            <span className="text-zinc-400 font-bold">MOSTRANDO:</span>
-            <span className="text-teal-400 font-black bg-teal-500/10 px-2.5 py-1 rounded-lg border border-teal-500/20">
-              {filteredVehicles.length} / {totalVehicles} VEHÍCULOS
-            </span>
-          </div>
-        </div>
-
-        {/* Filter Pills Groups */}
-        <div className="grid grid-cols-1 md:grid-cols-4 gap-3 pt-2 border-t border-zinc-850 text-[9.5px] font-mono">
-          
-          {/* Status Filter */}
-          <div className="space-y-1">
-            <span className="text-zinc-500 font-bold uppercase block text-[8.5px]">ESTADO ASIGNACIÓN</span>
-            <div className="flex flex-wrap gap-1">
-              {[
-                { id: "All", label: "TODOS" },
-                { id: "Asignado", label: `ASIGNADO (${assignedCount})` },
-                { id: "Pendiente entrega", label: `PEND. ENT. (${pendingDeliveryCount})` },
-                { id: "Pendiente patente", label: `PEND. PAT. (${pendingPlateCount})` }
-              ].map(f => (
-                <button
-                  key={f.id}
-                  onClick={() => setStatusFilter(f.id)}
-                  className={`px-2 py-1 rounded border transition-all cursor-pointer ${
-                    statusFilter === f.id
-                      ? "bg-teal-500/15 border-teal-500/40 text-teal-300 font-bold"
-                      : "bg-zinc-950 border-zinc-850 text-zinc-400 hover:text-white"
-                  }`}
-                >
-                  {f.label}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {/* Provider Filter */}
-          <div className="space-y-1">
-            <span className="text-zinc-500 font-bold uppercase block text-[8.5px]">PROVEEDOR LEASING</span>
-            <div className="flex flex-wrap gap-1">
-              {[
-                { id: "All", label: "TODOS" },
-                { id: "Econorent", label: `ECONORENT (${econorentCount})` },
-                { id: "Gama Leasing", label: `GAMA (${gamaCount})` }
-              ].map(f => (
-                <button
-                  key={f.id}
-                  onClick={() => setProviderFilter(f.id)}
-                  className={`px-2 py-1 rounded border transition-all cursor-pointer ${
-                    providerFilter === f.id
-                      ? "bg-blue-500/15 border-blue-500/40 text-blue-300 font-bold"
-                      : "bg-zinc-950 border-zinc-850 text-zinc-400 hover:text-white"
-                  }`}
-                >
-                  {f.label}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {/* Zone Filter */}
-          <div className="space-y-1">
-            <span className="text-zinc-500 font-bold uppercase block text-[8.5px]">ZONA TERRITORIAL</span>
-            <div className="flex flex-wrap gap-1">
-              {["All", "Sur", "Centro", "Norte", "Centro (Lavado)"].map(z => (
-                <button
-                  key={z}
-                  onClick={() => setZoneFilter(z)}
-                  className={`px-2 py-1 rounded border transition-all cursor-pointer ${
-                    zoneFilter === z
-                      ? "bg-emerald-500/15 border-emerald-500/40 text-emerald-300 font-bold"
-                      : "bg-zinc-950 border-zinc-850 text-zinc-400 hover:text-white"
-                  }`}
-                >
-                  {z === "All" ? "TODAS" : z.toUpperCase()}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {/* Special Toggle (Devolución Requerida) */}
-          <div className="space-y-1">
-            <span className="text-zinc-500 font-bold uppercase block text-[8.5px]">ALERTAS ESPECIALES</span>
-            <div className="flex flex-wrap gap-1">
-              <button
-                onClick={() => setDevOnlyFilter(!devOnlyFilter)}
-                className={`px-2 py-1 rounded border transition-all cursor-pointer ${
-                  devOnlyFilter
-                    ? "bg-purple-500/20 border-purple-500/50 text-purple-300 font-bold"
-                    : "bg-zinc-950 border-zinc-850 text-zinc-400 hover:text-white"
-                }`}
+          </Field>
+          <Field label="Marca y modelo">
+            {(id) => (
+              <input
+                id={id}
+                type="text"
+                placeholder="Ej. Toyota Hilux 4x4"
+                value={newVehicle.brand}
+                onChange={(e) => setNewVehicle(prev => ({...prev, brand: e.target.value, marca: e.target.value}))}
+                className={inputClass}
+              />
+            )}
+          </Field>
+          <Field label="Proveedor de leasing">
+            {(id) => (
+              <select
+                id={id}
+                value={newVehicle.leasing?.company || "Econorent"}
+                onChange={(e) => setNewVehicle(prev => ({...prev, leasing: { ...prev.leasing, company: e.target.value as any, contract_reference: null, start_date: null, end_date: null, term_months: 36, monthly_uf: 24.5, contract_status: "Vigente" }}))}
+                className={selectClass}
               >
-                DEVOLUCIÓN REQUERIDA ({returnRequiredCount})
-              </button>
+                <option value="Econorent">Econorent</option>
+                <option value="Gama Leasing">Gama Leasing</option>
+              </select>
+            )}
+          </Field>
+          <Field label="Conductor o asignado a">
+            {(id) => (
+              <input
+                id={id}
+                type="text"
+                placeholder="Ej. Víctor León"
+                value={newVehicle.conductor}
+                onChange={(e) => setNewVehicle(prev => ({...prev, conductor: e.target.value, asignadoA: e.target.value}))}
+                className={inputClass}
+              />
+            )}
+          </Field>
+          <Field label="Zona">
+            {(id) => (
+              <select
+                id={id}
+                value={newVehicle.zona}
+                onChange={(e) => setNewVehicle(prev => ({...prev, zona: e.target.value as any}))}
+                className={selectClass}
+              >
+                <option value="Sur">Sur</option>
+                <option value="Centro">Centro</option>
+                <option value="Norte">Norte</option>
+                <option value="Centro (Lavado)">Centro (Lavado)</option>
+              </select>
+            )}
+          </Field>
+          <Field label="Estado de asignación">
+            {(id) => (
+              <select
+                id={id}
+                value={newVehicle.estado}
+                onChange={(e) => setNewVehicle(prev => ({...prev, estado: e.target.value as any}))}
+                className={selectClass}
+              >
+                <option value="Asignado">Asignado</option>
+                <option value="Pendiente entrega">Pendiente entrega</option>
+                <option value="Pendiente patente">Pendiente patente</option>
+              </select>
+            )}
+          </Field>
+          <Field label="Kilometraje inicial">
+            {(id) => (
+              <input
+                id={id}
+                type="number"
+                value={newVehicle.kilometraje}
+                onChange={(e) => setNewVehicle(prev => ({...prev, kilometraje: Number(e.target.value), odometer_km_last_known: Number(e.target.value)}))}
+                className={inputClass}
+              />
+            )}
+          </Field>
+        </FormSection>
+      )}
+
+      {/* Registrar mantención */}
+      {isAddingMaint && (
+        <FormSection
+          titulo="Registrar mantención en taller"
+          columnas={4}
+          acciones={
+            <>
+              <Button variant="secondary" size="sm" onClick={() => setIsAddingMaint(false)}>Cancelar</Button>
+              <Button variant="primary" size="sm" icon={<Check />} onClick={handleGuardarMantencion}>Guardar mantención</Button>
+            </>
+          }
+        >
+          <Field label="Camioneta">
+            {(id) => (
+              <select
+                id={id}
+                value={newMaint.patente}
+                onChange={(e) => setNewMaint(prev => ({...prev, patente: e.target.value}))}
+                className={selectClass}
+              >
+                <option value="">Seleccione camioneta…</option>
+                {vehicles.map(v => (
+                  <option key={v.fleet_id || v.patente} value={v.plate_display || v.patente}>
+                    {v.fleet_id} — {v.plate_display || v.patente} ({v.brand || v.marca})
+                  </option>
+                ))}
+              </select>
+            )}
+          </Field>
+          <Field label="Fecha en taller">
+            {(id) => (
+              <input
+                id={id}
+                type="date"
+                value={newMaint.fecha}
+                onChange={(e) => setNewMaint(prev => ({...prev, fecha: e.target.value}))}
+                className={inputClass}
+              />
+            )}
+          </Field>
+          <Field label="Tipo de servicio">
+            {(id) => (
+              <select
+                id={id}
+                value={newMaint.tipo}
+                onChange={(e) => setNewMaint(prev => ({...prev, tipo: e.target.value as any}))}
+                className={selectClass}
+              >
+                <option value="Preventivo">Preventivo (mantención de pauta)</option>
+                <option value="Correctivo">Correctivo (reparación de falla)</option>
+                <option value="Cambio de Aceite">Cambio de aceite</option>
+                <option value="Revisión Técnica">Revisión técnica</option>
+                <option value="Frenos/Alineación">Frenos / alineación</option>
+              </select>
+            )}
+          </Field>
+          <Field label="Kilometraje en taller">
+            {(id) => (
+              <input
+                id={id}
+                type="number"
+                value={newMaint.km}
+                onChange={(e) => setNewMaint(prev => ({...prev, km: Number(e.target.value)}))}
+                className={inputClass}
+              />
+            )}
+          </Field>
+          <Field label="Taller o responsable" span={2}>
+            {(id) => (
+              <input
+                id={id}
+                type="text"
+                placeholder="Ej. Derco Center / Taller Econorent"
+                value={newMaint.responsable}
+                onChange={(e) => setNewMaint(prev => ({...prev, responsable: e.target.value}))}
+                className={inputClass}
+              />
+            )}
+          </Field>
+          <Field label="Descripción del trabajo" span={2}>
+            {(id) => (
+              <input
+                id={id}
+                type="text"
+                placeholder="Mantención de pauta 40.000 km, cambio de filtros y pastillas…"
+                value={newMaint.descripcion}
+                onChange={(e) => setNewMaint(prev => ({...prev, descripcion: e.target.value}))}
+                className={inputClass}
+              />
+            )}
+          </Field>
+        </FormSection>
+      )}
+
+      {/* Ubicación simulada */}
+      <section aria-labelledby="flota-gps-titulo" className="rounded-[var(--radius-card)] border border-line bg-surface p-5">
+        <div className="flex flex-col items-start justify-between gap-4 md:flex-row md:items-center">
+          <div className="flex items-start gap-3">
+            <Navigation aria-hidden="true" className="mt-0.5 h-5 w-5 shrink-0 text-ink-muted" />
+            <div>
+              <h2 id="flota-gps-titulo" className="flex flex-wrap items-center gap-2 text-base font-semibold text-ink">
+                Ubicación de la flota
+                {isGpsLinked ? (
+                  <Badge tono="info" punto>Simulación activa ({vehicles.filter(v => v.gpsConnected).length} camionetas)</Badge>
+                ) : (
+                  <Badge tono="neutral">Apagada</Badge>
+                )}
+              </h2>
+              <p className="mt-1 text-sm text-ink-muted">
+                Ubicación simulada: aún no hay GPS conectado. Al activarla se muestran posiciones de ejemplo para revisar el seguimiento de la flota.
+              </p>
+              {gpsApiResponseLog && (
+                <p className={`mt-2 text-sm ${gpsApiResponseLog.success ? "text-ink" : "text-danger"}`} role="status">
+                  {gpsApiResponseLog.message}
+                </p>
+              )}
             </div>
           </div>
+          <Button
+            variant={isGpsLinked ? "secondary" : "primary"}
+            icon={isGpsLinked ? <X /> : <Radio />}
+            onClick={handleToggleGps}
+            disabled={isGpsConnecting}
+            className="shrink-0"
+          >
+            {isGpsConnecting ? "Procesando…" : isGpsLinked ? "Apagar simulación" : "Activar simulación"}
+          </Button>
+        </div>
+      </section>
 
+      {/* Búsqueda y filtros */}
+      <div className="space-y-4 rounded-[var(--radius-card)] border border-line bg-surface p-4">
+        <div className="relative w-full sm:w-96">
+          <label htmlFor="flota-buscar" className="sr-only">Buscar camioneta</label>
+          <Search aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-subtle" />
+          <input
+            id="flota-buscar"
+            type="text"
+            placeholder="Buscar por ID, patente, modelo, conductor o leasing…"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            className={`${inputClass} pl-9 pr-10`}
+          />
+          {searchQuery && (
+            <button
+              type="button"
+              aria-label="Limpiar búsqueda"
+              onClick={() => setSearchQuery("")}
+              className="absolute right-1 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded text-ink-muted hover:text-ink"
+            >
+              <X aria-hidden="true" className="h-4 w-4" />
+            </button>
+          )}
+        </div>
+
+        <div className="grid grid-cols-1 gap-4 border-t border-line pt-4 md:grid-cols-2 xl:grid-cols-4">
+          <fieldset className="space-y-2">
+            <legend className="text-xs font-medium text-ink-muted">Estado de asignación</legend>
+            <div className="flex flex-wrap gap-1.5">
+              {[
+                { id: "All", label: "Todos" },
+                { id: "Asignado", label: `Asignado (${assignedCount})` },
+                { id: "Pendiente entrega", label: `Pendiente entrega (${pendingDeliveryCount})` },
+                { id: "Pendiente patente", label: `Pendiente patente (${pendingPlateCount})` }
+              ].map(f => (
+                <button key={f.id} type="button" aria-pressed={statusFilter === f.id} onClick={() => setStatusFilter(f.id)} className={chip(statusFilter === f.id)}>
+                  {f.label}
+                </button>
+              ))}
+            </div>
+          </fieldset>
+
+          <fieldset className="space-y-2">
+            <legend className="text-xs font-medium text-ink-muted">Proveedor de leasing</legend>
+            <div className="flex flex-wrap gap-1.5">
+              {[
+                { id: "All", label: "Todos" },
+                { id: "Econorent", label: `Econorent (${econorentCount})` },
+                { id: "Gama Leasing", label: `Gama (${gamaCount})` }
+              ].map(f => (
+                <button key={f.id} type="button" aria-pressed={providerFilter === f.id} onClick={() => setProviderFilter(f.id)} className={chip(providerFilter === f.id)}>
+                  {f.label}
+                </button>
+              ))}
+            </div>
+          </fieldset>
+
+          <fieldset className="space-y-2">
+            <legend className="text-xs font-medium text-ink-muted">Zona</legend>
+            <div className="flex flex-wrap gap-1.5">
+              {["All", "Sur", "Centro", "Norte", "Centro (Lavado)"].map(z => (
+                <button key={z} type="button" aria-pressed={zoneFilter === z} onClick={() => setZoneFilter(z)} className={chip(zoneFilter === z)}>
+                  {z === "All" ? "Todas" : z}
+                </button>
+              ))}
+            </div>
+          </fieldset>
+
+          <fieldset className="space-y-2">
+            <legend className="text-xs font-medium text-ink-muted">Alertas</legend>
+            <div className="flex flex-wrap gap-1.5">
+              <button type="button" aria-pressed={devOnlyFilter} onClick={() => setDevOnlyFilter(!devOnlyFilter)} className={chip(devOnlyFilter)}>
+                Por devolver ({returnRequiredCount})
+              </button>
+            </div>
+          </fieldset>
         </div>
       </div>
 
-      {/* Main Workspace Layout (Two columns) */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        
-        {/* Left column: List and Cards (Span 2) */}
-        <div className="lg:col-span-2 space-y-3 text-left">
-          
+      {/* Lista y ficha */}
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
+        <div className="space-y-3 lg:col-span-2">
           {filteredVehicles.length === 0 ? (
-            <div className="bg-zinc-900/20 border border-zinc-850 p-12 rounded-xl text-center text-xs font-mono text-zinc-500">
-              Ninguna camioneta coincide con los criterios de búsqueda y filtros seleccionados.
+            <div className="rounded-[var(--radius-card)] border border-line bg-surface p-12 text-center text-sm text-ink-muted">
+              Ninguna camioneta coincide con la búsqueda y los filtros.
             </div>
           ) : (
             filteredVehicles.map((v) => {
               const isSelected = activeSelectedVehicle?.fleet_id === v.fleet_id || activeSelectedVehicle?.patente === v.patente;
               const docAlerts = getVehicleDocumentsAlerts(v);
-              const isAssigned = (v.assignment?.status || v.estado) === "Asignado";
-              const isPendingDelivery = (v.assignment?.status || v.estado) === "Pendiente entrega";
-              const isPendingPlate = (v.assignment?.status || v.estado) === "Pendiente patente";
+              const estado = estadoDe(v);
               const requiresReturn = v.replacement?.return_required === true;
+              const editando = editingKmPatente === (v.fleet_id || v.patente);
 
               return (
                 <div
                   key={v.fleet_id || v.patente}
                   onClick={() => setSelectedVehicle(v)}
-                  className={`p-4 rounded-xl border transition-all flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 cursor-pointer relative overflow-hidden ${
-                    isSelected 
-                      ? "bg-zinc-900 border-teal-500/40 shadow-lg shadow-teal-500/5" 
-                      : "bg-zinc-900/30 border-zinc-850 hover:bg-zinc-900/50"
+                  className={`flex cursor-pointer flex-col items-start justify-between gap-4 rounded-[var(--radius-card)] border bg-surface p-4 transition-colors hover:bg-surface-raised sm:flex-row sm:items-center ${
+                    isSelected ? "border-accent" : "border-line"
                   }`}
                 >
-                  {/* Status Badges Overlay */}
-                  <div className="flex items-center gap-1.5 absolute top-0 right-0">
-                    {requiresReturn && (
-                      <span className="bg-purple-500/20 text-purple-300 border-l border-b border-purple-500/30 text-[7.5px] font-mono font-bold px-2 py-0.5 uppercase">
-                        DEVOLUCIÓN REQUERIDA
-                      </span>
-                    )}
-                    {docAlerts.isCritical && (
-                      <span className="bg-red-500/10 text-red-400 border-l border-b border-red-500/20 text-[7.5px] font-mono font-bold px-2 py-0.5 animate-pulse uppercase">
-                        ALERTA DOCS
-                      </span>
-                    )}
-                  </div>
+                  <div className="flex min-w-0 flex-1 items-start gap-3">
+                    <Truck aria-hidden="true" className={`mt-0.5 h-5 w-5 shrink-0 ${isSelected ? "text-accent" : "text-ink-muted"}`} />
 
-                  <div className="flex items-start gap-3 flex-1 min-w-0">
-                    {/* Left icon wrapper */}
-                    <div className={`p-2.5 rounded-xl mt-0.5 ${isSelected ? 'bg-teal-500/15 text-teal-400 border border-teal-500/30' : 'bg-zinc-800/80 text-zinc-400'}`}>
-                      <Truck size={20} />
-                    </div>
-
-                    {/* Main details */}
-                    <div className="space-y-1.5 flex-1 min-w-0">
-                      
-                      {/* Top IDs line */}
+                    <div className="min-w-0 flex-1 space-y-2">
                       <div className="flex flex-wrap items-center gap-2">
-                        <span className="font-mono text-xs font-black text-white bg-zinc-950 px-2 py-0.5 border border-zinc-750 rounded uppercase tracking-wider">
-                          {v.fleet_id}
-                        </span>
-                        
-                        <span className="font-mono text-xs font-black text-teal-300 bg-teal-500/10 px-2 py-0.5 border border-teal-500/20 rounded uppercase">
-                          {v.plate_display || v.patente}
-                        </span>
-
-                        {/* Status Badge */}
-                        {isAssigned && (
-                          <span className="text-[9px] font-mono font-bold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 px-2 py-0.5 rounded">
-                            ASIGNADO
-                          </span>
-                        )}
-                        {isPendingDelivery && (
-                          <span className="text-[9px] font-mono font-bold bg-amber-500/10 text-amber-400 border border-amber-500/20 px-2 py-0.5 rounded">
-                            PENDIENTE ENTREGA
-                          </span>
-                        )}
-                        {isPendingPlate && (
-                          <span className="text-[9px] font-mono font-bold bg-purple-500/10 text-purple-400 border border-purple-500/20 px-2 py-0.5 rounded">
-                            PENDIENTE PATENTE
-                          </span>
-                        )}
-
-                        {/* Provider Badge */}
-                        <span className="text-[9px] font-mono text-zinc-400 bg-zinc-800/80 border border-zinc-700 px-1.5 py-0.5 rounded">
-                          {v.leasing?.company || "Econorent"}
-                        </span>
+                        <span className="font-mono text-sm font-semibold text-ink">{v.plate_display || v.patente}</span>
+                        <span className="font-mono text-xs text-ink-muted">{v.fleet_id}</span>
+                        <Badge tono={tonoAsignacion(estado)} punto>{estado}</Badge>
+                        <Badge>{v.leasing?.company || "Econorent"}</Badge>
+                        {requiresReturn && <Badge tono="warn">Por devolver</Badge>}
+                        {docAlerts.isCritical && <Badge tono="danger">Documentos por vencer</Badge>}
                       </div>
 
-                      {/* Brand, model & vehicle info */}
-                      <div className="text-xs font-bold text-zinc-200 truncate">
-                        {v.brand || v.marca} {v.model || v.modelo} • <span className="text-zinc-400 font-normal">{v.vehicle_type || "PickUp 4x4"} ({v.ano || 2024})</span>
+                      <div className="truncate text-sm font-medium text-ink">
+                        {v.brand || v.marca} {v.model || v.modelo}
+                        <span className="font-normal text-ink-muted"> · {v.vehicle_type || "PickUp 4x4"} ({v.ano || 2024})</span>
                       </div>
 
-                      {/* Subdetails grid */}
-                      <div className="grid grid-cols-2 sm:grid-cols-3 gap-x-4 gap-y-1 font-mono text-[10px] text-zinc-400 pt-0.5">
-                        <div className="flex items-center gap-1.5 truncate">
-                          <span className="text-zinc-500 font-bold">CONDUCTOR:</span>
-                          <span className="text-zinc-200 font-medium truncate">
-                            {v.assignment?.assignee || v.conductor || v.asignadoA || "Sin Asignar"}
-                          </span>
+                      <div className="grid grid-cols-1 gap-x-4 gap-y-1 text-sm text-ink-muted sm:grid-cols-3">
+                        <div className="truncate">
+                          Conductor: <span className="text-ink">{v.assignment?.assignee || v.conductor || v.asignadoA || "Sin asignar"}</span>
                         </div>
-                        
-                        <div className="flex items-center gap-1.5">
-                          <span className="text-zinc-500 font-bold">ZONA:</span>
-                          <span className="text-emerald-400 font-bold">
-                            {v.assignment?.zone || v.zona}
-                          </span>
+                        <div>
+                          Zona: <span className="text-ink">{v.assignment?.zone || v.zona}</span>
                         </div>
-
-                        <div className="flex items-center gap-1.5">
-                          <span className="text-zinc-500 font-bold">KM:</span>
-                          {editingKmPatente === (v.fleet_id || v.patente) ? (
-                            <div className="flex items-center gap-1" onClick={e => e.stopPropagation()}>
+                        <div className="flex items-center gap-1.5" onClick={e => e.stopPropagation()}>
+                          {editando ? (
+                            <>
+                              <label htmlFor={`km-${v.fleet_id || v.patente}`} className="sr-only">Kilometraje</label>
                               <input
+                                id={`km-${v.fleet_id || v.patente}`}
                                 type="number"
                                 value={editingKmValue}
                                 onChange={(e) => setEditingKmValue(parseInt(e.target.value) || 0)}
-                                className="w-16 bg-zinc-950 border border-teal-500/50 rounded py-0.5 px-1 text-[9px] font-mono text-teal-400 focus:outline-none focus:border-teal-400"
+                                className={`${inputClass} w-28`}
                                 autoFocus
                               />
-                              <button
-                                onClick={() => {
-                                  setVehicles(prev => prev.map(item => {
-                                    if ((item.fleet_id || item.patente) === (v.fleet_id || v.patente)) {
-                                      return { 
-                                        ...item, 
-                                        kilometraje: editingKmValue,
-                                        odometer_km_last_known: editingKmValue
-                                      };
-                                    }
-                                    return item;
-                                  }));
-                                  setEditingKmPatente(null);
-                                  triggerNotification(`Kilometraje de ${v.fleet_id} actualizado`, "success");
-                                }}
-                                className="p-0.5 bg-teal-500/10 hover:bg-teal-500/20 text-teal-400 rounded border border-teal-500/30 text-[8px] cursor-pointer"
-                              >
-                                <Check size={8} />
-                              </button>
-                              <button
-                                onClick={() => setEditingKmPatente(null)}
-                                className="p-0.5 bg-red-500/10 hover:bg-red-500/20 text-red-400 rounded border border-red-500/30 text-[8px] cursor-pointer"
-                              >
-                                <X size={8} />
-                              </button>
-                            </div>
+                              <Button variant="secondary" size="sm" aria-label="Guardar kilometraje" icon={<Check />} onClick={() => guardarKm(v)} />
+                              <Button variant="ghost" size="sm" aria-label="Cancelar" icon={<X />} onClick={() => setEditingKmPatente(null)} />
+                            </>
                           ) : (
-                            <div className="flex items-center gap-1">
-                              <span className="text-teal-400 font-bold">
-                                {(v.odometer_km_last_known || v.kilometraje || 0).toLocaleString()} km
-                              </span>
-                              <button
-                                onClick={(e) => {
-                                  e.stopPropagation();
+                            <>
+                              <span>Km: <span className="tabular-nums text-ink">{(v.odometer_km_last_known || v.kilometraje || 0).toLocaleString('es-CL')}</span></span>
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                aria-label={`Actualizar kilometraje de ${v.plate_display || v.patente}`}
+                                title="Actualizar kilometraje"
+                                icon={<Edit2 />}
+                                onClick={() => {
                                   setEditingKmPatente(v.fleet_id || v.patente);
                                   setEditingKmValue(v.odometer_km_last_known || v.kilometraje || 0);
                                 }}
-                                className="p-0.5 bg-zinc-800/40 hover:bg-zinc-800/80 rounded border border-zinc-700/50 text-zinc-400 hover:text-teal-400 transition-all cursor-pointer"
-                                title="Actualizar kilometraje"
-                              >
-                                <Edit2 size={8} />
-                              </button>
-                            </div>
+                              />
+                            </>
                           )}
                         </div>
                       </div>
 
-                      {/* GPS Sandbox tracking bar if connected */}
                       {isGpsLinked && v.gpsConnected && (
-                        <div className="flex items-center gap-1.5 pt-1 text-[8.5px] font-mono text-teal-400">
-                          <span className="w-1.5 h-1.5 rounded-full bg-teal-400 animate-ping" />
-                          <span className="font-bold uppercase">SANDBOX LIVE:</span>
-                          <span className="opacity-80 truncate">{v.lastLocationName} ({v.speedKmh} km/h)</span>
+                        <div className="flex items-center gap-1.5 text-xs text-ink-muted">
+                          <MapPin aria-hidden="true" className="h-3.5 w-3.5 text-info" />
+                          <span className="truncate">Ubicación simulada: {v.lastLocationName} ({v.speedKmh} km/h)</span>
                         </div>
                       )}
                     </div>
                   </div>
 
-                  {/* Right actions */}
-                  <div className="flex items-center gap-2 self-end sm:self-center font-mono text-[9px]">
-                    <span className="text-[9px] font-mono font-bold text-teal-400 bg-teal-500/10 border border-teal-500/20 px-2 py-1 rounded-lg flex items-center gap-1">
-                      VER FICHA <ChevronRight size={10} />
-                    </span>
-                  </div>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="self-end sm:self-center"
+                    aria-label={`Ver ficha de ${v.plate_display || v.patente}`}
+                    onClick={(e) => { e.stopPropagation(); setSelectedVehicle(v); }}
+                  >
+                    Ver ficha <ChevronRight aria-hidden="true" className="h-4 w-4" />
+                  </Button>
                 </div>
               );
             })
           )}
         </div>
 
-        {/* Right column: Cockpit detail sheet and Maintenance Logs (Span 1) */}
-        <div className="space-y-6 text-left">
-          
-          {/* Cockpit Details Sheet */}
+        {/* Ficha y bitácora de taller */}
+        <div className="space-y-6">
           {activeSelectedVehicle ? (
-            <div className="bg-zinc-900/50 border border-zinc-850 rounded-xl p-4 space-y-4 shadow-xl">
-              
-              {/* Header */}
-              <div className="border-b border-zinc-850 pb-3 flex justify-between items-center">
-                <div>
-                  <div className="flex items-center gap-1.5">
-                    <span className="text-[10px] font-mono font-black text-teal-400 uppercase tracking-wider">
-                      {activeSelectedVehicle.fleet_id}
-                    </span>
-                    <span className="text-[9px] font-mono text-zinc-400 bg-zinc-800 px-1.5 py-0.5 rounded">
-                      {activeSelectedVehicle.data_quality || "Enriquecida"}
-                    </span>
-                  </div>
-                  <h4 className="text-sm font-bold text-white font-sans mt-0.5">
+            <section aria-label="Ficha de la camioneta" className="space-y-4 rounded-[var(--radius-card)] border border-line bg-surface p-5">
+              <div className="flex items-start justify-between gap-3 border-b border-line pb-3">
+                <div className="min-w-0">
+                  <span className="font-mono text-xs text-ink-muted">{activeSelectedVehicle.fleet_id}</span>
+                  <h3 className="mt-0.5 text-base font-semibold text-ink">
                     {activeSelectedVehicle.brand || activeSelectedVehicle.marca} {activeSelectedVehicle.model || activeSelectedVehicle.modelo}
-                  </h4>
+                  </h3>
                 </div>
-                <div className="text-right font-mono">
-                  <span className="text-xs font-black text-teal-300 bg-teal-500/10 px-2 py-1 border border-teal-500/20 rounded block">
-                    {activeSelectedVehicle.plate_display || activeSelectedVehicle.patente}
-                  </span>
-                  <span className="text-[8px] text-zinc-500 block mt-0.5">
-                    {activeSelectedVehicle.plate ? `NORM: ${activeSelectedVehicle.plate}` : "SIN PATENTE REGL."}
-                  </span>
-                </div>
+                <span className="shrink-0 font-mono text-sm font-semibold text-ink">
+                  {activeSelectedVehicle.plate_display || activeSelectedVehicle.patente}
+                </span>
               </div>
 
-              {/* Detail Navigation Tabs */}
-              <div className="flex gap-1 overflow-x-auto pb-1 text-[9px] font-mono border-b border-zinc-850">
-                {[
-                  { id: 'id', label: 'ID & Vehículo' },
-                  { id: 'assign', label: 'Asignación' },
-                  { id: 'leasing', label: 'Leasing' },
-                  { id: 'delivery', label: 'Entrega' },
-                  { id: 'maint', label: 'Odómetro' },
-                  { id: 'docs', label: 'Docs' },
-                  { id: 'gps', label: 'GPS Sandbox' }
-                ].map(tab => (
-                  <button
-                    key={tab.id}
-                    onClick={() => setDetailTab(tab.id as any)}
-                    className={`px-2 py-1 rounded transition-all cursor-pointer whitespace-nowrap ${
-                      detailTab === tab.id
-                        ? "bg-teal-500/20 border border-teal-500/40 text-teal-300 font-bold"
-                        : "bg-zinc-950 border border-zinc-850 text-zinc-400 hover:text-white"
-                    }`}
-                  >
-                    {tab.label}
-                  </button>
-                ))}
-              </div>
+              <Tabs
+                tabs={TABS_FICHA}
+                value={detailTab}
+                onChange={(id) => setDetailTab(id)}
+                ariaLabel="Secciones de la ficha"
+                idPrefix="flota-ficha"
+              />
 
-              {/* Tab Content Container */}
-              <div className="min-h-[220px]">
-                
-                {/* TAB 1: ID & VEHÍCULO */}
+              <div
+                role="tabpanel"
+                id={panelId('flota-ficha', detailTab)}
+                aria-labelledby={tabId('flota-ficha', detailTab)}
+                className="min-h-[220px]"
+              >
                 {detailTab === 'id' && (
-                  <div className="space-y-2 text-[10px] font-mono text-zinc-400">
-                    <div className="flex justify-between border-b border-zinc-900 pb-1.5">
-                      <span className="text-zinc-500 uppercase">Fleet ID:</span>
-                      <span className="text-white font-bold">{activeSelectedVehicle.fleet_id}</span>
-                    </div>
-                    <div className="flex justify-between border-b border-zinc-900 pb-1.5">
-                      <span className="text-zinc-500 uppercase">Portafolio:</span>
-                      <span className="text-zinc-300">{activeSelectedVehicle.portfolio || "Chile O&M"}</span>
-                    </div>
-                    <div className="flex justify-between border-b border-zinc-900 pb-1.5">
-                      <span className="text-zinc-500 uppercase">Patente Visual:</span>
-                      <span className="text-teal-300 font-bold">{activeSelectedVehicle.plate_display || activeSelectedVehicle.patente}</span>
-                    </div>
-                    <div className="flex justify-between border-b border-zinc-900 pb-1.5">
-                      <span className="text-zinc-500 uppercase">Patente Normalizada:</span>
-                      <span className="text-zinc-400">{activeSelectedVehicle.plate || "PENDIENTE"}</span>
-                    </div>
-                    <div className="flex justify-between border-b border-zinc-900 pb-1.5">
-                      <span className="text-zinc-500 uppercase">Marca / Modelo:</span>
-                      <span className="text-zinc-200 font-bold">{activeSelectedVehicle.brand || activeSelectedVehicle.marca} {activeSelectedVehicle.model || activeSelectedVehicle.modelo}</span>
-                    </div>
-                    <div className="flex justify-between border-b border-zinc-900 pb-1.5">
-                      <span className="text-zinc-500 uppercase">Tipo / Tracción:</span>
-                      <span className="text-zinc-300">{activeSelectedVehicle.vehicle_type || "PickUp"} • {activeSelectedVehicle.drive || "4x4"}</span>
-                    </div>
-                    <div className="flex justify-between border-b border-zinc-900 pb-1.5">
-                      <span className="text-zinc-500 uppercase">Combustible:</span>
-                      <span className="text-zinc-300">{activeSelectedVehicle.fuel || "Diésel"}</span>
-                    </div>
-                    <div className="flex justify-between">
-                      <span className="text-zinc-500 uppercase">Año / Color:</span>
-                      <span className="text-zinc-300">{activeSelectedVehicle.ano || 2024} • {activeSelectedVehicle.color || "Blanco"}</span>
-                    </div>
-                  </div>
+                  <dl className="divide-y divide-line">
+                    <Dato label="ID de flota" mono>{activeSelectedVehicle.fleet_id}</Dato>
+                    <Dato label="Portafolio">{activeSelectedVehicle.portfolio || "Chile O&M"}</Dato>
+                    <Dato label="Patente" mono>{activeSelectedVehicle.plate_display || activeSelectedVehicle.patente}</Dato>
+                    <Dato label="Patente sin guion" mono>{activeSelectedVehicle.plate || "Pendiente"}</Dato>
+                    <Dato label="Marca y modelo">{activeSelectedVehicle.brand || activeSelectedVehicle.marca} {activeSelectedVehicle.model || activeSelectedVehicle.modelo}</Dato>
+                    <Dato label="Tipo y tracción">{activeSelectedVehicle.vehicle_type || "PickUp"} · {activeSelectedVehicle.drive || "4x4"}</Dato>
+                    <Dato label="Combustible">{activeSelectedVehicle.fuel || "Diésel"}</Dato>
+                    <Dato label="Año y color">{activeSelectedVehicle.ano || 2024} · {activeSelectedVehicle.color || "Blanco"}</Dato>
+                    <Dato label="Calidad del dato">{activeSelectedVehicle.data_quality || "Enriquecida"}</Dato>
+                  </dl>
                 )}
 
-                {/* TAB 2: ASIGNACIÓN Y ZONA */}
                 {detailTab === 'assign' && (
-                  <div className="space-y-2 text-[10px] font-mono text-zinc-400">
-                    <div className="flex justify-between border-b border-zinc-900 pb-1.5">
-                      <span className="text-zinc-500 uppercase">Conductor / Asignado a:</span>
-                      <span className="text-teal-400 font-bold">{activeSelectedVehicle.assignment?.assignee || activeSelectedVehicle.conductor || "Sin Asignar"}</span>
-                    </div>
-                    <div className="flex justify-between border-b border-zinc-900 pb-1.5">
-                      <span className="text-zinc-500 uppercase">Zona Territorial:</span>
-                      <span className="text-emerald-400 font-bold">{activeSelectedVehicle.assignment?.zone || activeSelectedVehicle.zona}</span>
-                    </div>
-                    <div className="flex justify-between border-b border-zinc-900 pb-1.5">
-                      <span className="text-zinc-500 uppercase">Ciudad Base:</span>
-                      <span className="text-zinc-300">{activeSelectedVehicle.assignment?.base_city || "Desconocida"}</span>
-                    </div>
-                    <div className="flex justify-between border-b border-zinc-900 pb-1.5">
-                      <span className="text-zinc-500 uppercase">Estado Asignación:</span>
-                      <span className={`px-2 py-0.5 rounded font-black ${
-                        (activeSelectedVehicle.assignment?.status || activeSelectedVehicle.estado) === "Asignado"
-                          ? "bg-emerald-500/10 text-emerald-400"
-                          : "bg-amber-500/10 text-amber-400"
-                      }`}>
-                        {activeSelectedVehicle.assignment?.status || activeSelectedVehicle.estado}
-                      </span>
-                    </div>
-                    <div className="flex flex-col space-y-1 pt-1 bg-zinc-950/60 p-2.5 rounded-lg border border-zinc-900">
-                      <span className="text-[9px] text-zinc-500 uppercase font-bold">Personal Asociado en Terreno:</span>
-                      <span className="text-zinc-300 text-[9.5px]">
+                  <div className="space-y-4">
+                    <dl className="divide-y divide-line">
+                      <Dato label="Conductor">{activeSelectedVehicle.assignment?.assignee || activeSelectedVehicle.conductor || "Sin asignar"}</Dato>
+                      <Dato label="Zona">{activeSelectedVehicle.assignment?.zone || activeSelectedVehicle.zona}</Dato>
+                      <Dato label="Ciudad base">{activeSelectedVehicle.assignment?.base_city || "Sin registro"}</Dato>
+                      <Dato label="Estado">
+                        <Badge tono={tonoAsignacion(estadoDe(activeSelectedVehicle))} punto>{estadoDe(activeSelectedVehicle)}</Badge>
+                      </Dato>
+                    </dl>
+                    <div className="rounded-[var(--radius-control)] border border-line bg-surface-raised p-3">
+                      <div className="text-xs font-medium text-ink-muted">Personal asociado en terreno</div>
+                      <div className="mt-1 text-sm text-ink">
                         {(activeSelectedVehicle.personalAsociado || [activeSelectedVehicle.conductor || "Técnico O&M"]).join(", ")}
-                      </span>
-                    </div>
-                  </div>
-                )}
-
-                {/* TAB 3: LEASING & CONTRATO */}
-                {detailTab === 'leasing' && (
-                  <div className="space-y-2 text-[10px] font-mono text-zinc-400">
-                    <div className="flex justify-between border-b border-zinc-900 pb-1.5">
-                      <span className="text-zinc-500 uppercase">Empresa Leasing:</span>
-                      <span className="text-blue-400 font-bold">{activeSelectedVehicle.leasing?.company || "Econorent"}</span>
-                    </div>
-                    <div className="flex justify-between border-b border-zinc-900 pb-1.5">
-                      <span className="text-zinc-500 uppercase">Nº Contrato:</span>
-                      <span className="text-zinc-200">{activeSelectedVehicle.leasing?.contract_reference || "Sin contrato registrado"}</span>
-                    </div>
-                    <div className="flex justify-between border-b border-zinc-900 pb-1.5">
-                      <span className="text-zinc-500 uppercase">Vigencia Contrato:</span>
-                      <span className="text-zinc-300">
-                        {activeSelectedVehicle.leasing?.start_date || "N/A"} a {activeSelectedVehicle.leasing?.end_date || "N/A"}
-                      </span>
-                    </div>
-                    <div className="flex justify-between border-b border-zinc-900 pb-1.5">
-                      <span className="text-zinc-500 uppercase">Plazo / Canon Mensual:</span>
-                      <span className="text-zinc-300">
-                        {activeSelectedVehicle.leasing?.term_months ? `${activeSelectedVehicle.leasing.term_months} meses` : "N/A"} • {activeSelectedVehicle.leasing?.monthly_uf ? `${activeSelectedVehicle.leasing.monthly_uf} UF/mes` : "N/A"}
-                      </span>
-                    </div>
-                    <div className="flex justify-between">
-                      <span className="text-zinc-500 uppercase">Estado Contrato:</span>
-                      <span className="text-emerald-400 font-bold">{activeSelectedVehicle.leasing?.contract_status || "Vigente"}</span>
-                    </div>
-                  </div>
-                )}
-
-                {/* TAB 4: ENTREGA & REEMPLAZO */}
-                {detailTab === 'delivery' && (
-                  <div className="space-y-2 text-[10px] font-mono text-zinc-400">
-                    <div className="flex justify-between border-b border-zinc-900 pb-1.5">
-                      <span className="text-zinc-500 uppercase">Fecha Entrega:</span>
-                      <span className="text-zinc-200 font-bold">{activeSelectedVehicle.delivery?.date || "Pendiente"}</span>
-                    </div>
-                    <div className="flex justify-between border-b border-zinc-900 pb-1.5">
-                      <span className="text-zinc-500 uppercase">Estado Entrega:</span>
-                      <span className={`px-2 py-0.5 rounded font-black ${
-                        activeSelectedVehicle.delivery?.status === "Entregado" ? "bg-emerald-500/10 text-emerald-400" : "bg-amber-500/10 text-amber-400"
-                      }`}>
-                        {activeSelectedVehicle.delivery?.status || "Pendiente"}
-                      </span>
-                    </div>
-                    <div className="flex justify-between border-b border-zinc-900 pb-1.5">
-                      <span className="text-zinc-500 uppercase">Proveedor Anterior:</span>
-                      <span className="text-zinc-300">{activeSelectedVehicle.replacement?.previous_provider || "N/A"}</span>
-                    </div>
-                    <div className="flex justify-between border-b border-zinc-900 pb-1.5">
-                      <span className="text-zinc-500 uppercase">Patente Anterior:</span>
-                      <span className="text-zinc-300">{activeSelectedVehicle.replacement?.previous_plate || "N/A"}</span>
-                    </div>
-                    <div className="flex justify-between">
-                      <span className="text-zinc-500 uppercase">Devolución Requerida:</span>
-                      <span className={`px-2 py-0.5 rounded font-black ${
-                        activeSelectedVehicle.replacement?.return_required ? "bg-purple-500/20 text-purple-300" : "bg-zinc-800 text-zinc-500"
-                      }`}>
-                        {activeSelectedVehicle.replacement?.return_required ? "SÍ (Devolver)" : "NO"}
-                      </span>
-                    </div>
-                  </div>
-                )}
-
-                {/* TAB 5: MANTENIMIENTO & ODÓMETRO */}
-                {detailTab === 'maint' && (
-                  <div className="space-y-2 text-[10px] font-mono text-zinc-400">
-                    <div className="flex justify-between border-b border-zinc-900 pb-1.5">
-                      <span className="text-zinc-500 uppercase">Kilometraje Registrado:</span>
-                      <span className="text-teal-400 font-bold text-xs">
-                        {(activeSelectedVehicle.odometer_km_last_known || activeSelectedVehicle.kilometraje || 0).toLocaleString()} km
-                      </span>
-                    </div>
-                    <div className="flex justify-between border-b border-zinc-900 pb-1.5">
-                      <span className="text-zinc-500 uppercase">Fecha Último Lectura:</span>
-                      <span className="text-zinc-300">{activeSelectedVehicle.odometer_date || "2026-08-01"}</span>
-                    </div>
-                    <div className="flex justify-between border-b border-zinc-900 pb-1.5">
-                      <span className="text-zinc-500 uppercase">Próximo Mantenimiento:</span>
-                      <span className="text-amber-400 font-bold">
-                        {activeSelectedVehicle.maintenanceMaster?.next_service_km ? `${activeSelectedVehicle.maintenanceMaster.next_service_km.toLocaleString()} km` : "Según pauta p.km"}
-                      </span>
-                    </div>
-                    <div className="flex justify-between">
-                      <span className="text-zinc-500 uppercase">Estado Mantenimiento:</span>
-                      <span className="text-emerald-400 font-bold">{activeSelectedVehicle.maintenanceMaster?.status || "Al día"}</span>
-                    </div>
-                  </div>
-                )}
-
-                {/* TAB 6: DOCUMENTOS & CHECKLIST */}
-                {detailTab === 'docs' && (
-                  <div className="space-y-2 text-[10px] font-mono text-zinc-400">
-                    <div className="flex justify-between border-b border-zinc-900 pb-1.5">
-                      <span className="text-zinc-500 uppercase">Permiso Circulación / SOAP:</span>
-                      <span className="text-teal-400 font-bold">{activeSelectedVehicle.documentsMaster?.soap_expiry || activeSelectedVehicle.vencimientoPermiso || "2027-03-31"}</span>
-                    </div>
-                    <div className="flex justify-between border-b border-zinc-900 pb-1.5">
-                      <span className="text-zinc-500 uppercase">Revisión Técnica:</span>
-                      <span className="text-teal-400 font-bold">{activeSelectedVehicle.documentsMaster?.technical_inspection_expiry || activeSelectedVehicle.vencimientoRevision || "2026-11-15"}</span>
-                    </div>
-                    <div className="flex justify-between border-b border-zinc-900 pb-1.5">
-                      <span className="text-zinc-500 uppercase">Checklist Terreno % Cumplimiento:</span>
-                      <span className="text-emerald-400 font-bold">
-                        {activeSelectedVehicle.checklistMaster?.compliance_pct !== null && activeSelectedVehicle.checklistMaster?.compliance_pct !== undefined
-                          ? `${activeSelectedVehicle.checklistMaster.compliance_pct}%`
-                          : "100% (Verificado)"}
-                      </span>
-                    </div>
-                    <div className="flex justify-between">
-                      <span className="text-zinc-500 uppercase">Estado Auditoría Docs:</span>
-                      <span className="text-emerald-400 font-bold">{activeSelectedVehicle.documentsMaster?.status || "OK"}</span>
-                    </div>
-                  </div>
-                )}
-
-                {/* TAB 7: GPS SANDBOX */}
-                {detailTab === 'gps' && (
-                  <div className="space-y-2 text-[10px] font-mono text-zinc-400">
-                    <div className="p-3 bg-amber-500/10 border border-amber-500/30 rounded-lg text-amber-300 leading-relaxed space-y-1">
-                      <div className="flex items-center gap-1.5 font-bold">
-                        <ShieldAlert size={12} />
-                        <span>INFORMACIÓN SANDBOX — SIN TELEMETRÍA REAL</span>
                       </div>
-                      <p className="text-[9px] font-sans">
-                        Este vehículo utiliza telemetría de prueba en modo Sandbox. No hay GPS físico ni llamadas a servicios en vivo.
-                      </p>
-                    </div>
-                    <div className="flex justify-between border-b border-zinc-900 pb-1.5 pt-1">
-                      <span className="text-zinc-500 uppercase">Modo GPS:</span>
-                      <span className="text-amber-400 font-bold uppercase">{activeSelectedVehicle.gpsMaster?.mode || "sandbox"}</span>
-                    </div>
-                    <div className="flex justify-between border-b border-zinc-900 pb-1.5">
-                      <span className="text-zinc-500 uppercase">GPS Real Activado:</span>
-                      <span className="text-red-400 font-bold">FALSE (Simulado)</span>
-                    </div>
-                    <div className="flex justify-between">
-                      <span className="text-zinc-500 uppercase">Proveedor Sandbox:</span>
-                      <span className="text-zinc-300">{activeSelectedVehicle.gpsMaster?.provider || "Enlace Sandbox SIM"}</span>
                     </div>
                   </div>
                 )}
 
+                {detailTab === 'leasing' && (
+                  <dl className="divide-y divide-line">
+                    <Dato label="Empresa">{activeSelectedVehicle.leasing?.company || "Econorent"}</Dato>
+                    <Dato label="N.º de contrato" mono>{activeSelectedVehicle.leasing?.contract_reference || "Sin contrato registrado"}</Dato>
+                    <Dato label="Vigencia">{activeSelectedVehicle.leasing?.start_date || "—"} a {activeSelectedVehicle.leasing?.end_date || "—"}</Dato>
+                    <Dato label="Plazo">{activeSelectedVehicle.leasing?.term_months ? `${activeSelectedVehicle.leasing.term_months} meses` : "—"}</Dato>
+                    <Dato label="Canon mensual">{activeSelectedVehicle.leasing?.monthly_uf ? `${activeSelectedVehicle.leasing.monthly_uf} UF` : "—"}</Dato>
+                    <Dato label="Estado del contrato">{activeSelectedVehicle.leasing?.contract_status || "Sin registro"}</Dato>
+                  </dl>
+                )}
+
+                {detailTab === 'delivery' && (
+                  <dl className="divide-y divide-line">
+                    <Dato label="Fecha de entrega">{activeSelectedVehicle.delivery?.date || "Pendiente"}</Dato>
+                    <Dato label="Estado de entrega">
+                      <Badge tono={activeSelectedVehicle.delivery?.status === "Entregado" ? "ok" : "warn"} punto>
+                        {activeSelectedVehicle.delivery?.status || "Pendiente"}
+                      </Badge>
+                    </Dato>
+                    <Dato label="Proveedor anterior">{activeSelectedVehicle.replacement?.previous_provider || "—"}</Dato>
+                    <Dato label="Patente anterior" mono>{activeSelectedVehicle.replacement?.previous_plate || "—"}</Dato>
+                    <Dato label="Devolución requerida">
+                      <Badge tono={activeSelectedVehicle.replacement?.return_required ? "warn" : "neutral"}>
+                        {activeSelectedVehicle.replacement?.return_required ? "Sí, devolver" : "No"}
+                      </Badge>
+                    </Dato>
+                  </dl>
+                )}
+
+                {detailTab === 'maint' && (
+                  <dl className="divide-y divide-line">
+                    <Dato label="Kilometraje registrado">
+                      <span className="tabular-nums">{(activeSelectedVehicle.odometer_km_last_known || activeSelectedVehicle.kilometraje || 0).toLocaleString('es-CL')} km</span>
+                    </Dato>
+                    <Dato label="Fecha de la última lectura">{activeSelectedVehicle.odometer_date || "Sin registro"}</Dato>
+                    <Dato label="Próxima mantención">
+                      {activeSelectedVehicle.maintenanceMaster?.next_service_km ? `${activeSelectedVehicle.maintenanceMaster.next_service_km.toLocaleString('es-CL')} km` : "Según pauta por km"}
+                    </Dato>
+                    <Dato label="Estado de mantención">{activeSelectedVehicle.maintenanceMaster?.status || "Sin registro"}</Dato>
+                  </dl>
+                )}
+
+                {detailTab === 'docs' && (
+                  <dl className="divide-y divide-line">
+                    <Dato label="Permiso de circulación / SOAP">{activeSelectedVehicle.documentsMaster?.soap_expiry || activeSelectedVehicle.vencimientoPermiso || "Sin registro"}</Dato>
+                    <Dato label="Revisión técnica">{activeSelectedVehicle.documentsMaster?.technical_inspection_expiry || activeSelectedVehicle.vencimientoRevision || "Sin registro"}</Dato>
+                    <Dato label="Cumplimiento del checklist">
+                      {activeSelectedVehicle.checklistMaster?.compliance_pct !== null && activeSelectedVehicle.checklistMaster?.compliance_pct !== undefined
+                        ? `${activeSelectedVehicle.checklistMaster.compliance_pct}%`
+                        : "Sin registro"}
+                    </Dato>
+                    <Dato label="Estado de documentos">{activeSelectedVehicle.documentsMaster?.status || "Sin registro"}</Dato>
+                  </dl>
+                )}
+
+                {detailTab === 'gps' && (
+                  <div className="space-y-4">
+                    <p className="flex items-start gap-2 rounded-[var(--radius-control)] border border-info/30 bg-info/10 px-3 py-2 text-sm text-ink">
+                      <Info aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-info" />
+                      Ubicación simulada: aún no hay GPS conectado a esta camioneta.
+                    </p>
+                    <dl className="divide-y divide-line">
+                      <Dato label="Ubicación">
+                        {isGpsLinked && activeSelectedVehicle.gpsConnected ? activeSelectedVehicle.lastLocationName : "Sin datos"}
+                      </Dato>
+                      <Dato label="Velocidad">
+                        {isGpsLinked && activeSelectedVehicle.gpsConnected ? `${activeSelectedVehicle.speedKmh} km/h` : "—"}
+                      </Dato>
+                    </dl>
+                  </div>
+                )}
               </div>
-            </div>
+            </section>
           ) : (
-            <div className="bg-zinc-900/40 border border-zinc-850 rounded-xl p-8 text-center text-xs font-mono text-zinc-600">
-              Seleccione una camioneta para inspeccionar su ficha canónica.
+            <div className="rounded-[var(--radius-card)] border border-line bg-surface p-8 text-center text-sm text-ink-muted">
+              Seleccione una camioneta para ver su ficha.
             </div>
           )}
 
-          {/* Maintenance Logs list */}
-          <div className="bg-zinc-900/50 border border-zinc-850 rounded-xl p-4 text-left space-y-4 shadow-xl">
-            <div className="border-b border-zinc-850 pb-3 flex justify-between items-center">
+          <section aria-labelledby="flota-taller-titulo" className="space-y-4 rounded-[var(--radius-card)] border border-line bg-surface p-5">
+            <div className="flex items-start justify-between gap-3 border-b border-line pb-3">
               <div>
-                <h4 className="text-xs font-mono font-bold text-white uppercase tracking-wider flex items-center gap-1.5">
-                  <Wrench size={13} className="text-amber-500" />
-                  Historial de Ingresos a Taller
-                </h4>
-                <p className="text-[9px] text-zinc-500 mt-0.5">Pauta y mantenimiento correctivo.</p>
+                <h3 id="flota-taller-titulo" className="flex items-center gap-2 text-base font-semibold text-ink">
+                  <Wrench aria-hidden="true" className="h-4 w-4 text-ink-muted" />
+                  Ingresos a taller
+                </h3>
+                <p className="mt-0.5 text-sm text-ink-muted">Mantención de pauta y correctiva.</p>
               </div>
-              <span className="text-[10px] font-mono font-bold text-amber-400 bg-amber-500/10 px-2 py-0.5 rounded">
-                {maintenances.length} REGISTROS
-              </span>
+              <Badge>{maintenances.length} registros</Badge>
             </div>
 
-            <div className="space-y-2 max-h-[260px] overflow-y-auto pr-1">
+            <ul className="max-h-[320px] space-y-2 overflow-y-auto pr-1">
               {maintenances.length === 0 ? (
-                <div className="text-center font-mono text-[9px] text-zinc-600 py-6">
-                  Sin registros cargados en taller.
-                </div>
+                <li className="py-6 text-center text-sm text-ink-muted">Sin ingresos a taller registrados.</li>
               ) : (
                 maintenances.map(m => (
-                  <div key={m.id} className="bg-zinc-950/70 border border-zinc-900 p-2.5 rounded-lg space-y-1 font-mono text-[9px] text-zinc-400">
-                    <div className="flex justify-between items-baseline">
-                      <span className="text-zinc-600 text-[8px]">[{m.fecha}]</span>
-                      <span className="px-1.5 py-0.5 rounded bg-amber-500/10 text-amber-400 font-extrabold border border-amber-500/10 uppercase">
-                        {m.tipo}
-                      </span>
+                  <li key={m.id} className="space-y-1 rounded-[var(--radius-control)] border border-line bg-surface-raised p-3 text-sm">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs text-ink-muted">{m.fecha}</span>
+                      <Badge tono={m.tipo === "Correctivo" ? "warn" : "neutral"}>{m.tipo}</Badge>
                     </div>
-                    <div className="flex items-center gap-1.5 font-bold text-zinc-300">
-                      <span>Patente: {m.patente}</span>
-                      <span>•</span>
-                      <span>{m.km.toLocaleString()} km</span>
+                    <div className="font-medium text-ink">
+                      <span className="font-mono">{m.patente}</span> · <span className="tabular-nums">{m.km.toLocaleString('es-CL')} km</span>
                     </div>
-                    <p className="font-sans text-[8.5px] italic text-zinc-400 leading-normal">
-                      {m.descripcion}
-                    </p>
-                    <div className="text-[8px] text-zinc-500 border-t border-zinc-900/60 pt-1 text-right">
-                      Taller: {m.responsable}
-                    </div>
-                  </div>
+                    <p className="leading-normal text-ink-muted">{m.descripcion}</p>
+                    <div className="text-xs text-ink-muted">Taller: {m.responsable}</div>
+                  </li>
                 ))
               )}
-            </div>
-          </div>
-
+            </ul>
+          </section>
         </div>
-
       </div>
+    </div>
+  );
+}
 
+/** Fila etiqueta/valor de la ficha. */
+function Dato({ label, mono, children }: { label: string; mono?: boolean; children: React.ReactNode }) {
+  return (
+    <div className="flex items-center justify-between gap-4 py-2 text-sm">
+      <dt className="text-ink-muted">{label}</dt>
+      <dd className={`text-right text-ink ${mono ? "font-mono" : ""}`}>{children}</dd>
     </div>
   );
 }

@@ -2,13 +2,15 @@
 
 This file contains custom instructions, architecture guidelines, and the version registry for **ORBI OT Center**. The platform automatically loads these instructions to maintain operational stability and prevent functional regressions in subsequent development sessions.
 
+> **Nombre del producto (desde 2026-11-20): ORBI O&M Work Center.** Reemplaza a "ORBI O&M Command Center IA" en todo texto visible (cabecera, inicio de sesión, título, app instalable, documentos). "ORBI OT Center", "ORBI Workspace" e "ORBI Insight Center" siguen siendo los nombres de sus módulos. El nombre de la carpeta y del repositorio (`orbi-comander-ia`) no cambia. Comparación con SoftWrench y siguiente fase propuesta: `docs/COMPARATIVA_SOFTWRENCH.md`.
+
 ---
 
 ## 1. VERSION REGISTRY
-**Current Version:** `ORBI OT Center v0.X / Workspace v11B / Insight Center 12A / MÓDULO 16B.1F — PLANT SCOPE TAXONOMY & ANALYTICS ISOLATION COMPLETE / RELEASE LOCK CANDIDATE`  
-**Status:** **FROZEN / FINAL RELEASE LOCK**  
+**Current Version:** `ORBI OT Center v0.X / … / MÓDULO 16B.1F (base congelada) → MÓDULO 17A — PILOTO FUNCIONAL (EN DESARROLLO)`  
+**Status:** **MÓDULO 17A ABIERTO** — Autorizado por el dueño del producto (2026-11-19) para convertir la demo en un piloto funcional. Los congelamientos 13A–16B quedan levantados **solo** para los cambios del plan 17A descritos en la sección "MÓDULO 17A" más abajo.  
 **Runtime:** React 18+ (Vite) | TypeScript | Tailwind CSS | Recharts & Lucide Icons  
-**State Engine:** Client-side LocalStorage Persistence with fully synchronized mock systems.
+**State Engine:** (17A Fase 1) Servidor Express + SQLite como fuente de verdad; localStorage queda como copia local y cola de cambios pendientes.
 
 ---
 
@@ -459,6 +461,193 @@ Before approving any subsequent build or turn, verify the following 12 test path
 - **Validador Automatizado:** Implementado `src/data/validateData.ts` ejecutable mediante `npm run validate:data` (retorna `EXIT CODE 0 / PASS`).
 
 ---
+
+### MÓDULO 17A — PILOTO FUNCIONAL (EN DESARROLLO)
+- **Status:** `ABIERTO / AUTORIZADO 2026-11-19 / RAMA feat/piloto-17a`
+- **Objetivo:** entregar a gerencia un piloto usable por técnicos y supervisores reales, alineado al flujo de SoftWrench/Maximo que usa hoy la operación.
+- **Referencia de flujo real (SoftWrench, últimos 90 días al 2026-11-19):** ~3.875 OTs; 58% preventivas; estados WAPPR, RTBSCH, DAPPR, INPROG, HOLD, RQARVW, FDCOMP, RSALOR, COMPL/CLOSED, CAN; promedio de 8 a 10 días entre ejecutada (FDCOMP) y cerrada; checklists por plantilla dentro de cada plan preventivo.
+- **Plan por fases:**
+  - **Fase 0 — Integridad (HECHA en esta rama):**
+    - Máquina de estados única `src/domain/otStateMachine.ts` (`transitionOT`), con mapeo de estados ORBI → códigos SoftWrench, reglas de ejecución y cierre, control por rol e historial con fecha y usuario. Todo cambio de estado de OT DEBE pasar por `transitionOT`.
+    - Eliminada la copia paralela `DB_WORKSPACE` (revertía estados) y la preparación automática de casos demo en ReportCenter.
+    - La migración de esquema ya no inventa firmas, aprobaciones ni avances de checklist.
+    - Carga/guardado con respaldo de datos dañados y aviso visible (`orbi:storage-error`).
+    - `ErrorBoundary` contra pantallas en blanco; reset con doble confirmación solo para Super Admin y Jefe O&M; Report Center restringido por rol.
+    - Pruebas `tests/otStateMachine.test.ts` incluidas en `npm test`.
+  - **Fase 1 — Servidor y usuarios (HECHA en esta rama):**
+    - Servidor Express con SQLite integrado (`node:sqlite`, Node 24+), carpeta `ORBI_DATA_DIR`. Código en `server/` (db, auth, otSync, routes, repo, collections, cli).
+    - Inicio de sesión real (scrypt, cookie httpOnly, cambio obligatorio de contraseña). El rol sale de la sesión; se eliminó el selector de roles.
+    - El servidor revalida cada cambio de OT: guardado por campo con detección de conflictos, transiciones con `transitionOT` y el usuario real, técnicos limitados a sus OTs, firmas y validaciones por rol, evidencias con foto real.
+    - Colecciones compartidas en el servidor (inventario, movimientos, PTW, escalamientos, HSE, planificación, plantas...) reflejadas en localStorage (`src/data/serverSync.ts`).
+    - Cola persistente de cambios pendientes con reintento; fotos reales reducidas a 1600 px.
+    - Respaldos automáticos diarios; datos demo solo con `ORBI_SEED_DEMO=true`. Guía: `docs/PILOTO_DESPLIEGUE.md`.
+    - **Regla para agentes:** ningún módulo debe escribir el estado de una OT ni campos de firma/validación sin pasar por el servidor; los usuarios se administran con `npm run user`.
+  - **Fase 2 — Entidades CMMS (HECHA en esta rama):**
+    - Dominio compartido `src/domain/cmms.ts`: activos con jerarquía (validación de ciclos, importación CSV), plantillas de checklist con tipo de respuesta (OK/No OK, número con rango, texto) y versión, planes preventivos con periodicidad, líneas de HH, catálogos de códigos de espera y de falla.
+    - Maestros como colecciones compartidas (`orbi_cmms_*`), editables por planificación y jefatura en el módulo "Activos y Preventivos" (`src/components/CmmsMaestros.tsx`).
+    - Generador de OTs preventivas en el servidor (`server/pm.ts`): al iniciar, cada 24 h y a pedido; idempotente por plan y fecha (tabla `pm_generated`); usa la fecha de Chile (`ORBI_TZ`).
+    - Reglas nuevas en `transitionOT`: pasar a espera exige código de motivo; cerrar una correctiva o emergencia exige codificación de falla (problema, causa, acción).
+    - HH por técnico: el técnico solo agrega sus propias líneas; el total `hhReales` lo calcula el servidor.
+    - Ficha de OT y Vista Terreno: activo del catastro, motivo de espera, codificación de falla, líneas de HH y respuestas numéricas con detección de fuera de rango (`src/components/OTMaintenanceFields.tsx`).
+    - Datos demo (solo `ORBI_SEED_DEMO=true`): activos de Cantillana (39 inversores SG250HX en 3 estaciones + C2), 2 plantillas y 2 planes (`src/data/cmmsSeed.ts`).
+  - **Fase 3 — Terreno (HECHA en esta rama):**
+    - App instalable (PWA): `public/manifest.webmanifest`, `public/icon.svg` y service worker `public/sw.js` (solo producción). El service worker nunca guarda respuestas de `/api`.
+    - Inicio sin señal: sesión y OTs guardadas en el equipo (`orbi_sync_session`, `orbi_sync_ots_cache`); aviso "Sin señal" y contador de cambios pendientes.
+    - Fotos sin señal: se guardan en IndexedDB (`src/data/photoQueue.ts`) con identificador provisorio `local-…`; al volver la conexión se suben primero y se reemplazan en la cola antes de enviar los cambios de la OT.
+    - Foto por pregunta del checklist; una pregunta de plantilla marcada "requiere foto" no se da por ejecutada sin su foto (regla en `transitionOT` y validación en el servidor).
+    - Probar el modo sin señal con `npm run build` y `npm run serve:prod` (el service worker no se activa en `npm run dev`).
+  - **Fase 4 — Prueba de punta a punta (HECHA en esta rama):**
+    - `tests/e2e-api.test.ts` (en `npm test`): ciclo preventivo (plan anual 4736 → cierre con 3 firmas) y correctivo (inversor C2, espera de repuesto, consumo de inventario, codificación de falla) con 4 usuarios, más pruebas de aislamiento y permisos.
+    - `tests/e2e/piloto.spec.ts` (`npm run e2e`, Playwright con Microsoft Edge, sin descargar navegadores): técnico en teléfono incluyendo pérdida y recuperación de señal, y Jefe O&M en PC.
+    - Correcciones encontradas: Vista Terreno a pantalla completa en teléfonos; auditoría sin señal en cola.
+    - Guía para gerencia: `docs/GUIA_PRUEBA_PILOTO.md`.
+    - **Regla para agentes:** antes de dar por terminado un cambio que toque OTs, sincronización o Vista Terreno, ejecutar `npm test` y `npm run e2e`.
+  - **Fase 5 — UX premium (EN CURSO):** auditoría en `docs/AUDITORIA_UX_PREMIUM.md` (P0, P1, P2). **P0 hecho:** menú móvil sólido, sin jerga interna ni textos falsos en la interfaz, tono 850 definido, fuentes locales con Space Grotesk en títulos, sin notas de arquitectura visibles. **P1 hecho:** terreno con botones de 44 px y letra mínima de 12 px (prueba automática 7 en `tests/e2e/piloto.spec.ts`), contraste AA, "Modo sol" (`.tema-sol` en `src/index.css`), avisos propios `notify()` (`src/components/Toaster.tsx`) en lugar de `alert()`, foco visible y etiquetas accesibles.
+    - **Regla para agentes:** no usar `alert()`; usar `notify()`. En Vista Terreno, nada interactivo bajo 44 px ni texto bajo 12 px.
+    - **Regla para agentes:** no mostrar al usuario versiones internas, estados "FROZEN/Sandbox/Mock", nombres de tecnologías no usadas ni notas de arquitectura; si un dato es simulado, decirlo en una frase clara en español.
+    - **P2 hecho:** tokens de estado (`accent`, `ok`, `warn`, `danger`, `info`, `surface`, `line`, `ink` en `src/index.css`), componente `Button` (`src/components/ui/Button.tsx`), íconos Lucide en lugar de emojis en Vista Terreno y OT Center, letra de código solo para códigos, glosario en español en menú y pestañas, carga de módulos bajo demanda (`React.lazy` en `src/App.tsx`; el técnico baja 164 kB comprimidos), reloj aislado y guardado diferido de la copia de OTs. Los cargadores de maestros CMMS viven en `src/data/cmmsStore.ts`.
+    - **Regla para agentes:** botones nuevos con `Button`/`buttonClass` y colores de estado con los tokens (`text-danger`, `bg-ok/15`…), no con tonos sueltos; sin emojis en la interfaz; textos visibles en español.
+    - **Regla para agentes:** los módulos de `App.tsx` se importan con `lazy()`; no volver a importarlos de forma directa. El service worker (`public/sw.js`) conserva los archivos que la versión vigente usa en cadena; si se cambia, mantener la prueba 8 de `tests/e2e/piloto.spec.ts` (abrir sin señal).
+- **Agentes de apoyo:** agentes de ECC (`affaan-m/ECC`, MIT) instalados en `.claude/agents/`; procedencia en `.claude/ECC_AGENTS_SOURCE.md`.
+
+### MÓDULO 17B — FUNCIONES DE SOFTWRENCH QUE FALTAN (PLAN COMPLETO)
+- **Status:** `ABIERTO / AUTORIZADO 2026-11-20 / RAMA feat/piloto-17a`. Base: `docs/COMPARATIVA_SOFTWRENCH.md` (datos reales: 483 correctivos pendientes, 500 OTs ejecutadas sin cerrar, 824 preventivos vencidos en 90 días).
+- **Plan:** 1) correctivo de seguimiento desde el hallazgo; 2) bandeja de aprobación con días de espera y marca "cobrable"; 3) fecha objetivo del contrato y tablero de vencidas; 4) plazos en la cola de cierre y aprobación múltiple; 5) correctivos pendientes al programar una visita.
+- **Punto 1 HECHO — correctivo de seguimiento:**
+  - Dominio `src/domain/seguimiento.ts` (`buildFollowUpOT`, `validateFollowUpInput`, `canCreateFollowUpFrom`, `newFollowUpCode`, `followUpsOf`). Campos nuevos en `OT`: `otOrigen`, `hallazgoOrigen`, `otsSeguimiento`, `reportadoPor`; origen `'Hallazgo en terreno'`.
+  - En Vista Terreno, bajo una pregunta marcada "Hallazgo": "Crear correctivo por este hallazgo" (`src/components/HallazgoSeguimiento.tsx`). Funciona sin señal (usa la cola de creación de OTs).
+  - El servidor (`POST /api/ots` con `otOrigen`, `prepareFollowUpOT` y `linkFollowUp` en `server/otSync.ts`) solo acepta código, descripción, prioridad, pregunta y fotos de la OT de origen; copia planta, activo y responsables del origen; crea la OT "Nueva" (WAPPR) sin técnico y registra el vínculo en el origen en la misma transacción.
+  - El técnico puede crear el correctivo solo desde OTs asignadas a él; ve los correctivos que reportó pero no los modifica (`canWriteOT`). Los campos del vínculo son del servidor (`SERVER_OWNED`).
+  - Ficha de la OT (OT Center y Vista Terreno): muestra la OT de origen y los correctivos creados desde ella (`OTMaintenanceFields`).
+  - Pruebas: `tests/seguimiento.test.ts`, dos pruebas 17B en `tests/e2e-api.test.ts` y paso 9 de `tests/e2e/piloto.spec.ts`.
+- **Regla para agentes:** el vínculo entre OTs lo escribe solo el servidor; no permitir que el cliente fije `otOrigen`, `otsSeguimiento` ni `reportadoPor` por otra vía.
+- **Punto 2 HECHO — bandeja de aprobación y cobrable:** *(REEMPLAZADO en parte por el 17G: ya no se aprueba toda OT; "Por aprobar" es solo para gasto extra y aprueban solo `JEFE_OM`, `GERENCIA` y `SUPER_ADMIN_ORBI`. La marca cobrable se mantiene.)*
+  - Dominio `src/domain/aprobacion.ts` (`pendientesDeAprobacion`, `diasEsperando`, `ALERTA_DIAS_APROBACION` = 15, `ROLES_APROBACION`, `ROLES_COBRO`).
+  - Regla en `transitionOT`: salir de "Espera aprobación" (WAPPR) hacia el trabajo solo lo hacen `SUPER_ADMIN_ORBI`, `JEFE_OM`, `COORDINADOR_OM`, `GERENCIA` y `PLANIFICACION`; a "Asignada" o "Programada" exige técnico responsable; registra `aprobadaPor` y `fechaAprobacion`. Rechazar = cancelar (reglas de cancelación).
+  - Pestaña "Por aprobar (n)" en OT Center (`src/components/BandejaAprobacion.tsx`): más antiguas primero, días de espera (ámbar desde 15, rojo desde 30), filtro por planta, aprobar y asignar, rechazar con motivo, marcar cobrable.
+  - Campos `cobrable`, `cobrableReferencia` (los marca coordinación o jefatura; también en la ficha de la OT) y `cobrableDetalle` (quién y cuándo, lo fija el servidor y queda en el historial).
+  - Pruebas: 2 unitarias en `tests/seguimiento.test.ts`, 1 de API y paso 10 de `tests/e2e/piloto.spec.ts`.
+- **Punto 3 HECHO — fecha objetivo del contrato y plazos:**
+  - Planes preventivos con `toleranciaDias` (margen del contrato; por defecto según periodicidad: `TOLERANCIA_POR_DEFECTO` en `src/domain/cmms.ts`, editable en "Activos y Preventivos"). Cada OT generada lleva `fechaObjetivo` (como Target Start de SoftWrench) y `fechaObjetivoLimite`; su `fechaLimite` es ese mismo límite.
+  - Dominio `src/domain/plazos.ts`: estado del plazo (a tiempo, por vencer a 3 días, vencida, ejecutada a tiempo o con atraso). La ejecución se mide con el primer paso a ejecutada/en revisión/cerrada, no con el cierre administrativo. Sin fecha objetivo se usa la fecha límite.
+  - Pestaña "Plazos" en OT Center (`src/components/TableroPlazos.tsx`): vencidas, por vencer, cumplimiento a tiempo y activas, por planta o por cliente (cliente desde la matriz de plantas), listas de vencidas y por vencer. La ficha de la OT muestra su plazo.
+  - Pruebas: `tests/plazos.test.ts` y paso 11 de `tests/e2e/piloto.spec.ts`.
+- **Punto 4 HECHO — cola de cierre con plazos y firma múltiple:** *(REEMPLAZADO por el 17G: no hay cadena de tres firmas; la bandeja se llama "Por revisar" y un supervisor completa la OT en un paso. `firmarEtapa` ya no existe; usar `completarOT`, `devolverATerreno` y `colaDeRevision` de `src/domain/cierre.ts`.)*
+  - Dominio `src/domain/cierre.ts`: `colaDeCierre` (ejecutadas sin cerrar, días desde la ejecución en terreno, firma pendiente y bloqueos de cierre), `firmarEtapa` (Supervisor → Coordinador → Jefe O&M; usa `transitionOT` y agrega la aprobación), `META_CIERRE_DIAS` = 3.
+  - Pestaña "Cola de cierre (n)" en OT Center (`src/components/ColaCierre.tsx`): días sin cerrar (ámbar sobre 3, rojo sobre 6), filtro por etapa, "Seleccionar todas las que puedo firmar" y firma de varias OTs a la vez; la firma de cierre solo se ofrece si la OT no tiene bloqueos. Cada OT se envía por separado y el servidor revalida firma y transición.
+  - Pruebas: 2 unitarias en `tests/seguimiento.test.ts`, 1 de API (cadena completa con `firmarEtapa`) y paso 12 de `tests/e2e/piloto.spec.ts`.
+- **Punto 5 HECHO — aprovechar la visita:**
+  - Dominio `src/domain/visitas.ts` (`correctivosPendientes`): correctivos y emergencias abiertos de la misma planta; solo los aprobados (por agendar o agendados otro día) se pueden sumar; los que esperan aprobación o están en espera se muestran con su motivo.
+  - Al programar o reprogramar en Workspace (`WorkspaceScheduleModal` en `src/components/WorkspaceViews.tsx`) aparece "Correctivos pendientes en <planta>"; los marcados quedan "Programada" el mismo día y con el mismo técnico, en un solo cambio de la lista (`handleWorkspaceScheduleSave`).
+  - Corregido: el formulario de programación llamaba hooks después de un `return null` (fallaba al abrirse); ahora el cuerpo es un componente aparte con `key` por OT. Sin rótulos "MÓDULO 11B" y con el estado actual visible.
+  - Pruebas: 1 unitaria en `tests/plazos.test.ts` y paso 13 de `tests/e2e/piloto.spec.ts`.
+- **Estado del 17B:** los 5 puntos del plan están hechos (ver `docs/COMPARATIVA_SOFTWRENCH.md`).
+
+### MÓDULO 17C — IMPORTACIÓN DESDE SOFTWRENCH (HECHO)
+- **Objetivo:** probar el piloto con datos reales de una planta (primero Cantillana) en paralelo con SoftWrench.
+- Dominio `src/domain/softwrenchImport.ts` (`construirImportacion`, `ESTADO_DESDE_SW`, `TIPO_DESDE_SW`, `nombreDesdeCorreo`); servidor `server/importSoftwrench.ts` (`importarSnapshot`, en una transacción y con las mismas validaciones de "Activos y Preventivos"); comando `npm run import:softwrench -- <archivo> [--aplicar]` (sin `--aplicar` solo simula). Guía: `docs/IMPORTAR_SOFTWRENCH.md`.
+- Identificadores fijos (`sw-…` y el número de OT de SoftWrench): reimportar no duplica; lo existente no se pisa; un plan con el mismo número ya existente se reutiliza.
+- Planes importados **inactivos** (SoftWrench sigue generando las OTs); OTs solo abiertas o ejecutadas sin cerrar; las ejecutadas entran a la cola de cierre con su día de ejecución en terreno. Campo `softwrench` en la OT (número, estado, enlace), escrito solo por el servidor (`SERVER_OWNED`); la ficha muestra "Ver en SoftWrench".
+- Primera carga (2026-11-20, base local del piloto): Cantillana con 39 inversores, 126 formularios (5 con sus preguntas reales: checklist mensual de inversores), 30 planes y 32 OTs (20 programadas y 12 ejecutadas sin cerrar, con 59 días promedio de espera).
+- **Regla para agentes:** las extracciones contienen datos reales: van en `data/importaciones/` (fuera de git) y nunca se suben al repositorio. Las pruebas usan datos inventados (`tests/softwrenchImport.test.ts`).
+- **Actualización (mismo comando con una extracción nueva):** `actualizarDesdeSw` en `src/domain/softwrenchImport.ts`. Solo OTs con campo `softwrench`; el estado solo avanza (rango WAPPR < RTBSCH < DAPPR < INPROG/HOLD < FDCOMP/RQARVW < RSALOR < COMPL/CAN), nunca retrocede lo hecho en ORBI; fechas solo si no empezó; técnico/HH solo si están vacíos; cobrable solo se agrega; plantillas sin preguntas se reemplazan (versión + 1) y los checklists aún sin tocar reciben las preguntas reales. Cada OT actualizada sube de versión con sus `fieldVersions`.
+- Segunda carga (2026-11-20): preguntas reales de 66 formularios (13 planes: mensuales, trimestrales y 2 anuales); 8 OTs programadas recibieron su checklist real. Faltan las preguntas de 60 formularios, sobre todo anuales y de termografía, que SoftWrench solo muestra en OTs ejecutadas.
+- **Regla para agentes:** las preguntas condicionales de SoftWrench ("¿Qué … falta?") no se cargan como pregunta: se responden con Hallazgo + observación.
+
+### MÓDULO 17D — ALARMAS DEL SCADA (VCOM) → CORRECTIVOS (LISTO, SIN CONECTAR)
+- **Fuente:** API del portal O&M de TriTec (FastAPI, Entra ID; revisada en su ambiente de desarrollo). No entrega OTs de SoftWrench; sí alarmas VCOM, numeración PT/AST, plantas/equipos, semáforo de equipos, bitácora y disponibilidad.
+- Dominio `src/domain/alarmas.ts` (`normalizarAlarma`, `planificarAlarmas`, `correctivoDesdeAlarma`, `agregarAlarma`, `REGLA_POR_DEFECTO`): high/critical, abiertas ≥ 30 min, una OT por alarma (`AL-<systemKey>-<id>`), agrupación por equipo y alarmas nuevas agregadas al correctivo abierto del mismo equipo. El correctivo nace "Nueva" (Por aprobar), origen "Centro de Control", campo `alarmasOrigen` (solo lo escribe el servidor).
+- Servidor: `server/portalOm.ts` (configuración `ORBI_PORTAL_OM_*` y `ORBI_VCOM_PLANTAS`, token de Entra ID por credenciales de aplicación) y `server/alarmas.ts` (`procesarAlarmas`, revisión cada `ORBI_ALARMAS_MINUTOS`, estado en `GET /api/integraciones/alarmas`). Sin variables queda apagado. Comando `npm run alarmas -- <archivo> | --portal [--aplicar]`.
+- Pantalla: "Por aprobar" muestra el estado de la conexión y la alarma de origen; la ficha de la OT, las alarmas con severidad y hora.
+- Guía: `docs/ALARMAS_VCOM.md`. Ejemplo: `docs/ejemplos/alarmas-ejemplo.json` (datos inventados; no aplicar en la base del piloto). Pruebas: `tests/alarmas.test.ts`.
+- **Pendiente (TI):** registrar ORBI en Entra ID con permiso en la API del portal (producción) y entregar el `systemKey` de cada planta. Confirmar el formato real de las alarmas con la primera respuesta.
+
+### MÓDULO 17E — NUMERACIÓN OFICIAL DE PT/AST (HECHO; OFICIAL AL CONECTAR EL PORTAL)
+- Antes el PTW Center inventaba el número al azar. Ahora `POST /api/ptw/numero` lo entrega al guardar (`server/numeracionPt.ts`, dominio `src/domain/numeracionPt.ts`).
+- Con portal (`ORBI_PORTAL_OM_*` + `ORBI_PT_ACRONIMOS`): reserva en `/correlativos/{acrónimo}/{año}/siguiente`, registra en `/log-pt` y libera el número si el registro falla. Planta sin acrónimo: error (no se inventa).
+- Sin portal: contador del servidor por planta y año (tabla `pt_correlativos`), que sigue al mayor número ya usado. El permiso guarda `numeracion: 'portal' | 'local'`; queda en auditoría. Formato `ORBI_PT_FORMATO` (por defecto `PT-{acronimo}-{anio}-{correlativo}`); AST = código del PT + `-AST`.
+- Obtener número requiere conexión (evita duplicados entre teléfonos sin señal). Guía: `docs/NUMERACION_PT.md`. Pruebas: `tests/numeracionPt.test.ts`, prueba de API 17E y paso 14 de pantalla.
+- **Pendiente (operación/TI):** acrónimo oficial de cada planta y confirmar el formato del código con un PT real.
+- **Regla nueva para agentes:** no reintroducir datos de demo que se escriban solos al abrir un módulo, ni valores inventados para firmas, aprobaciones o evidencias.
+
+### MÓDULO 17F — REDISEÑO TIPO SOFTWRENCH Y REVISIÓN DE CALIDAD (HECHO)
+- **Decisión:** el personal viene de SoftWrench: misma estructura (lista en tabla con filtros por columna, ficha "Editar OT" con pestañas), mejorada. Guía: `docs/DISENO_SOFTWRENCH.md`.
+- **Tema claro por defecto**, oscuro con `ThemeToggle` (clase `tema-oscuro` en `<html>`, clave `orbi_tema`). Menú lateral agrupado (Trabajo, Seguimiento, Recursos, Más), plegable (`orbi_menu_plegado`) y con desplazamiento propio.
+- **Componentes compartidos** en `src/components/ui/`: `PageHeader`, `Button`, `DataGrid` (filtros, orden, columnas, selección, CSV), `Tabs`, `FormSection`/`Field` (`inputClass`, `selectClass`), `StatusBadge`/`Badge` (estado + código SoftWrench). Indicadores con `Kpi` de `TableroPlazos.tsx`.
+- **OT Center:** `TablaOTs.tsx` (vistas guardadas `orbi_ot_vistas_v1`) y `FichaOT.tsx` (Detalle, Checklist, Horas, Bitácora, Evidencias, Permisos, Repuestos, Relacionadas; Anterior/Siguiente; estado solo por `transitionOT`). `initialFilters.bandeja` abre Por aprobar / Cola de cierre / Plazos desde Inicio.
+- **Programación:** `ProgramacionPanel.tsx` (Mes/Semana/Día/Lista con fechas reales; sin técnico ni supervisor por defecto). **Indicadores:** `InsightCenter.tsx` (vencidas contra la fecha de hoy; sin reporte inventado si no hay IA). **Vista Terreno** dividida en `src/components/terreno/`.
+- **Capturas:** `npm run capturas` (compila) o `npm run capturas:dev` (`CAPTURAS_PORT`, `CAPTURAS_DIR`, `CAPTURAS_TEMA=oscuro`); recorrido completo en `tests/capturas/pantallas.spec.ts`. Copias reducidas en el repositorio: `docs/auditoria-ux/r2/` (antes, claro, oscuro); las carpetas `r2-*` de trabajo no se suben.
+- **Calidad y seguridad (QA):** reglas de PTW por rol en el servidor (`validarEscrituraPtw`), técnico sin lectura de personal/planificación/flota/planes, bloqueo solo lo levanta supervisión, cuotas de fotos, límites en numeración PT y auditoría, CSP y HSTS en producción, portal mal configurado no emite números locales, alarmas por planta con aviso, cola sin señal que rebasa versiones (`rebasarSiguientes`) y no pierde fotos. Pruebas: `tests/qa-*.test.ts`, `tests/sincronizacion.test.ts`, `tests/seguridad.test.ts`.
+- **Pendiente:** clientes con acceso solo a sus OTs (`LECTURA_CLIENTE`), conflictos de inventario por lista completa, aviso al cerrar sesión con cambios pendientes. (Resueltos: datos demo que se escribían solos en 17K; diálogos nativos y "Carga de técnicos" en 17L.)
+- **Regla para agentes:** pantallas nuevas con `PageHeader` + componentes de `ui/` y tokens; revisar en ambos temas con `capturas:dev` antes de terminar.
+
+### MÓDULO 17G — FLUJO REAL DE OTs (HECHO)
+- **Origen:** el dueño del producto corrigió el flujo (2026-11-29): las OTs no esperan aprobación ni cierran con tres firmas. Explicación para la operación: `docs/FLUJO_OT.md`.
+- **Roles (`src/types.ts`, `src/data/rolesConfig.ts`):**
+  - `JEFE_OM` se muestra como **"Jefe de terreno"**: ve todo el flujo, delega en supervisores, puede crear OTs y aprueba solo las de gasto extra.
+  - `SUPERVISOR_TERRENO`: crea y asigna OTs a su gente, revisa lo terminado y lo deja Completada.
+  - `COORDINADOR_OM`: contratistas y mandante; crea OTs; participa en Revisión QA.
+  - **Nuevo `ANALISTA_OM`** ("Analista O&M"): crea OTs sin técnico para el supervisor de la planta; participa en Revisión QA; lee todas las OTs.
+  - **Nuevo `CENTRO_CONTROL`** ("Centro de Control"): monitoreo 24/7; crea OTs (también emergencias asignadas directo a un técnico); lee todas; no completa ni aprueba.
+  - `PLANIFICACION` crea OTs y preventivos; `TECNICO_OM`/`INGENIERO_OM` ejecutan.
+  - Analista y centro de control escriben escalamientos y hallazgos HSE (`server/collections.ts`), no emiten PT (`/ptw/numero`) y no ven "Vista Terreno" en el menú.
+- **Estados nuevos (`src/domain/otStateMachine.ts`):** "Por asignar" (RTBSCH, sin técnico), "En progreso" (INPROG), "Pausada" (HOLD, con código de motivo), "Por revisar" (FDCOMP), **"Revisión QA" (código nuevo RQARVW)**, "Completada" (CLOSED, final). Siguen "Nueva" (WAPPR, solo gasto extra), "Asignada", "Programada", "Devuelta a ejecución", "Reabierta" y "Cancelada".
+- **Estados heredados** ('Cerrada', 'Finalizada', 'En ejecución', 'Lista para revisión', 'En revisión Supervisor/Coordinador/HSE/Calidad', 'Pendiente aprobación Jefe O&M', esperas, 'Bloqueada'…) siguen siendo válidos en datos existentes e importados: 'Cerrada' cuenta como Completada y los de revisión como "Por revisar". `nextEstados` solo ofrece `ESTADOS_FLUJO`.
+- **Transiciones y roles:**
+  - Creación (`estadoInicial`, aplicada por el servidor en `prepareNewOT`): gasto extra (`requiereAprobacionJefatura`) → "Nueva"; sin técnico → "Por asignar" con el supervisor de la planta; con técnico → "Asignada" ("Programada" si trae `fechaProgramada`). Crean `ROLES_CREACION`.
+  - Aprobar (salir de WAPPR) y devolver a WAPPR: `ROLES_APROBACION` = `JEFE_OM`, `GERENCIA`, `SUPER_ADMIN_ORBI`.
+  - Salir de "Por asignar": `ROLES_ASIGNACION`. "Asignada", "Programada" y "En progreso" exigen técnico responsable.
+  - Terminar (a "Por revisar" o "Revisión QA"): `ROLES_EJECUCION` (no analista ni centro de control) + `executionBlockers`. "Revisión QA" exige comentario (≥ 5 caracteres), que queda en `motivoQA`.
+  - Desde "Por revisar": `ROLES_REVISION` (supervisor, jefe, admin) → Completada, Revisión QA o Devuelta. Desde "Revisión QA": `ROLES_REVISION_QA` (+ coordinador y analista) → Completada o Devuelta. Devolver exige motivo. Lo terminado vuelve a terreno solo como "Devuelta a ejecución".
+  - Completar aplica `closureBlockers` (HSE, Calidad, escalamientos Alta/Crítica, codificación de falla); registra `completadaPor`, `fechaCierre` (día de Chile) y una aprobación "Supervisor" o "Revisión QA". **Se eliminó la regla "una OT crítica requiere aprobación del Jefe O&M"** (contradecía el flujo).
+  - Usar los helpers por grupo (`esCompletada`, `esPorRevisar`, `esRevisionQA`, `esTerminadaEnTerreno`, `esPausada`, `enProgreso`, `esFinal`…) en lugar de comparar nombres de estado.
+- **Correctivos automáticos:** el de seguimiento por hallazgo (`buildFollowUpOT`, `prepareFollowUpOT`), el de alarma VCOM (`correctivoDesdeAlarma`) y los preventivos sin técnico nacen "Por asignar" con el supervisor de la planta (el servidor lo toma del catastro si falta).
+- **Importación SoftWrench:** `estadoImportado`: FDCOMP/RSALOR → Por revisar, RQARVW → Revisión QA, INPROG → En progreso, HOLD → Pausada, RTBSCH sin técnico → Por asignar, COMPL/CLOSED → Completada (al actualizar).
+- **Bandejas y pantallas:**
+  - OT Center: "Por asignar" (`BandejaPorAsignar.tsx`, `src/domain/asignacion.ts`; el supervisor ve primero sus plantas), "Por revisar" (`ColaCierre.tsx`: etapa, motivo QA, días desde el término, lo que falta, filtro por planta y supervisor, Completar varias y Devolver con motivo) y "Por aprobar" (solo gasto extra). Formulario de nueva OT con "Sin técnico" y la casilla "Requiere aprobación de jefatura (gasto extra)".
+  - Inicio: tarjetas Por asignar, Por revisar (con cuántas QA), Vencidas y Por aprobar (gasto extra), más el "Flujo de OTs" completo.
+  - Ficha: sección "Revisión" (etapa, quién terminó, quién completó, motivo QA; Completar / Pasar a revisión QA / Devolver según rol; correctivo de seguimiento desde QA). El cambio de estado manual pide comentario para QA y devolución.
+  - Vista Terreno: "Iniciar trabajo", "Pausar (con motivo)" y "Reanudar" (`terreno/AccionesEstado.tsx`); en Cierre, "Terminar: enviar a revisión del supervisor" o "Terminar: requiere revisión QA". En pantallas ≥ 1024 px el técnico trabaja con su lista a la izquierda y la OT completa a la derecha.
+- **Pruebas:** `tests/otStateMachine.test.ts` (17G), `tests/seguimiento.test.ts`, `tests/qa-reglas.test.ts`, 6 pruebas 17G de API en `tests/e2e-api.test.ts` (con usuarios analista y centro de control) y pasos 10, 12 y 15 de `tests/e2e/piloto.spec.ts` (usuario `e2e.supervisor`).
+- **Regla para agentes:** no reintroducir la aprobación de toda OT ni la cadena de firmas; todo cambio de estado sigue pasando por `transitionOT` y el servidor revalida. `motivoQA` y `completadaPor` son `SERVER_OWNED` (los fija la máquina de estados). El estado inicial de una OT lo decide el servidor con `estadoInicial`.
+
+### MÓDULO 17H — DEMO PARA JEFATURA (HECHO)
+- **Base de demo separada:** `npm run demo:preparar [-- --reiniciar]` (`scripts/prepararDemo.ts`) crea `data/demo` con catastro, activos y planes de Cantillana, inventario y un usuario por rol (`demo.jefe`, `demo.supervisor`, `demo.tecnico`, `demo.ingeniero`, `demo.analista`, `demo.centro`, `demo.coordinador`), sin OTs antiguas; Cantillana queda a cargo de "Supervisor Demo". Contraseñas en `data/demo/USUARIOS_DEMO.txt` (fuera de git). `npm run demo` (`scripts/demo.ts`) inicia ORBI con esa base y `ORBI_SEED_DEMO=false`. Guion: `docs/GUIA_DEMO_GERENCIA.md`.
+- **Equipo con cuenta:** `GET /api/equipo` (nombre y rol de usuarios activos; no para técnico ni cliente) y `src/data/equipoStore.ts` (`personasAsignables`, `nombresDelEquipo`). Las listas de técnico, supervisor y coordinador muestran primero a quien tiene cuenta en ORBI y después el organigrama de referencia.
+- **Correcciones del ensayo:** la firma "Revisión QA" se reconoce en el servidor (`APPROVAL_SIGNERS.revisionqa` = `ROLES_REVISION_QA`; antes el analista no podía completar desde la bandeja); Vista Terreno no reenvía `hhReales` cuando hay líneas de HH (falso conflicto); Nueva OT solo reserva flota, repuestos, herramientas y Programación para roles con permiso (antes fallaba para analista y centro de control); el campo "Jefe de terreno" ya no muestra un nombre fijo.
+- **Regla para agentes:** una lista para asignar personas debe incluir a los usuarios con cuenta (`equipoStore`), no solo el organigrama.
+- **Informe de OT (PDF):** `src/components/InformeOT.tsx`, desde "Imprimir / PDF" en la ficha. Se dibuja en un portal (`#informe-ot`); al imprimir solo aparece él (`body.con-informe-ot` en `src/index.css`, A4 con número de página). Las fotos se reducen en el navegador (900 px, JPEG 0,72, de a 4) antes de imprimir; opción sin fotos.
+- **OTs con muchas fotos:** máximo 3.000 fotos por OT (`MAX_FOTOS_POR_OT`); las rutas `/api/ots` aceptan JSON de hasta 4 MB (la lista de evidencias viaja completa, ~0,4 kB por foto). La cola sin señal junta los cambios pendientes de una misma OT (`encolarCambio` en `src/data/outboxRules.ts`) para no llenar el almacenamiento del navegador. Pruebas de carga: `npx tsx tests/carga/fotos-masivas.ts [n]` (servidor) y `npx tsx tests/carga/informe-pdf.ts [n] [pdf]` (informe), ambas tras `npm run build`. Medido: 1.000 fotos sin errores (~13 ms por foto); informe de 400 fotos en 13 s, 46 páginas, 27 MB.
+
+### MÓDULO 17I — SERVIDOR MCP NATIVO PARA ASISTENTES DE IA (FASES 1 Y 2 HECHAS)
+- **Objetivo:** que Claude, ChatGPT, Gemini u otro cliente MCP lean y operen OTs en nombre de una persona. Guía: `docs/CONEXION_IA_MCP.md`.
+- **Servidor:** `server/mcp.ts` (`montarMcp` en `server.ts`): `POST /mcp`, Streamable HTTP sin estado, SDK oficial `@modelcontextprotocol/sdk`. GET/DELETE responden 405. Límite 120 solicitudes por minuto por token.
+- **Tokens:** `server/apiTokens.ts` y tabla `api_tokens` (solo hash SHA-256, alcance `lectura`/`escritura`, vence de 1 a 365 días, revocable, máximo 10 activos). Rutas de la app (con sesión): `GET/POST /api/tokens`, `DELETE /api/tokens/:id`. Pantalla "Conexión IA" (`src/components/ConexionIA.tsx`). El MCP nunca usa la cookie de sesión.
+- **Herramientas:** lectura (`quien_soy`, `buscar_ots`, `ver_ot`, `resumen_bandejas`, `listar_plantas`, `listar_equipo`) y escritura (`crear_ot`, `asignar_ot`, `cambiar_estado_ot`, `registrar_horas`, `registrar_trabajo`, `comentar_ot`). Sin herramientas para borrar.
+- **Mismo camino que la pantalla:** `server/otService.ts` (`crearOT`, `modificarOT`) lo usan `routes.ts` y `mcp.ts`; las reglas siguen en `applyOTPatch` y `transitionOT`. Cada escritura se audita como "<acción> vía IA (<nombre del token>)".
+- **Códigos de OT manuales:** `siguienteCodigo` en `src/domain/codigos.ts` (año de hoy, mayor número + 1), usado por el formulario Nueva OT y por `crear_ot` (antes el formulario usaba "OT-2026-" + cantidad de OTs).
+- **Pendiente (fase 3, depende de TI):** publicar ORBI con HTTPS y agregar OAuth para ChatGPT, claude.ai y Gemini web.
+- **Regla para agentes:** una herramienta MCP nueva que escriba debe pasar por `otService` (o por la misma validación del servidor que su ruta equivalente), respetar `canReadOT`, quedar en la auditoría y probarse en `tests/mcp.test.ts`. No exponer herramientas de borrado ni de administración de usuarios.
+
+### MÓDULO 17J — TÉCNICO E INGENIERO: MISMO ROL DE TERRENO (HECHO)
+- **Origen:** el dueño del producto aclaró (2026-11-29) que técnico e ingeniero de O&M hacen el mismo trabajo y usan teléfono o PC indistintamente; jefatura suele asignar al ingeniero los casos más complejos.
+- `ROLES_TERRENO` y `esPersonalTerreno(role)` en `src/data/rolesConfig.ts`. Todas las reglas que antes eran solo para `TECNICO_OM` (ver/modificar solo sus OTs, campos permitidos, HH propias, checklist, aprobaciones, inventario, PTW, lecturas de colecciones, emisión de PT, lista del equipo, auditoría, alarmas, MCP) valen ahora para ambos.
+- El ingeniero dejó de estar en `SUPERVISION` (`server/collections.ts`): no administra planificación, flota, repuestos ni personal, y no ve "Activos y Preventivos".
+- Técnico e ingeniero reportan hallazgos HSE (solo agregar; cerrar es de HSE/Calidad).
+- Prueba: "ingeniero de O&M: igual que el técnico…" en `tests/qa-reglas.test.ts`.
+- **Regla para agentes:** no comparar con `'TECNICO_OM'` para reglas de personal de terreno; usar `esPersonalTerreno`.
+
+### MÓDULO 17K — NUEVA OT EN UNA SOLA PANTALLA (HECHO)
+- `src/components/NuevaOTForm.tsx` reemplaza el asistente de 7 pasos de `OTManager.tsx`. Arriba: planta, equipo o lugar (sugiere equipos del catastro CMMS y fija `activoId`), tipo (por defecto Correctiva), prioridad, descripción, técnico o "sin técnico", supervisor de la planta, fecha programada opcional, fecha límite y gasto extra. "Más opciones": plantilla, criticidad, riesgo, coordinador, HH, horario, requisitos de seguridad y, solo para quien gestiona recursos, Programación, vehículo, herramientas, repuestos y bloqueo.
+- El pie anticipa el estado con `estadoInicial` ("Nace «Asignada»… / «Por asignar»… / «Por aprobar»…"); el servidor sigue decidiéndolo. Se quitó "Guardar como borrador". El supervisor parte en una de sus plantas.
+- Prueba: paso 16 de `tests/e2e/piloto.spec.ts`.
+- **Sin datos inventados al abrir módulos:** `SharePointRouter` ya no agrega las 4 OTs de Cantillana ni "regulariza" con firmas y fotos inventadas (el AST/PT/LOTO se registra en la OT); el respaldo queda a nombre de la persona con sesión. Los cargadores de `src/data/db.ts` y `checkAndMigrateSchema` parten con listas vacías (HSE, planificación, flota, personas, repuestos, herramientas, auditoría, escalamientos, PTW, inventario y movimientos); solo el organigrama y el catastro de plantas conservan su base. Sin nombres por defecto ("Felipe Soto").
+
+### MÓDULO 17L — DIÁLOGOS PROPIOS Y CARGA DE TÉCNICOS (HECHO)
+- `src/components/Dialogo.tsx`: `confirmar()`, `pedirTexto()` y `elegirOpcion()` devuelven promesas y se dibujan con los tokens (montado en `src/main.tsx` como `DialogoHost`). Reemplazan todos los `confirm()`/`prompt()` del navegador (cerrar sesión con cambios pendientes, recargar datos, reinicios de demo, Organigrama, PTW, Flota y el motivo de pausa en Programación). En acciones peligrosas el foco parte en "Cancelar".
+- "Carga de técnicos" (`ResourcePlanner.tsx`, pestaña de OT Center → Programación) reescrita: semana real navegable, HH estimadas por persona y día (técnicos e ingenieros con cuenta primero), estado de carga (límites 12 h/día y 45 h/semana), ruta del día y conflictos (sobrecarga, misma hora, crítica sin técnico, vencida sin fecha, permiso sin responsable). Sin fecha fija, cuadrillas ni sugerencias simuladas. Cálculo en `src/domain/cargaTecnicos.ts` (`tests/cargaTecnicos.test.ts`).
+- Prueba de pantalla: paso 17 de `tests/e2e/piloto.spec.ts`.
+- **Regla para agentes:** no usar `confirm()`, `prompt()` ni `alert()`; usar `confirmar`/`pedirTexto`/`elegirOpcion` y `notify`.
 
 ## 6. DEVELOPMENT RULES (FOR ALL AGENTS)
 

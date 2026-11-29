@@ -5,7 +5,7 @@
 
 import { RoleConfig } from '../types';
 
-// Configuración de Roles y Permisos del ecosistema ORBI O&M Command Center IA
+// Configuración de Roles y Permisos del ecosistema ORBI O&M Work Center
 export const ROLES_CONFIG: Record<string, RoleConfig> = {
   SUPER_ADMIN_ORBI: {
     id: 'SUPER_ADMIN_ORBI',
@@ -25,8 +25,8 @@ export const ROLES_CONFIG: Record<string, RoleConfig> = {
   },
   JEFE_OM: {
     id: 'JEFE_OM',
-    title: 'Jefe O&M',
-    scope: 'Controla el flujo completo de O&M, prioriza actividades críticas, destraba recursos, aprueba cierres y responde a gerencia',
+    title: 'Jefe de terreno',
+    scope: 'Ve el estado de todo el flujo, delega en los supervisores, puede crear OTs y aprueba solo las OTs mayores con gasto extra',
     badgeColor: 'bg-amber-500/20 text-amber-400 border border-amber-500/30',
     suggestedView: 'Home',
     permissions: ['manage_ot', 'create_ot', 'reopen_ot', 'approve_closures', 'escalate_ot', 'view_all_kpis', 'edit_organigrama'],
@@ -34,7 +34,7 @@ export const ROLES_CONFIG: Record<string, RoleConfig> = {
   COORDINADOR_OM: {
     id: 'COORDINADOR_OM',
     title: 'Coordinador O&M',
-    scope: 'Crea OTs, asigna coordinadores/supervisores, programa actividades, coordina recursos, controla fechas y valida avance',
+    scope: 'Contacto con contratistas y mandante (cotizaciones, compras, subcontratos); crea OTs y participa en la Revisión QA',
     badgeColor: 'bg-cyan-500/20 text-cyan-400 border border-cyan-500/30',
     suggestedView: 'OTs',
     permissions: ['create_ot', 'edit_ot', 'assign_supervisor', 'schedule_ot', 'validate_closure', 'view_planification'],
@@ -42,7 +42,7 @@ export const ROLES_CONFIG: Record<string, RoleConfig> = {
   SUPERVISOR_TERRENO: {
     id: 'SUPERVISOR_TERRENO',
     title: 'Supervisor Terreno',
-    scope: 'Asigna ejecución, confirma disponibilidad, reporta avances, valida evidencias en planta, reporta bloqueos y solicita repuestos',
+    scope: 'Jefe directo del personal de terreno: crea y asigna OTs a sus técnicos, revisa lo terminado y lo deja Completada',
     badgeColor: 'bg-orange-500/20 text-orange-400 border border-orange-500/30',
     suggestedView: 'OTs',
     permissions: ['assign_technician', 'update_ot_progress', 'add_evidence', 'request_spares', 'report_blockade', 'propose_closure'],
@@ -50,7 +50,7 @@ export const ROLES_CONFIG: Record<string, RoleConfig> = {
   INGENIERO_OM: {
     id: 'INGENIERO_OM',
     title: 'Ingeniero de O&M',
-    scope: 'Análisis técnico, soporte en terreno, diagnóstico de fallas, medición de curvas I-V y checklist técnico',
+    scope: 'Personal de terreno: ejecuta sus OTs igual que el técnico (checklist, horas, fotos, diagnóstico); jefatura suele asignarle los casos más complejos',
     badgeColor: 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30',
     suggestedView: 'Terreno',
     permissions: ['view_assigned_ot', 'update_ot_status', 'add_evidence', 'create_finding', 'checklist'],
@@ -61,7 +61,7 @@ export const ROLES_CONFIG: Record<string, RoleConfig> = {
     scope: 'Ejecución de actividades, llenado de checklist, reporte de horas hombre y observaciones',
     badgeColor: 'bg-teal-500/20 text-teal-400 border border-teal-500/30',
     suggestedView: 'Terreno',
-    permissions: ['view_assigned_ot', 'update_ot_status', 'add_evidence', 'checklist'],
+    permissions: ['view_assigned_ot', 'update_ot_status', 'add_evidence', 'create_finding', 'checklist'],
   },
   HSE: {
     id: 'HSE',
@@ -82,7 +82,7 @@ export const ROLES_CONFIG: Record<string, RoleConfig> = {
   PLANIFICACION: {
     id: 'PLANIFICACION',
     title: 'Planificador de O&M',
-    scope: 'Creación de planes preventivos, asignación de calendarios en Workspace y control de desviaciones',
+    scope: 'Crea OTs y planes preventivos, asigna calendarios en Workspace y controla desviaciones',
     badgeColor: 'bg-fuchsia-500/20 text-fuchsia-400 border border-fuchsia-500/30',
     suggestedView: 'Planificación',
     permissions: ['manage_planification', 'create_plan', 'view_hh_reports'],
@@ -95,6 +95,22 @@ export const ROLES_CONFIG: Record<string, RoleConfig> = {
     suggestedView: 'OTs',
     permissions: ['view_comisionamiento', 'create_comisionamiento_ot'],
   },
+  ANALISTA_OM: {
+    id: 'ANALISTA_OM',
+    title: 'Analista O&M',
+    scope: 'Analiza producción y fallas que pueden generar multas por contrato; crea OTs para el supervisor de la planta y participa en la Revisión QA',
+    badgeColor: 'bg-blue-500/20 text-blue-400 border border-blue-500/30',
+    suggestedView: 'OTs',
+    permissions: ['create_ot', 'view_all_ots', 'review_qa', 'view_all_kpis'],
+  },
+  CENTRO_CONTROL: {
+    id: 'CENTRO_CONTROL',
+    title: 'Centro de Control',
+    scope: 'Monitoreo 24/7 de reconectadores, comunicaciones y equipos; crea OTs, incluso de emergencia asignadas directo a un técnico',
+    badgeColor: 'bg-lime-500/20 text-lime-400 border border-lime-500/30',
+    suggestedView: 'OTs',
+    permissions: ['create_ot', 'view_all_ots', 'assign_emergency'],
+  },
   LECTURA_CLIENTE: {
     id: 'LECTURA_CLIENTE',
     title: 'Cliente (Solo Lectura)',
@@ -104,3 +120,13 @@ export const ROLES_CONFIG: Record<string, RoleConfig> = {
     permissions: ['read_only_plants', 'view_client_reports'],
   },
 };
+
+/**
+ * Personal de terreno: técnico e ingeniero de O&M hacen el mismo trabajo (el ingeniero suele recibir
+ * los casos más complejos, pero eso lo decide quien asigna). Ambos ven y modifican solo sus OTs,
+ * usan la misma Vista Terreno en teléfono o PC y tienen los mismos límites.
+ */
+export const ROLES_TERRENO = ['TECNICO_OM', 'INGENIERO_OM'] as const;
+export function esPersonalTerreno(role: string | undefined | null): boolean {
+  return role === 'TECNICO_OM' || role === 'INGENIERO_OM';
+}

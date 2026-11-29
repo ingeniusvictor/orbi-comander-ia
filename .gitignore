@@ -6,3 +6,15 @@ coverage/
 *.log
 .env*
 !.env.example
+
+# Fase 1 (piloto)
+# Solo la carpeta de datos de la raíz (base de datos, fotos, respaldos), no src/data/
+/data/
+
+# Fase 4 (Playwright)
+playwright-report/
+test-results/
+
+# Capturas de trabajo del rediseño (las reducidas van en docs/auditoria-ux/r2/)
+docs/auditoria-ux/r2-*/
+docs/ejemplos/*.pdf

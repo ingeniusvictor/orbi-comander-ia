@@ -4,20 +4,17 @@
  */
 
 import React, { useState, useMemo } from 'react';
+import { confirmar } from './Dialogo';
+import { notify } from './Toaster';
 import {
   Users,
   Plus,
   Edit2,
   Trash2,
-  Phone,
-  Mail,
   ChevronRight,
-  User,
-  Shield,
   Save,
   X,
   MapPin,
-  Info,
   Layers,
   Search,
   Award,
@@ -29,20 +26,22 @@ import {
   Grid,
   ListFilter,
   GitFork,
-  ChevronDown,
-  ShieldAlert,
   FileCheck2,
   UserCheck
 } from 'lucide-react';
-import { Persona, AreaOM, NivelJerarquico, HseCert, OrganigramaNode } from '../types';
+import { Persona, AreaOM, NivelJerarquico, OrganigramaNode } from '../types';
 import {
   INITIAL_ORGANIGRAMA,
   validateAndCleanOrganigrama,
   saveOrganigramaToStorage,
   resetOrganigramaToDefault,
-  ValidationReport
 } from '../data/organigramaData';
 import { MASTER_PLANTS_DATA } from '../data/masterPlantsData';
+import PageHeader from './ui/PageHeader';
+import Button from './ui/Button';
+import { Badge } from './ui/StatusBadge';
+import Tabs, { panelId, tabId, type TabItem } from './ui/Tabs';
+import { Field, inputClass, selectClass } from './ui/FormSection';
 
 interface OrganigramaProps {
   organigrama?: OrganigramaNode[] | Persona[];
@@ -151,7 +150,7 @@ export default function Organigrama({
 
   const handleSaveAdd = () => {
     if (!newPersona.name || !newPersona.role) {
-      alert('Por favor ingrese al menos Nombre y Rol.');
+      notify('Por favor ingrese al menos Nombre y Rol.');
       return;
     }
     const personaToAdd: Persona = {
@@ -184,8 +183,9 @@ export default function Organigrama({
     });
   };
 
-  const handleDelete = (id: string) => {
-    if (!confirm('¿Está seguro de remover a este colaborador de la dotación O&M?')) return;
+  const handleDelete = async (id: string) => {
+    const nombre = personnel.find((n) => n.id === id)?.name ?? 'este colaborador';
+    if (!(await confirmar({ titulo: `¿Quitar a ${nombre} de la dotación O&M?`, accion: 'Quitar', peligro: true }))) return;
     const filtered = personnel.filter((n) => n.id !== id);
     updatePersonnelState(filtered);
     if (selectedPersona?.id === id) {
@@ -226,1034 +226,747 @@ export default function Organigrama({
     return personnel.filter(p => !p.reportsTo || p.level === 1);
   }, [personnel]);
 
+
+  const iniciales = (nombre: string) => nombre.split(' ').map(n => n[0]).slice(0, 2).join('');
+
+  const VISTAS: TabItem<'tree' | 'areas' | 'zones' | 'directory'>[] = [
+    { id: 'tree', label: 'Árbol jerárquico', icon: <GitFork /> },
+    { id: 'areas', label: 'Por áreas', icon: <Building2 /> },
+    { id: 'zones', label: 'Por zonas', icon: <Grid /> },
+    { id: 'directory', label: 'Directorio', icon: <ListFilter /> },
+  ];
+
+  const resumen = [
+    { label: 'Dotación total', valor: personnel.length, icon: <Users /> },
+    { label: 'Áreas operativas', valor: AREAS_LIST.length, icon: <Building2 /> },
+    { label: 'Niveles jerárquicos', valor: 4, icon: <Layers /> },
+    { label: 'Con acreditación HSE', valor: personnel.filter(p => p.hseCerts && p.hseCerts.length > 0).length, icon: <Award /> },
+    { label: 'Con vehículo asignado', valor: personnel.filter(p => !!p.vehiculo).length, icon: <Car /> },
+    { label: 'Personal activo', valor: personnel.filter(p => p.activo !== false).length, icon: <UserCheck /> },
+  ];
+
   return (
     <div className="space-y-6">
-      {/* Banner Superior — Status Lock & Baseline Indicator */}
-      <div className="bg-gradient-to-r from-emerald-950/60 via-slate-900 to-cyan-950/60 border border-emerald-500/30 rounded-2xl p-5 shadow-xl relative overflow-hidden">
-        <div className="flex flex-col lg:flex-row items-start lg:items-center justify-between gap-4">
-          <div className="space-y-1">
-            <div className="flex items-center gap-2 flex-wrap">
-              <span className="bg-emerald-500/20 text-emerald-400 border border-emerald-500/40 text-[10px] font-mono font-bold px-2.5 py-0.5 rounded-full uppercase tracking-wider flex items-center gap-1">
-                <CheckCircle2 className="h-3 w-3" /> Módulo 15A Integrated
-              </span>
-              <span className="bg-slate-800 text-slate-300 text-[10px] font-mono px-2 py-0.5 rounded border border-slate-700">
-                ORBI Organigrama O&M
-              </span>
-              <span className="bg-cyan-950/80 text-cyan-300 border border-cyan-800 text-[10px] font-mono px-2 py-0.5 rounded">
-                76 Colaboradores / 9 Áreas / 4 Niveles
-              </span>
-              {!isEditable && (
-                <span className="bg-amber-950/80 text-amber-300 border border-amber-800/80 text-[10px] font-mono font-bold px-2.5 py-0.5 rounded-full flex items-center gap-1">
-                  <ShieldAlert className="h-3 w-3" /> MODO SOLO LECTURA
-                </span>
+      <PageHeader
+        titulo="Organigrama O&M"
+        migas={['Inicio', 'Organigrama O&M']}
+        registros={filteredPersonnel.length}
+        acciones={
+          <>
+            {isEditable && (
+              <Button variant="primary" icon={<Plus />} onClick={() => setIsAdding(true)}>
+                Registrar colaborador
+              </Button>
+            )}
+            <Button
+              variant="secondary"
+              icon={validationResult.report.isValid ? <FileCheck2 /> : <AlertTriangle />}
+              onClick={() => setShowValidationModal(true)}
+            >
+              Validación de la estructura
+              <Badge tono={validationResult.report.isValid ? 'ok' : 'warn'}>
+                {validationResult.report.isValid ? 'Verificada' : 'Con alertas'}
+              </Badge>
+            </Button>
+            {isEditable && (
+              <Button
+                variant="ghost"
+                icon={<RefreshCw />}
+                onClick={() => setShowResetConfirm(true)}
+                title="Restablecer la base inicial de colaboradores"
+              >
+                Restablecer
+              </Button>
+            )}
+            {!isEditable && (
+              <Badge tono="warn" punto>
+                Solo lectura
+              </Badge>
+            )}
+          </>
+        }
+      >
+        <p className="text-sm text-ink-muted text-pretty max-w-3xl">
+          Jerarquía de reporte, zonas, vehículos, acreditaciones HSE y plantas asignadas del personal de terreno y gestión.
+          Datos referenciales: no se conectan con RR. HH. ni nómina.
+        </p>
+      </PageHeader>
+
+      {/* Resumen */}
+      <dl className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4">
+        {resumen.map((r) => (
+          <div key={r.label} className="bg-surface border border-line rounded-[var(--radius-card)] p-4">
+            <dt className="text-xs font-medium text-ink-muted flex items-center gap-1.5">
+              <span aria-hidden="true" className="[&>svg]:h-3.5 [&>svg]:w-3.5">{r.icon}</span>
+              {r.label}
+            </dt>
+            <dd className="mt-1 text-2xl font-semibold text-ink tabular-nums">{r.valor}</dd>
+          </div>
+        ))}
+      </dl>
+
+      {/* Vistas y filtros */}
+      <div className="space-y-4">
+        <Tabs
+          tabs={VISTAS}
+          value={viewMode}
+          onChange={setViewMode}
+          ariaLabel="Vista del organigrama"
+          idPrefix="organigrama"
+        />
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          <div>
+            <label htmlFor="org-buscar" className="mb-1 block text-xs font-medium text-ink-muted">Buscar</label>
+            <div className="relative">
+              <Search className="pointer-events-none h-4 w-4 text-ink-muted absolute left-3 top-1/2 -translate-y-1/2" aria-hidden="true" />
+              <input
+                id="org-buscar"
+                type="text"
+                placeholder="Nombre, rol, correo o área"
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+                className={`${inputClass} pl-9 pr-9`}
+              />
+              {searchTerm && (
+                <button
+                  type="button"
+                  aria-label="Limpiar búsqueda"
+                  onClick={() => setSearchTerm('')}
+                  className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-1 text-ink-muted hover:text-ink"
+                >
+                  <X className="h-4 w-4" aria-hidden="true" />
+                </button>
               )}
             </div>
-            <h2 className="text-xl font-black text-white tracking-tight flex items-center gap-2.5 pt-1">
-              <Users className="h-6 w-6 text-emerald-400" />
-              Estructura Organizacional O&M — Matriz Jerárquica & Recursos
-            </h2>
-            <p className="text-xs text-slate-400 max-w-3xl">
-              Organigrama operativo unificado. Visualización jerárquica de reporte, zonificación de cuadrillas, vehiculización, acreditación HSE y asignaciones de plantas para el personal de terreno y gestión.
-            </p>
-            {/* Banner Sandbox & Privacidad */}
-            <div className="bg-slate-950/80 border border-amber-500/30 text-amber-300/90 text-[11px] font-mono px-3 py-1.5 rounded-xl flex items-center gap-2 mt-2 max-w-2xl shadow-inner">
-              <ShieldAlert className="h-4 w-4 text-amber-400 shrink-0" />
-              <span>SANDBOX ORGANIZACIONAL — DATOS REFERENCIALES — SIN CONEXIÓN A RR. HH., NÓMINA NI BIOMETRÍA</span>
-            </div>
           </div>
 
-          <div className="flex items-center gap-2 self-stretch lg:self-auto justify-end">
-            <button
-              onClick={() => setShowValidationModal(true)}
-              className={`px-3 py-2 rounded-xl text-xs font-mono font-bold flex items-center gap-2 transition-all border shadow ${
-                validationResult.report.isValid
-                  ? 'bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
-                  : 'bg-amber-500/10 hover:bg-amber-500/20 text-amber-300 border-amber-500/40'
-              }`}
-            >
-              <FileCheck2 className="h-4 w-4" />
-              Validación Estructural ({validationResult.report.isValid ? 'Verificada' : 'Con Alertas'})
-            </button>
-
-            {isEditable && (
-              <button
-                onClick={() => setShowResetConfirm(true)}
-                className="px-3 py-2 rounded-xl text-xs font-mono bg-slate-900 hover:bg-slate-800 text-slate-400 hover:text-white border border-slate-700 flex items-center gap-1.5 transition-all"
-                title="Restablecer base inicial de 76 colaboradores"
-              >
-                <RefreshCw className="h-3.5 w-3.5" />
-                Reset
-              </button>
-            )}
-          </div>
-        </div>
-
-        {/* Dynamic Metric Chips */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-3 mt-4 pt-4 border-t border-slate-800/80 text-xs font-mono">
-          <div className="bg-slate-950/60 p-2.5 rounded-xl border border-slate-800">
-            <div className="text-[10px] text-slate-500 uppercase">Dotación Total</div>
-            <div className="text-lg font-bold text-white flex items-center justify-between">
-              {personnel.length} <Users className="h-4 w-4 text-emerald-400" />
-            </div>
-          </div>
-
-          <div className="bg-slate-950/60 p-2.5 rounded-xl border border-slate-800">
-            <div className="text-[10px] text-slate-500 uppercase">Áreas Operativas</div>
-            <div className="text-lg font-bold text-emerald-400 flex items-center justify-between">
-              9/9 <Building2 className="h-4 w-4 text-emerald-500" />
-            </div>
-          </div>
-
-          <div className="bg-slate-950/60 p-2.5 rounded-xl border border-slate-800">
-            <div className="text-[10px] text-slate-500 uppercase">Niveles Jerárquicos</div>
-            <div className="text-lg font-bold text-cyan-400 flex items-center justify-between">
-              4 Niveles <Layers className="h-4 w-4 text-cyan-500" />
-            </div>
-          </div>
-
-          <div className="bg-slate-950/60 p-2.5 rounded-xl border border-slate-800">
-            <div className="text-[10px] text-slate-500 uppercase">Acreditados HSE</div>
-            <div className="text-lg font-bold text-amber-400 flex items-center justify-between">
-              {personnel.filter(p => p.hseCerts && p.hseCerts.length > 0).length} <Award className="h-4 w-4 text-amber-500" />
-            </div>
-          </div>
-
-          <div className="bg-slate-950/60 p-2.5 rounded-xl border border-slate-800">
-            <div className="text-[10px] text-slate-500 uppercase">Vehículos Asignados</div>
-            <div className="text-lg font-bold text-purple-400 flex items-center justify-between">
-              {personnel.filter(p => !!p.vehiculo).length} <Car className="h-4 w-4 text-purple-500" />
-            </div>
-          </div>
-
-          <div className="bg-slate-950/60 p-2.5 rounded-xl border border-slate-800">
-            <div className="text-[10px] text-slate-500 uppercase">Personal Activo</div>
-            <div className="text-lg font-bold text-emerald-300 flex items-center justify-between">
-              {personnel.filter(p => p.activo !== false).length} <UserCheck className="h-4 w-4 text-emerald-400" />
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* Bar de Controles: Search, Filters, Modes, Add Button */}
-      <div className="bg-slate-900/60 border border-slate-800 p-4 rounded-2xl flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-4">
-        {/* Left: View Mode Tabs */}
-        <div className="flex items-center gap-1 bg-slate-950 p-1 rounded-xl border border-slate-800 self-start lg:self-auto">
-          <button
-            onClick={() => setViewMode('tree')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-mono font-semibold flex items-center gap-1.5 transition-all ${
-              viewMode === 'tree'
-                ? 'bg-emerald-500 text-slate-950 shadow'
-                : 'text-slate-400 hover:text-white hover:bg-slate-900'
-            }`}
-          >
-            <GitFork className="h-3.5 w-3.5" /> Árbol Jerárquico
-          </button>
-          <button
-            onClick={() => setViewMode('areas')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-mono font-semibold flex items-center gap-1.5 transition-all ${
-              viewMode === 'areas'
-                ? 'bg-emerald-500 text-slate-950 shadow'
-                : 'text-slate-400 hover:text-white hover:bg-slate-900'
-            }`}
-          >
-            <Building2 className="h-3.5 w-3.5" /> Por Áreas
-          </button>
-          <button
-            onClick={() => setViewMode('zones')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-mono font-semibold flex items-center gap-1.5 transition-all ${
-              viewMode === 'zones'
-                ? 'bg-emerald-500 text-slate-950 shadow'
-                : 'text-slate-400 hover:text-white hover:bg-slate-900'
-            }`}
-          >
-            <Grid className="h-3.5 w-3.5" /> Por Zonas
-          </button>
-          <button
-            onClick={() => setViewMode('directory')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-mono font-semibold flex items-center gap-1.5 transition-all ${
-              viewMode === 'directory'
-                ? 'bg-emerald-500 text-slate-950 shadow'
-                : 'text-slate-400 hover:text-white hover:bg-slate-900'
-            }`}
-          >
-            <ListFilter className="h-3.5 w-3.5" /> Directorio
-          </button>
-        </div>
-
-        {/* Middle: Search bar & Filters */}
-        <div className="flex flex-wrap items-center gap-2 flex-1 max-w-3xl">
-          <div className="relative flex-1 min-w-[180px]">
-            <Search className="h-3.5 w-3.5 text-slate-500 absolute left-3 top-3" />
-            <input
-              type="text"
-              placeholder="Buscar por nombre, rol, email o área..."
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              className="w-full bg-slate-950 border border-slate-800 rounded-xl pl-9 pr-3 py-2 text-xs text-white placeholder-slate-500 focus:border-emerald-500 outline-none"
-            />
-            {searchTerm && (
-              <button
-                onClick={() => setSearchTerm('')}
-                className="absolute right-2.5 top-2.5 text-slate-500 hover:text-white"
-              >
-                <X className="h-3.5 w-3.5" />
-              </button>
-            )}
-          </div>
-
-          <div className="flex items-center gap-1.5 bg-slate-950 px-2.5 py-1.5 rounded-xl border border-slate-800">
-            <span className="text-[10px] font-mono text-slate-500 uppercase">Área:</span>
-            <select
-              value={filterArea}
-              onChange={(e) => setFilterArea(e.target.value)}
-              className="bg-transparent text-xs text-slate-300 font-mono outline-none cursor-pointer"
-            >
-              <option value="Todas" className="bg-slate-950 text-white">Todas ({personnel.length})</option>
+          <div>
+            <label htmlFor="org-area" className="mb-1 block text-xs font-medium text-ink-muted">Área</label>
+            <select id="org-area" value={filterArea} onChange={(e) => setFilterArea(e.target.value)} className={selectClass}>
+              <option value="Todas">Todas ({personnel.length})</option>
               {AREAS_LIST.map((a) => (
-                <option key={a} value={a} className="bg-slate-950 text-white">
+                <option key={a} value={a}>
                   {a} ({personnel.filter(p => p.area === a).length})
                 </option>
               ))}
             </select>
           </div>
 
-          <div className="flex items-center gap-1.5 bg-slate-950 px-2.5 py-1.5 rounded-xl border border-slate-800">
-            <span className="text-[10px] font-mono text-slate-500 uppercase">Zona:</span>
-            <select
-              value={filterZona}
-              onChange={(e) => setFilterZona(e.target.value)}
-              className="bg-transparent text-xs text-slate-300 font-mono outline-none cursor-pointer"
-            >
-              <option value="Todas" className="bg-slate-950 text-white">Todas</option>
-              <option value="Norte" className="bg-slate-950 text-white">Norte</option>
-              <option value="Centro" className="bg-slate-950 text-white">Centro</option>
-              <option value="Sur" className="bg-slate-950 text-white">Sur</option>
+          <div>
+            <label htmlFor="org-zona" className="mb-1 block text-xs font-medium text-ink-muted">Zona</label>
+            <select id="org-zona" value={filterZona} onChange={(e) => setFilterZona(e.target.value)} className={selectClass}>
+              <option value="Todas">Todas</option>
+              <option value="Norte">Norte</option>
+              <option value="Centro">Centro</option>
+              <option value="Sur">Sur</option>
             </select>
           </div>
 
-          <div className="flex items-center gap-1.5 bg-slate-950 px-2.5 py-1.5 rounded-xl border border-slate-800">
-            <span className="text-[10px] font-mono text-slate-500 uppercase">Nivel:</span>
-            <select
-              value={filterNivel}
-              onChange={(e) => setFilterNivel(e.target.value)}
-              className="bg-transparent text-xs text-slate-300 font-mono outline-none cursor-pointer"
-            >
-              <option value="Todos" className="bg-slate-950 text-white">Todos</option>
-              <option value="1" className="bg-slate-950 text-white">Nivel 1 (Dirección/Jefatura)</option>
-              <option value="2" className="bg-slate-950 text-white">Nivel 2 (Supervisión/Coord)</option>
-              <option value="3" className="bg-slate-950 text-white">Nivel 3 (Especialista/Técnico)</option>
-              <option value="4" className="bg-slate-950 text-white">Nivel 4 (Operador/Asistente)</option>
+          <div>
+            <label htmlFor="org-nivel" className="mb-1 block text-xs font-medium text-ink-muted">Nivel</label>
+            <select id="org-nivel" value={filterNivel} onChange={(e) => setFilterNivel(e.target.value)} className={selectClass}>
+              <option value="Todos">Todos</option>
+              <option value="1">Nivel 1 (Dirección/Jefatura)</option>
+              <option value="2">Nivel 2 (Supervisión/Coord)</option>
+              <option value="3">Nivel 3 (Especialista/Técnico)</option>
+              <option value="4">Nivel 4 (Operador/Asistente)</option>
             </select>
           </div>
         </div>
-
-        {/* Right: Add Personnel button */}
-        {isEditable && (
-          <button
-            onClick={() => setIsAdding(true)}
-            className="bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs font-mono px-4 py-2 rounded-xl flex items-center justify-center gap-1.5 shadow transition-all whitespace-nowrap"
-          >
-            <Plus className="h-4 w-4" /> Registrar Colaborador
-          </button>
-        )}
       </div>
 
-      {/* VISTA 1: ÁRBOLES Y NIVELES JERÁRQUICOS */}
-      {viewMode === 'tree' && (
-        <div className="space-y-6">
-          {[1, 2, 3, 4].map((levelNum) => {
-            const levelLabel = 
-              levelNum === 1 ? 'Nivel 1: Dirección, Gerencia y Jefaturas Principales' :
-              levelNum === 2 ? 'Nivel 2: Supervisión de Terreno, Coordinación O&M y Jefatura HSE' :
-              levelNum === 3 ? 'Nivel 3: Ingenieros, Especialistas, Analistas y Técnicos O&M' :
-              'Nivel 4: Operadores de Centro de Control y Asistentes';
+      <div
+        role="tabpanel"
+        id={panelId('organigrama', viewMode)}
+        aria-labelledby={tabId('organigrama', viewMode)}
+        className="space-y-6"
+      >
+        {filteredPersonnel.length === 0 && (
+          <p className="rounded-[var(--radius-card)] border border-line bg-surface p-6 text-sm text-ink-muted">
+            No hay colaboradores que coincidan con los filtros.
+          </p>
+        )}
 
-            const levelNodes = filteredPersonnel.filter((p) => p.level === levelNum);
+        {/* VISTA 1: ÁRBOL JERÁRQUICO POR NIVELES */}
+        {viewMode === 'tree' && [1, 2, 3, 4].map((levelNum) => {
+          const levelLabel =
+            levelNum === 1 ? 'Nivel 1: Dirección, Gerencia y Jefaturas Principales' :
+            levelNum === 2 ? 'Nivel 2: Supervisión de Terreno, Coordinación O&M y Jefatura HSE' :
+            levelNum === 3 ? 'Nivel 3: Ingenieros, Especialistas, Analistas y Técnicos O&M' :
+            'Nivel 4: Operadores de Centro de Control y Asistentes';
 
-            if (levelNodes.length === 0) return null;
+          const levelNodes = filteredPersonnel.filter((p) => p.level === levelNum);
 
-            return (
-              <div key={levelNum} className="bg-slate-900/30 border border-slate-800 rounded-2xl p-5">
-                <div className="flex items-center justify-between pb-3 mb-4 border-b border-slate-800">
-                  <h3 className="text-xs font-bold font-mono tracking-wider text-emerald-400 uppercase flex items-center gap-2">
-                    <Layers className="h-4 w-4 text-emerald-500" />
-                    {levelLabel}
-                  </h3>
-                  <span className="text-[10px] font-mono text-slate-500 bg-slate-950 px-2.5 py-1 rounded-full border border-slate-800">
-                    {levelNodes.length} Colaboradores
-                  </span>
-                </div>
+          if (levelNodes.length === 0) return null;
 
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
-                  {levelNodes.map((p) => {
-                    const subordinates = getSubordinates(p.id);
-                    return (
-                      <div
-                        key={p.id}
-                        onClick={() => setSelectedPersona(p)}
-                        className={`bg-slate-900/80 border border-slate-800 hover:border-emerald-500/50 rounded-xl p-4 transition-all group cursor-pointer relative shadow-sm hover:shadow-emerald-950/20 flex flex-col justify-between ${
-                          p.activo === false ? 'opacity-40' : ''
-                        }`}
-                      >
-                        <div>
-                          {/* Header card info */}
-                          <div className="flex items-start justify-between gap-2 mb-2">
-                            <span className="text-[9px] font-mono font-semibold px-2 py-0.5 rounded bg-slate-950 border border-slate-800 text-slate-400">
-                              {p.area}
-                            </span>
-                            {p.zona && (
-                              <span className="text-[9px] font-mono text-emerald-400 bg-emerald-950/60 px-2 py-0.5 rounded border border-emerald-800/60 flex items-center gap-1">
-                                <MapPin className="h-2.5 w-2.5" /> {p.zona}
-                              </span>
-                            )}
-                          </div>
-
-                          <div className="flex items-center gap-3 my-2">
-                            <div className="h-10 w-10 rounded-full bg-slate-950 flex items-center justify-center border border-slate-800 group-hover:border-emerald-500/40 text-slate-300 font-mono font-bold text-xs">
-                              {p.name.split(' ').map(n => n[0]).slice(0, 2).join('')}
-                            </div>
-                            <div className="flex-1 min-w-0">
-                              <h4 className="text-xs font-bold text-white group-hover:text-emerald-400 transition-colors truncate flex items-center gap-1">
-                                {p.name}
-                                {p.activo === false && <span className="text-[8px] bg-rose-950 text-rose-400 px-1 rounded">Inactivo</span>}
-                              </h4>
-                              <p className="text-[11px] text-slate-400 truncate">{p.role}</p>
-                            </div>
-                          </div>
-
-                          {/* Technical attributes */}
-                          <div className="space-y-1 my-3 text-[10px] font-mono text-slate-500 pt-2 border-t border-slate-950">
-                            {p.jefaturaDirecta && (
-                              <div className="flex justify-between">
-                                <span className="text-slate-600">Reporta a:</span>
-                                <span className="text-slate-300 font-semibold truncate max-w-[140px]">{p.jefaturaDirecta}</span>
-                              </div>
-                            )}
-
-                            {p.vehiculo && (
-                              <div className="flex justify-between items-center text-purple-300">
-                                <span className="text-slate-600 flex items-center gap-1"><Car className="h-3 w-3" /> Vehículo:</span>
-                                <span className="font-bold bg-purple-950/60 px-1.5 py-0.5 rounded border border-purple-800 text-[9px]">
-                                  {p.vehiculo}
-                                </span>
-                              </div>
-                            )}
-
-                            {p.hseCerts && p.hseCerts.length > 0 && (
-                              <div className="flex justify-between items-center text-amber-300">
-                                <span className="text-slate-600 flex items-center gap-1"><Award className="h-3 w-3" /> Cert HSE:</span>
-                                <span className="font-bold bg-amber-950/60 px-1.5 py-0.5 rounded border border-amber-800 text-[9px]">
-                                  {p.hseCerts.length} cert(s)
-                                </span>
-                              </div>
-                            )}
-
-                            {p.plantas && p.plantas.length > 0 && (
-                              <div className="flex justify-between text-slate-400">
-                                <span className="text-slate-600">Plantas:</span>
-                                <span className="text-slate-300 truncate max-w-[140px]">{p.plantas.join(', ')}</span>
-                              </div>
-                            )}
-                          </div>
-                        </div>
-
-                        {/* Card Footer */}
-                        <div className="flex items-center justify-between pt-2 border-t border-slate-950 text-[10px] font-mono text-slate-500">
-                          <span>{subordinates.length} a cargo</span>
-                          <span className="text-emerald-400 group-hover:translate-x-1 transition-transform flex items-center gap-0.5">
-                            Ver detalles <ChevronRight className="h-3 w-3" />
-                          </span>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
+          return (
+            <section key={levelNum} aria-label={levelLabel} className="bg-surface border border-line rounded-[var(--radius-card)] p-5">
+              <div className="flex flex-wrap items-center justify-between gap-2 pb-3 mb-4 border-b border-line">
+                <h2 className="text-base font-semibold text-ink flex items-center gap-2">
+                  <Layers className="h-4 w-4 text-ink-muted" aria-hidden="true" />
+                  {levelLabel}
+                </h2>
+                <Badge>{levelNodes.length} colaboradores</Badge>
               </div>
-            );
-          })}
-        </div>
-      )}
 
-      {/* VISTA 2: POR ÁREAS OPERATIVAS */}
-      {viewMode === 'areas' && (
-        <div className="grid grid-cols-1 lg:grid-cols-2 xl:grid-cols-3 gap-6">
-          {AREAS_LIST.map((areaName) => {
-            const areaMembers = filteredPersonnel.filter(p => p.area === areaName);
-            return (
-              <div key={areaName} className="bg-slate-900/40 border border-slate-800 rounded-2xl p-5 space-y-3 flex flex-col justify-between">
-                <div>
-                  <div className="flex items-center justify-between pb-2 mb-3 border-b border-slate-800">
-                    <h3 className="text-xs font-bold font-mono text-emerald-400 flex items-center gap-2">
-                      <Building2 className="h-4 w-4 text-emerald-500" />
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+                {levelNodes.map((p) => {
+                  const subordinates = getSubordinates(p.id);
+                  return (
+                    <button
+                      type="button"
+                      key={p.id}
+                      onClick={() => setSelectedPersona(p)}
+                      className={`text-left bg-surface-raised border border-line hover:border-accent/60 rounded-[var(--radius-card)] p-4 transition-colors group flex flex-col justify-between ${
+                        p.activo === false ? 'opacity-60' : ''
+                      }`}
+                    >
+                      <div className="w-full">
+                        <div className="flex flex-wrap items-start justify-between gap-2 mb-3">
+                          <Badge>{p.area}</Badge>
+                          {p.zona && (
+                            <span className="text-xs text-ink-muted flex items-center gap-1">
+                              <MapPin className="h-3.5 w-3.5" aria-hidden="true" /> {p.zona}
+                            </span>
+                          )}
+                        </div>
+
+                        <div className="flex items-center gap-3">
+                          <div aria-hidden="true" className="h-10 w-10 shrink-0 rounded-full bg-surface flex items-center justify-center border border-line text-ink-muted font-semibold text-xs">
+                            {iniciales(p.name)}
+                          </div>
+                          <div className="flex-1 min-w-0">
+                            <h3 className="text-sm font-semibold text-ink truncate flex items-center gap-1.5">
+                              <span className="truncate">{p.name}</span>
+                              {p.activo === false && <Badge tono="danger">Inactivo</Badge>}
+                            </h3>
+                            <p className="text-xs text-ink-muted truncate">{p.role}</p>
+                          </div>
+                        </div>
+
+                        <dl className="space-y-1.5 mt-3 pt-3 border-t border-line text-xs">
+                          {p.jefaturaDirecta && (
+                            <div className="flex justify-between gap-2">
+                              <dt className="text-ink-muted">Reporta a</dt>
+                              <dd className="text-ink font-medium truncate max-w-[60%] text-right">{p.jefaturaDirecta}</dd>
+                            </div>
+                          )}
+                          {p.vehiculo && (
+                            <div className="flex justify-between items-center gap-2">
+                              <dt className="text-ink-muted flex items-center gap-1"><Car className="h-3.5 w-3.5" aria-hidden="true" /> Vehículo</dt>
+                              <dd className="font-mono text-ink">{p.vehiculo}</dd>
+                            </div>
+                          )}
+                          {p.hseCerts && p.hseCerts.length > 0 && (
+                            <div className="flex justify-between items-center gap-2">
+                              <dt className="text-ink-muted flex items-center gap-1"><Award className="h-3.5 w-3.5" aria-hidden="true" /> Acreditación HSE</dt>
+                              <dd className="text-ink">{p.hseCerts.length}</dd>
+                            </div>
+                          )}
+                          {p.plantas && p.plantas.length > 0 && (
+                            <div className="flex justify-between gap-2">
+                              <dt className="text-ink-muted">Plantas</dt>
+                              <dd className="text-ink truncate max-w-[60%] text-right">{p.plantas.join(', ')}</dd>
+                            </div>
+                          )}
+                        </dl>
+                      </div>
+
+                      <div className="w-full flex items-center justify-between mt-3 pt-3 border-t border-line text-xs text-ink-muted">
+                        <span>{subordinates.length} a cargo</span>
+                        <span className="text-accent flex items-center gap-0.5 font-medium">
+                          Ver ficha <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
+                        </span>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </section>
+          );
+        })}
+
+        {/* VISTA 2: POR ÁREAS OPERATIVAS */}
+        {viewMode === 'areas' && (
+          <div className="grid grid-cols-1 lg:grid-cols-2 xl:grid-cols-3 gap-6">
+            {AREAS_LIST.map((areaName) => {
+              const areaMembers = filteredPersonnel.filter(p => p.area === areaName);
+              return (
+                <section key={areaName} aria-label={areaName} className="bg-surface border border-line rounded-[var(--radius-card)] p-5">
+                  <div className="flex items-center justify-between gap-2 pb-3 mb-3 border-b border-line">
+                    <h2 className="text-base font-semibold text-ink flex items-center gap-2">
+                      <Building2 className="h-4 w-4 text-ink-muted" aria-hidden="true" />
                       {areaName}
-                    </h3>
-                    <span className="text-[10px] font-mono bg-emerald-950/80 text-emerald-300 px-2 py-0.5 rounded-full border border-emerald-800">
-                      {areaMembers.length} Colaboradores
-                    </span>
+                    </h2>
+                    <Badge>{areaMembers.length}</Badge>
                   </div>
 
                   {areaMembers.length === 0 ? (
-                    <div className="p-4 text-center text-xs font-mono text-slate-600 italic">
-                      Sin colaboradores en este filtro
-                    </div>
+                    <p className="p-4 text-center text-sm text-ink-muted">
+                      Sin colaboradores con estos filtros.
+                    </p>
                   ) : (
-                    <div className="space-y-2 max-h-[360px] overflow-y-auto pr-1">
+                    <ul className="space-y-2 max-h-[360px] overflow-y-auto pr-1">
                       {areaMembers.map((p) => (
-                        <div
-                          key={p.id}
+                        <li key={p.id}>
+                          <button
+                            type="button"
+                            onClick={() => setSelectedPersona(p)}
+                            className="w-full text-left bg-surface-raised border border-line hover:border-accent/60 p-3 rounded-[var(--radius-control)] flex items-center justify-between gap-3 transition-colors"
+                          >
+                            <div className="min-w-0 flex-1">
+                              <div className="text-sm font-medium text-ink truncate">{p.name}</div>
+                              <div className="text-xs text-ink-muted truncate">{p.role}</div>
+                            </div>
+                            <div className="text-right text-xs text-ink-muted shrink-0">
+                              <div>Nivel {p.level}</div>
+                              {p.zona && <div>{p.zona}</div>}
+                            </div>
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </section>
+              );
+            })}
+          </div>
+        )}
+
+        {/* VISTA 3: POR ZONAS */}
+        {viewMode === 'zones' && (
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+            {['Norte', 'Centro', 'Sur'].map((zonaName) => {
+              const zoneMembers = filteredPersonnel.filter(p => p.zona === zonaName);
+              return (
+                <section key={zonaName} aria-label={`Zona ${zonaName}`} className="bg-surface border border-line rounded-[var(--radius-card)] p-5 space-y-4">
+                  <div className="flex items-center justify-between gap-2 pb-3 border-b border-line">
+                    <h2 className="text-base font-semibold text-ink flex items-center gap-2">
+                      <MapPin className="h-4 w-4 text-ink-muted" aria-hidden="true" />
+                      Zona {zonaName}
+                    </h2>
+                    <Badge>{zoneMembers.length} personas</Badge>
+                  </div>
+
+                  <ul className="space-y-2">
+                    {zoneMembers.map((p) => (
+                      <li key={p.id}>
+                        <button
+                          type="button"
                           onClick={() => setSelectedPersona(p)}
-                          className="bg-slate-950/80 border border-slate-800/80 hover:border-emerald-500/40 p-2.5 rounded-xl flex items-center justify-between gap-3 cursor-pointer group transition-all"
+                          className="w-full text-left bg-surface-raised border border-line hover:border-accent/60 p-3 rounded-[var(--radius-control)] flex items-center justify-between gap-3 transition-colors"
                         >
                           <div className="min-w-0 flex-1">
-                            <div className="text-xs font-bold text-white group-hover:text-emerald-400 truncate">
-                              {p.name}
-                            </div>
-                            <div className="text-[10px] text-slate-400 truncate">{p.role}</div>
+                            <div className="text-sm font-medium text-ink truncate">{p.name}</div>
+                            <div className="text-xs text-ink-muted truncate">{p.role}</div>
+                            <div className="text-xs text-ink-subtle mt-0.5">{p.area}</div>
                           </div>
-                          <div className="text-right font-mono text-[9px] text-slate-500">
-                            <div>Lvl {p.level}</div>
-                            {p.zona && <div className="text-emerald-400">{p.zona}</div>}
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      )}
+                          {p.vehiculo && (
+                            <span className="font-mono text-xs text-ink-muted whitespace-nowrap">{p.vehiculo}</span>
+                          )}
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              );
+            })}
+          </div>
+        )}
 
-      {/* VISTA 3: POR ZONAS GEOGRÁFICAS */}
-      {viewMode === 'zones' && (
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-          {['Norte', 'Centro', 'Sur'].map((zonaName) => {
-            const zoneMembers = filteredPersonnel.filter(p => p.zona === zonaName);
-            return (
-              <div key={zonaName} className="bg-slate-900/40 border border-slate-800 rounded-2xl p-5 space-y-4">
-                <div className="flex items-center justify-between pb-2 border-b border-slate-800">
-                  <h3 className="text-sm font-bold font-mono text-emerald-400 flex items-center gap-2">
-                    <MapPin className="h-4 w-4 text-emerald-500" />
-                    Zona {zonaName}
-                  </h3>
-                  <span className="text-xs font-mono bg-slate-950 text-slate-300 px-2.5 py-0.5 rounded-full border border-slate-800">
-                    {zoneMembers.length} Personas
-                  </span>
-                </div>
+        {/* VISTA 4: DIRECTORIO */}
+        {viewMode === 'directory' && filteredPersonnel.length > 0 && (
+          <div className="bg-surface border border-line rounded-[var(--radius-card)] overflow-hidden">
+            <div className="px-4 py-3 border-b border-line text-sm text-ink-muted">
+              Mostrando {filteredPersonnel.length} de {personnel.length} colaboradores
+            </div>
 
-                <div className="space-y-2.5">
-                  {zoneMembers.map((p) => (
-                    <div
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-sm">
+                <thead className="bg-surface-raised text-xs font-medium text-ink-muted border-b border-line">
+                  <tr>
+                    <th scope="col" className="px-4 py-2.5 font-medium">Colaborador</th>
+                    <th scope="col" className="px-4 py-2.5 font-medium">Área</th>
+                    <th scope="col" className="px-4 py-2.5 font-medium">Rol y nivel</th>
+                    <th scope="col" className="px-4 py-2.5 font-medium">Zona</th>
+                    <th scope="col" className="px-4 py-2.5 font-medium">Jefatura directa</th>
+                    <th scope="col" className="px-4 py-2.5 font-medium">Vehículo y HSE</th>
+                    <th scope="col" className="px-4 py-2.5 font-medium text-right">Teléfono</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-line">
+                  {filteredPersonnel.map((p) => (
+                    <tr
                       key={p.id}
                       onClick={() => setSelectedPersona(p)}
-                      className="bg-slate-950/80 border border-slate-800 hover:border-emerald-500/40 p-3 rounded-xl flex items-center justify-between gap-3 cursor-pointer group transition-all"
+                      className="hover:bg-surface-raised transition-colors cursor-pointer"
                     >
-                      <div className="min-w-0 flex-1">
-                        <div className="text-xs font-bold text-white group-hover:text-emerald-400 truncate">
+                      <td className="px-4 py-2.5">
+                        <button
+                          type="button"
+                          onClick={(e) => { e.stopPropagation(); setSelectedPersona(p); }}
+                          className="font-medium text-ink hover:text-accent text-left flex items-center gap-2"
+                        >
                           {p.name}
+                          {p.activo === false && <Badge tono="danger">Inactivo</Badge>}
+                        </button>
+                        <div className="text-xs text-ink-muted">{p.email}</div>
+                      </td>
+                      <td className="px-4 py-2.5 text-ink-muted">{p.area}</td>
+                      <td className="px-4 py-2.5">
+                        <div className="text-ink">{p.role}</div>
+                        <div className="text-xs text-ink-muted">Nivel {p.level}</div>
+                      </td>
+                      <td className="px-4 py-2.5 text-ink-muted">{p.zona || 'Transversal'}</td>
+                      <td className="px-4 py-2.5 text-ink-muted">{p.jefaturaDirecta || '—'}</td>
+                      <td className="px-4 py-2.5">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          {p.vehiculo && <span className="font-mono text-xs text-ink">{p.vehiculo}</span>}
+                          {p.hseCerts && p.hseCerts.length > 0 && (
+                            <Badge tono="info">HSE ({p.hseCerts.length})</Badge>
+                          )}
                         </div>
-                        <div className="text-[10px] text-slate-400 truncate">{p.role}</div>
-                        <div className="text-[9px] font-mono text-slate-500 mt-0.5">{p.area}</div>
-                      </div>
-                      {p.vehiculo && (
-                        <span className="text-[9px] font-mono font-bold bg-purple-950 text-purple-300 border border-purple-800 px-1.5 py-0.5 rounded whitespace-nowrap">
-                          {p.vehiculo}
-                        </span>
-                      )}
-                    </div>
+                      </td>
+                      <td className="px-4 py-2.5 text-right text-ink-muted tabular-nums whitespace-nowrap">
+                        {p.phone || '—'}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* FICHA DEL COLABORADOR */}
+      {selectedPersona && (
+        <Dialogo titulo={selectedPersona.name} onClose={() => setSelectedPersona(null)} ancho="max-w-xl">
+          <div className="flex items-start gap-4 pb-4 border-b border-line">
+            <div aria-hidden="true" className="h-14 w-14 shrink-0 rounded-full bg-surface-raised border border-line flex items-center justify-center text-ink font-semibold text-lg">
+              {iniciales(selectedPersona.name)}
+            </div>
+            <div className="min-w-0">
+              <p className="text-sm text-ink-muted">{selectedPersona.role}</p>
+              <div className="flex flex-wrap items-center gap-2 mt-2">
+                <Badge>{selectedPersona.area}</Badge>
+                <Badge>Nivel {selectedPersona.level}</Badge>
+                {selectedPersona.zona && <Badge tono="info">Zona {selectedPersona.zona}</Badge>}
+              </div>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <Field label="Jefatura directa" value={selectedPersona.jefaturaDirecta || 'No registrada'} />
+            <Field label="Reporta a (ID)" value={selectedPersona.reportsTo || 'Sin jefatura (nivel 1)'} mono={!!selectedPersona.reportsTo} />
+            <Field label="Correo" value={selectedPersona.email} />
+            <Field label="Teléfono" value={selectedPersona.phone || 'No especificado'} />
+            <Field label="Vehículo asignado (patente)" value={selectedPersona.vehiculo || 'Sin vehículo asignado'} mono={!!selectedPersona.vehiculo} />
+            <Field label="Personal a cargo directo" value={`${getSubordinates(selectedPersona.id).length} colaboradores`} />
+            {selectedPersona.plantas && selectedPersona.plantas.length > 0 && (
+              <Field label="Plantas asignadas" span="full">
+                <div className="flex flex-wrap gap-1.5">
+                  {selectedPersona.plantas.map(pl => (
+                    <React.Fragment key={pl}><Badge>{pl}</Badge></React.Fragment>
                   ))}
                 </div>
-              </div>
-            );
-          })}
-        </div>
-      )}
-
-      {/* VISTA 4: DIRECTORIO / LISTA COMPLETA */}
-      {viewMode === 'directory' && (
-        <div className="bg-slate-900/40 border border-slate-800 rounded-2xl overflow-hidden shadow-xl">
-          <div className="p-4 bg-slate-950/60 border-b border-slate-800 flex items-center justify-between">
-            <span className="text-xs font-mono text-slate-400 font-semibold">
-              Mostrando {filteredPersonnel.length} de {personnel.length} colaboradores
-            </span>
+              </Field>
+            )}
           </div>
 
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead className="bg-slate-950 text-slate-400 font-mono text-[10px] uppercase border-b border-slate-800">
-                <tr>
-                  <th className="p-3">Colaborador</th>
-                  <th className="p-3">Área O&M</th>
-                  <th className="p-3">Nivel / Rol</th>
-                  <th className="p-3">Zona</th>
-                  <th className="p-3">Jefatura Directa</th>
-                  <th className="p-3">Vehículo / Certs</th>
-                  <th className="p-3 text-right">Contacto</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-800/60 font-mono">
-                {filteredPersonnel.map((p) => (
-                  <tr
-                    key={p.id}
-                    onClick={() => setSelectedPersona(p)}
-                    className="hover:bg-slate-800/40 transition-colors cursor-pointer group"
-                  >
-                    <td className="p-3 font-sans">
-                      <div className="font-bold text-white group-hover:text-emerald-400 transition-colors flex items-center gap-2">
-                        {p.name}
-                        {p.activo === false && <span className="text-[8px] bg-rose-950 text-rose-400 px-1 rounded">Inactivo</span>}
-                      </div>
-                      <div className="text-[10px] text-slate-500">{p.email}</div>
-                    </td>
-                    <td className="p-3 text-slate-300 text-[11px]">{p.area}</td>
-                    <td className="p-3">
-                      <div className="text-slate-200 font-bold">{p.role}</div>
-                      <div className="text-[9px] text-slate-500">Nivel {p.level}</div>
-                    </td>
-                    <td className="p-3 text-emerald-400 text-[11px]">{p.zona || 'Transversal'}</td>
-                    <td className="p-3 text-slate-400 text-[11px]">{p.jefaturaDirecta || '-'}</td>
-                    <td className="p-3">
-                      <div className="flex items-center gap-1.5 flex-wrap">
-                        {p.vehiculo && (
-                          <span className="text-[9px] bg-purple-950 text-purple-300 border border-purple-800 px-1.5 py-0.5 rounded font-bold">
-                            {p.vehiculo}
-                          </span>
-                        )}
-                        {p.hseCerts && p.hseCerts.length > 0 && (
-                          <span className="text-[9px] bg-amber-950 text-amber-300 border border-amber-800 px-1.5 py-0.5 rounded font-bold">
-                            HSE ({p.hseCerts.length})
-                          </span>
-                        )}
-                      </div>
-                    </td>
-                    <td className="p-3 text-right text-slate-400 text-[11px]">
-                      {p.phone || '-'}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      )}
-
-      {/* MODAL FICHA DETALLADA DE COLABORADOR */}
-      {selectedPersona && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4">
-          <div className="bg-slate-900 border border-slate-700 rounded-2xl p-6 w-full max-w-xl shadow-2xl relative space-y-5 animate-in fade-in zoom-in-95 duration-150">
-            <button
-              onClick={() => setSelectedPersona(null)}
-              className="absolute top-4 right-4 text-slate-400 hover:text-white p-1 rounded-lg bg-slate-950 border border-slate-800"
-            >
-              <X className="h-4 w-4" />
-            </button>
-
-            <div className="flex items-start gap-4 pb-4 border-b border-slate-800">
-              <div className="h-14 w-14 rounded-full bg-slate-950 border-2 border-emerald-500/40 flex items-center justify-center text-emerald-400 font-bold text-lg font-mono">
-                {selectedPersona.name.split(' ').map(n => n[0]).slice(0, 2).join('')}
-              </div>
-              <div>
-                <div className="flex items-center gap-2">
-                  <span className="text-[10px] font-mono bg-emerald-950 text-emerald-300 border border-emerald-800 px-2 py-0.5 rounded font-semibold">
-                    {selectedPersona.area}
-                  </span>
-                  <span className="text-[10px] font-mono bg-slate-950 text-slate-400 border border-slate-800 px-2 py-0.5 rounded">
-                    Nivel {selectedPersona.level}
-                  </span>
-                  {selectedPersona.zona && (
-                    <span className="text-[10px] font-mono bg-cyan-950 text-cyan-300 border border-cyan-800 px-2 py-0.5 rounded flex items-center gap-1">
-                      <MapPin className="h-3 w-3" /> Zona {selectedPersona.zona}
-                    </span>
-                  )}
-                </div>
-                <h3 className="text-lg font-black text-white mt-1">{selectedPersona.name}</h3>
-                <p className="text-xs text-slate-300 font-mono">{selectedPersona.role}</p>
-              </div>
-            </div>
-
-            {/* Content Details Grid */}
-            <div className="grid grid-cols-2 gap-4 text-xs font-mono">
-              <div className="bg-slate-950 p-3 rounded-xl border border-slate-800 space-y-2">
-                <div className="text-[10px] text-slate-500 uppercase font-bold flex items-center gap-1">
-                  <User className="h-3 w-3 text-emerald-400" /> Jerarquía y Reporte
-                </div>
-                <div>
-                  <span className="text-slate-500 text-[10px]">Jefatura Directa:</span>
-                  <div className="text-white font-bold">{selectedPersona.jefaturaDirecta || 'No registrada'}</div>
-                </div>
-                <div>
-                  <span className="text-slate-500 text-[10px]">Reporta vía ID:</span>
-                  <div className="text-slate-400">{selectedPersona.reportsTo || 'N/A (Nivel 1)'}</div>
-                </div>
-              </div>
-
-              <div className="bg-slate-950 p-3 rounded-xl border border-slate-800 space-y-2">
-                <div className="text-[10px] text-slate-500 uppercase font-bold flex items-center gap-1">
-                  <Mail className="h-3 w-3 text-cyan-400" /> Datos de Contacto
-                </div>
-                <div>
-                  <span className="text-slate-500 text-[10px]">Email:</span>
-                  <div className="text-slate-200 truncate">{selectedPersona.email}</div>
-                </div>
-                <div>
-                  <span className="text-slate-500 text-[10px]">Teléfono:</span>
-                  <div className="text-slate-200">{selectedPersona.phone || 'No especificado'}</div>
-                </div>
-              </div>
-
-              {/* Vehicle & Plants */}
-              <div className="bg-slate-950 p-3 rounded-xl border border-slate-800 space-y-2 col-span-2">
-                <div className="text-[10px] text-slate-500 uppercase font-bold flex items-center gap-1">
-                  <Car className="h-3 w-3 text-purple-400" /> Logística & Vehiculización
-                </div>
-                <div className="flex items-center justify-between">
-                  <span className="text-slate-400">Patente Asignada:</span>
-                  <span className={`font-bold px-2 py-0.5 rounded text-xs ${
-                    selectedPersona.vehiculo 
-                      ? 'bg-purple-950 text-purple-300 border border-purple-800' 
-                      : 'text-slate-600 italic'
-                  }`}>
-                    {selectedPersona.vehiculo || 'Sin vehículo asignado'}
-                  </span>
-                </div>
-                {selectedPersona.plantas && selectedPersona.plantas.length > 0 && (
-                  <div>
-                    <span className="text-slate-500 text-[10px]">Plantas Asignadas:</span>
-                    <div className="flex flex-wrap gap-1.5 mt-1">
-                      {selectedPersona.plantas.map(pl => (
-                        <span key={pl} className="bg-slate-900 border border-slate-800 text-slate-300 text-[10px] px-2 py-0.5 rounded">
-                          {pl}
-                        </span>
-                      ))}
-                    </div>
-                  </div>
-                )}
-              </div>
-
-              {/* HSE Certifications */}
-              <div className="bg-slate-950 p-3 rounded-xl border border-slate-800 space-y-2 col-span-2">
-                <div className="text-[10px] text-slate-500 uppercase font-bold flex items-center justify-between">
-                  <span className="flex items-center gap-1"><Award className="h-3 w-3 text-amber-400" /> Acreditaciones HSE & Prevención</span>
-                  {selectedPersona.hseCerts && selectedPersona.hseCerts.length > 0 && (
-                    <span className="text-amber-400 font-bold">{selectedPersona.hseCerts.length} Activas</span>
-                  )}
-                </div>
-                {selectedPersona.hseCerts && selectedPersona.hseCerts.length > 0 ? (
-                  <div className="space-y-2 pt-1">
-                    {selectedPersona.hseCerts.map((cert) => (
-                      <div key={cert.id} className="bg-slate-900 border border-slate-800 p-2 rounded-lg flex items-center justify-between gap-2">
-                        <div>
-                          <div className="font-bold text-amber-300 text-xs">{cert.name}</div>
-                          {cert.notes && <div className="text-[10px] text-slate-400">{cert.notes}</div>}
-                        </div>
-                        <div className="text-right">
-                          <span className="text-[9px] text-slate-500 uppercase block">Vencimiento</span>
-                          <span className="text-[10px] font-bold text-emerald-400">{cert.expirationDate}</span>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                ) : (
-                  <div className="text-slate-500 text-[11px] italic">No registra acreditaciones adicionales en el sistema.</div>
-                )}
-              </div>
-            </div>
-
-            {/* Subordinates count */}
-            <div className="bg-slate-950/60 p-3 rounded-xl border border-slate-800 flex items-center justify-between text-xs font-mono">
-              <span className="text-slate-400">Personal dependiente directo:</span>
-              <span className="font-bold text-emerald-400">
-                {getSubordinates(selectedPersona.id).length} colaboradores
-              </span>
-            </div>
-
-            {/* Actions */}
-            <div className="flex items-center justify-between pt-3 border-t border-slate-800">
-              {isEditable && (
-                <div className="flex gap-2">
-                  <button
-                    onClick={() => {
-                      setEditingPersona(selectedPersona);
-                    }}
-                    className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-mono font-bold flex items-center gap-1"
-                  >
-                    <Edit2 className="h-3.5 w-3.5 text-emerald-400" /> Editar Ficha
-                  </button>
-                  <button
-                    onClick={() => handleDelete(selectedPersona.id)}
-                    className="px-3 py-1.5 rounded-lg bg-rose-950/40 hover:bg-rose-900/60 text-rose-300 text-xs font-mono font-bold flex items-center gap-1 border border-rose-800/40"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" /> Eliminar
-                  </button>
-                </div>
+          <section aria-labelledby="org-ficha-hse" className="space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <h3 id="org-ficha-hse" className="text-sm font-semibold text-ink flex items-center gap-1.5">
+                <Award className="h-4 w-4 text-ink-muted" aria-hidden="true" /> Acreditaciones HSE y prevención
+              </h3>
+              {selectedPersona.hseCerts && selectedPersona.hseCerts.length > 0 && (
+                <Badge tono="ok">{selectedPersona.hseCerts.length} activas</Badge>
               )}
-              <button
-                onClick={() => setSelectedPersona(null)}
-                className="px-4 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-white text-xs font-mono ml-auto"
-              >
-                Cerrar
-              </button>
             </div>
+            {selectedPersona.hseCerts && selectedPersona.hseCerts.length > 0 ? (
+              <ul className="space-y-2">
+                {selectedPersona.hseCerts.map((cert) => (
+                  <li key={cert.id} className="bg-surface-raised border border-line p-3 rounded-[var(--radius-control)] flex items-center justify-between gap-3">
+                    <div className="min-w-0">
+                      <div className="text-sm font-medium text-ink">{cert.name}</div>
+                      {cert.notes && <div className="text-xs text-ink-muted">{cert.notes}</div>}
+                    </div>
+                    <div className="text-right shrink-0">
+                      <span className="text-xs text-ink-muted block">Vencimiento</span>
+                      <span className="text-sm text-ink tabular-nums">{cert.expirationDate}</span>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="text-sm text-ink-muted">No registra acreditaciones adicionales.</p>
+            )}
+          </section>
+
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-4 border-t border-line">
+            {isEditable && (
+              <div className="flex gap-2">
+                <Button variant="secondary" icon={<Edit2 />} onClick={() => setEditingPersona(selectedPersona)}>
+                  Editar ficha
+                </Button>
+                <Button variant="danger" icon={<Trash2 />} onClick={() => handleDelete(selectedPersona.id)}>
+                  Eliminar
+                </Button>
+              </div>
+            )}
+            <Button variant="ghost" className="ml-auto" onClick={() => setSelectedPersona(null)}>
+              Cerrar
+            </Button>
           </div>
-        </div>
+        </Dialogo>
       )}
 
-      {/* MODAL EDITAR COLABORADOR */}
+      {/* EDITAR COLABORADOR */}
       {editingPersona && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4">
-          <div className="bg-slate-900 border border-slate-700 rounded-2xl p-6 w-full max-w-lg shadow-2xl relative space-y-4">
-            <h3 className="text-sm font-bold text-white flex items-center gap-2 border-b border-slate-800 pb-3">
-              <Edit2 className="h-4 w-4 text-emerald-400" /> Editar Colaborador O&M
-            </h3>
-
-            <div className="space-y-3 text-xs font-mono">
-              <div>
-                <label className="text-[10px] text-slate-400 uppercase">Nombre Completo</label>
-                <input
-                  type="text"
-                  value={editingPersona.name}
+        <Dialogo titulo="Editar colaborador" onClose={() => setEditingPersona(null)}>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <Field label="Nombre completo" span="full">
+              {(id) => (
+                <input id={id} type="text" value={editingPersona.name}
                   onChange={(e) => setEditingPersona({ ...editingPersona, name: e.target.value })}
-                  className="w-full bg-slate-950 border border-slate-800 rounded-lg p-2.5 text-white focus:border-emerald-500 outline-none"
-                />
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="text-[10px] text-slate-400 uppercase">Rol / Cargo</label>
-                  <input
-                    type="text"
-                    value={editingPersona.role}
-                    onChange={(e) => setEditingPersona({ ...editingPersona, role: e.target.value })}
-                    className="w-full bg-slate-950 border border-slate-800 rounded-lg p-2.5 text-white focus:border-emerald-500 outline-none"
-                  />
-                </div>
-
-                <div>
-                  <label className="text-[10px] text-slate-400 uppercase">Área Operativa</label>
-                  <select
-                    value={editingPersona.area}
-                    onChange={(e) => setEditingPersona({ ...editingPersona, area: e.target.value as AreaOM })}
-                    className="w-full bg-slate-950 border border-slate-800 rounded-lg p-2.5 text-white focus:border-emerald-500 outline-none"
-                  >
-                    {AREAS_LIST.map((a) => (
-                      <option key={a} value={a}>{a}</option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="text-[10px] text-slate-400 uppercase">Nivel Jerárquico</label>
-                  <select
-                    value={editingPersona.level}
-                    onChange={(e) => setEditingPersona({ ...editingPersona, level: parseInt(e.target.value) as NivelJerarquico })}
-                    className="w-full bg-slate-950 border border-slate-800 rounded-lg p-2.5 text-white focus:border-emerald-500 outline-none"
-                  >
-                    <option value={1}>Nivel 1 (Dirección/Jefatura Principal)</option>
-                    <option value={2}>Nivel 2 (Supervisión/Coordinación)</option>
-                    <option value={3}>Nivel 3 (Especialista/Ingeniero/Técnico)</option>
-                    <option value={4}>Nivel 4 (Operador/Asistente)</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label className="text-[10px] text-slate-400 uppercase">Zona Geográfica</label>
-                  <select
-                    value={editingPersona.zona || 'Centro'}
-                    onChange={(e) => setEditingPersona({ ...editingPersona, zona: e.target.value as any })}
-                    className="w-full bg-slate-950 border border-slate-800 rounded-lg p-2.5 text-white focus:border-emerald-500 outline-none"
-                  >
-                    <option value="Norte">Norte</option>
-                    <option value="Centro">Centro</option>
-                    <option value="Sur">Sur</option>
-                    <option value="Todas">Todas / Transversal</option>
-                  </select>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="text-[10px] text-slate-400 uppercase">Jefatura Directa (Nombre)</label>
-                  <input
-                    type="text"
-                    value={editingPersona.jefaturaDirecta || ''}
-                    onChange={(e) => setEditingPersona({ ...editingPersona, jefaturaDirecta: e.target.value })}
-                    className="w-full bg-slate-950 border border-slate-800 rounded-lg p-2.5 text-white focus:border-emerald-500 outline-none"
-                  />
-                </div>
-
-                <div>
-                  <label className="text-[10px] text-slate-400 uppercase">Vehículo Asignado (Patente)</label>
-                  <input
-                    type="text"
-                    placeholder="Ej. KTSW99"
-                    value={editingPersona.vehiculo || ''}
-                    onChange={(e) => setEditingPersona({ ...editingPersona, vehiculo: e.target.value })}
-                    className="w-full bg-slate-950 border border-slate-800 rounded-lg p-2.5 text-white focus:border-emerald-500 outline-none"
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="text-[10px] text-slate-400 uppercase">Email</label>
-                  <input
-                    type="email"
-                    value={editingPersona.email || ''}
-                    onChange={(e) => setEditingPersona({ ...editingPersona, email: e.target.value })}
-                    className="w-full bg-slate-950 border border-slate-800 rounded-lg p-2.5 text-white focus:border-emerald-500 outline-none"
-                  />
-                </div>
-
-                <div>
-                  <label className="text-[10px] text-slate-400 uppercase">Teléfono</label>
-                  <input
-                    type="text"
-                    value={editingPersona.phone || ''}
-                    onChange={(e) => setEditingPersona({ ...editingPersona, phone: e.target.value })}
-                    className="w-full bg-slate-950 border border-slate-800 rounded-lg p-2.5 text-white focus:border-emerald-500 outline-none"
-                  />
-                </div>
-              </div>
-            </div>
-
-            <div className="flex justify-end gap-2 pt-4 border-t border-slate-800">
-              <button
-                onClick={() => setEditingPersona(null)}
-                className="px-4 py-2 rounded-lg border border-slate-800 hover:bg-slate-800 text-xs font-mono text-slate-400"
-              >
-                Cancelar
-              </button>
-              <button
-                onClick={handleSaveEdit}
-                className="px-4 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs font-mono flex items-center gap-1.5"
-              >
-                <Save className="h-4 w-4" /> Guardar Cambios
-              </button>
-            </div>
+                  className={inputClass} />
+              )}
+            </Field>
+            <Field label="Rol o cargo">
+              {(id) => (
+                <input id={id} type="text" value={editingPersona.role}
+                  onChange={(e) => setEditingPersona({ ...editingPersona, role: e.target.value })}
+                  className={inputClass} />
+              )}
+            </Field>
+            <Field label="Área operativa">
+              {(id) => (
+                <select id={id} value={editingPersona.area}
+                  onChange={(e) => setEditingPersona({ ...editingPersona, area: e.target.value as AreaOM })}
+                  className={selectClass}>
+                  {AREAS_LIST.map((a) => (
+                    <option key={a} value={a}>{a}</option>
+                  ))}
+                </select>
+              )}
+            </Field>
+            <Field label="Nivel jerárquico">
+              {(id) => (
+                <select id={id} value={editingPersona.level}
+                  onChange={(e) => setEditingPersona({ ...editingPersona, level: parseInt(e.target.value) as NivelJerarquico })}
+                  className={selectClass}>
+                  <option value={1}>Nivel 1 (Dirección/Jefatura Principal)</option>
+                  <option value={2}>Nivel 2 (Supervisión/Coordinación)</option>
+                  <option value={3}>Nivel 3 (Especialista/Ingeniero/Técnico)</option>
+                  <option value={4}>Nivel 4 (Operador/Asistente)</option>
+                </select>
+              )}
+            </Field>
+            <Field label="Zona">
+              {(id) => (
+                <select id={id} value={editingPersona.zona || 'Centro'}
+                  onChange={(e) => setEditingPersona({ ...editingPersona, zona: e.target.value as any })}
+                  className={selectClass}>
+                  <option value="Norte">Norte</option>
+                  <option value="Centro">Centro</option>
+                  <option value="Sur">Sur</option>
+                  <option value="Todas">Todas / Transversal</option>
+                </select>
+              )}
+            </Field>
+            <Field label="Jefatura directa (nombre)">
+              {(id) => (
+                <input id={id} type="text" value={editingPersona.jefaturaDirecta || ''}
+                  onChange={(e) => setEditingPersona({ ...editingPersona, jefaturaDirecta: e.target.value })}
+                  className={inputClass} />
+              )}
+            </Field>
+            <Field label="Vehículo asignado (patente)">
+              {(id) => (
+                <input id={id} type="text" placeholder="Ej. KTSW99" value={editingPersona.vehiculo || ''}
+                  onChange={(e) => setEditingPersona({ ...editingPersona, vehiculo: e.target.value })}
+                  className={`${inputClass} font-mono`} />
+              )}
+            </Field>
+            <Field label="Correo">
+              {(id) => (
+                <input id={id} type="email" value={editingPersona.email || ''}
+                  onChange={(e) => setEditingPersona({ ...editingPersona, email: e.target.value })}
+                  className={inputClass} />
+              )}
+            </Field>
+            <Field label="Teléfono">
+              {(id) => (
+                <input id={id} type="text" value={editingPersona.phone || ''}
+                  onChange={(e) => setEditingPersona({ ...editingPersona, phone: e.target.value })}
+                  className={inputClass} />
+              )}
+            </Field>
           </div>
-        </div>
+
+          <div className="flex justify-end gap-2 pt-4 border-t border-line">
+            <Button variant="secondary" onClick={() => setEditingPersona(null)}>Cancelar</Button>
+            <Button variant="primary" icon={<Save />} onClick={handleSaveEdit}>Guardar cambios</Button>
+          </div>
+        </Dialogo>
       )}
 
-      {/* MODAL REGISTRAR NUEVO COLABORADOR */}
+      {/* REGISTRAR COLABORADOR */}
       {isAdding && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4">
-          <div className="bg-slate-900 border border-slate-700 rounded-2xl p-6 w-full max-w-lg shadow-2xl relative space-y-4">
-            <h3 className="text-sm font-bold text-white flex items-center gap-2 border-b border-slate-800 pb-3">
-              <Plus className="h-4 w-4 text-emerald-400" /> Registrar Colaborador O&M
-            </h3>
-
-            <div className="space-y-3 text-xs font-mono">
-              <div>
-                <label className="text-[10px] text-slate-400 uppercase">Nombre Completo *</label>
-                <input
-                  type="text"
-                  placeholder="Ej. Pedro Morales"
-                  value={newPersona.name}
+        <Dialogo titulo="Registrar colaborador" onClose={() => setIsAdding(false)}>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <Field label="Nombre completo (obligatorio)" span="full">
+              {(id) => (
+                <input id={id} type="text" placeholder="Ej. Pedro Morales" value={newPersona.name}
                   onChange={(e) => setNewPersona({ ...newPersona, name: e.target.value })}
-                  className="w-full bg-slate-950 border border-slate-800 rounded-lg p-2.5 text-white focus:border-emerald-500 outline-none"
-                />
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="text-[10px] text-slate-400 uppercase">Rol / Cargo *</label>
-                  <input
-                    type="text"
-                    placeholder="Ej. Técnico O&M"
-                    value={newPersona.role}
-                    onChange={(e) => setNewPersona({ ...newPersona, role: e.target.value })}
-                    className="w-full bg-slate-950 border border-slate-800 rounded-lg p-2.5 text-white focus:border-emerald-500 outline-none"
-                  />
-                </div>
-
-                <div>
-                  <label className="text-[10px] text-slate-400 uppercase">Área Operativa</label>
-                  <select
-                    value={newPersona.area}
-                    onChange={(e) => setNewPersona({ ...newPersona, area: e.target.value as AreaOM })}
-                    className="w-full bg-slate-950 border border-slate-800 rounded-lg p-2.5 text-white focus:border-emerald-500 outline-none"
-                  >
-                    {AREAS_LIST.map((a) => (
-                      <option key={a} value={a}>{a}</option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="text-[10px] text-slate-400 uppercase">Nivel Jerárquico</label>
-                  <select
-                    value={newPersona.level}
-                    onChange={(e) => setNewPersona({ ...newPersona, level: parseInt(e.target.value) as NivelJerarquico })}
-                    className="w-full bg-slate-950 border border-slate-800 rounded-lg p-2.5 text-white focus:border-emerald-500 outline-none"
-                  >
-                    <option value={1}>Nivel 1 (Dirección/Jefatura)</option>
-                    <option value={2}>Nivel 2 (Supervisión/Coord)</option>
-                    <option value={3}>Nivel 3 (Especialista/Técnico)</option>
-                    <option value={4}>Nivel 4 (Operador/Asistente)</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label className="text-[10px] text-slate-400 uppercase">Zona Geográfica</label>
-                  <select
-                    value={newPersona.zona || 'Centro'}
-                    onChange={(e) => setNewPersona({ ...newPersona, zona: e.target.value as any })}
-                    className="w-full bg-slate-950 border border-slate-800 rounded-lg p-2.5 text-white focus:border-emerald-500 outline-none"
-                  >
-                    <option value="Norte">Norte</option>
-                    <option value="Centro">Centro</option>
-                    <option value="Sur">Sur</option>
-                    <option value="Todas">Todas</option>
-                  </select>
-                </div>
-              </div>
-
-              <div>
-                <label className="text-[10px] text-slate-400 uppercase">Jefatura Directa (Nombre)</label>
-                <input
-                  type="text"
-                  placeholder="Ej. Raynier Quintero"
-                  value={newPersona.jefaturaDirecta || ''}
+                  className={inputClass} />
+              )}
+            </Field>
+            <Field label="Rol o cargo (obligatorio)">
+              {(id) => (
+                <input id={id} type="text" placeholder="Ej. Técnico O&M" value={newPersona.role}
+                  onChange={(e) => setNewPersona({ ...newPersona, role: e.target.value })}
+                  className={inputClass} />
+              )}
+            </Field>
+            <Field label="Área operativa">
+              {(id) => (
+                <select id={id} value={newPersona.area}
+                  onChange={(e) => setNewPersona({ ...newPersona, area: e.target.value as AreaOM })}
+                  className={selectClass}>
+                  {AREAS_LIST.map((a) => (
+                    <option key={a} value={a}>{a}</option>
+                  ))}
+                </select>
+              )}
+            </Field>
+            <Field label="Nivel jerárquico">
+              {(id) => (
+                <select id={id} value={newPersona.level}
+                  onChange={(e) => setNewPersona({ ...newPersona, level: parseInt(e.target.value) as NivelJerarquico })}
+                  className={selectClass}>
+                  <option value={1}>Nivel 1 (Dirección/Jefatura)</option>
+                  <option value={2}>Nivel 2 (Supervisión/Coord)</option>
+                  <option value={3}>Nivel 3 (Especialista/Técnico)</option>
+                  <option value={4}>Nivel 4 (Operador/Asistente)</option>
+                </select>
+              )}
+            </Field>
+            <Field label="Zona">
+              {(id) => (
+                <select id={id} value={newPersona.zona || 'Centro'}
+                  onChange={(e) => setNewPersona({ ...newPersona, zona: e.target.value as any })}
+                  className={selectClass}>
+                  <option value="Norte">Norte</option>
+                  <option value="Centro">Centro</option>
+                  <option value="Sur">Sur</option>
+                  <option value="Todas">Todas</option>
+                </select>
+              )}
+            </Field>
+            <Field label="Jefatura directa (nombre)" span="full">
+              {(id) => (
+                <input id={id} type="text" placeholder="Ej. Raynier Quintero" value={newPersona.jefaturaDirecta || ''}
                   onChange={(e) => setNewPersona({ ...newPersona, jefaturaDirecta: e.target.value })}
-                  className="w-full bg-slate-950 border border-slate-800 rounded-lg p-2.5 text-white focus:border-emerald-500 outline-none"
-                />
-              </div>
-            </div>
-
-            <div className="flex justify-end gap-2 pt-4 border-t border-slate-800">
-              <button
-                onClick={() => setIsAdding(false)}
-                className="px-4 py-2 rounded-lg border border-slate-800 hover:bg-slate-800 text-xs font-mono text-slate-400"
-              >
-                Cancelar
-              </button>
-              <button
-                onClick={handleSaveAdd}
-                className="px-4 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs font-mono flex items-center gap-1.5"
-              >
-                <Plus className="h-4 w-4" /> Registrar Colaborador
-              </button>
-            </div>
+                  className={inputClass} />
+              )}
+            </Field>
           </div>
-        </div>
+
+          <div className="flex justify-end gap-2 pt-4 border-t border-line">
+            <Button variant="secondary" onClick={() => setIsAdding(false)}>Cancelar</Button>
+            <Button variant="primary" icon={<Plus />} onClick={handleSaveAdd}>Registrar colaborador</Button>
+          </div>
+        </Dialogo>
       )}
 
-      {/* MODAL DE VALIDACIÓN ESTRUCTURAL */}
+      {/* VALIDACIÓN DE LA ESTRUCTURA */}
       {showValidationModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4">
-          <div className="bg-slate-900 border border-slate-700 rounded-2xl p-6 w-full max-w-xl shadow-2xl relative space-y-4 font-mono text-xs">
-            <button
-              onClick={() => setShowValidationModal(false)}
-              className="absolute top-4 right-4 text-slate-400 hover:text-white p-1 rounded-lg bg-slate-950 border border-slate-800"
-            >
-              <X className="h-4 w-4" />
-            </button>
-
-            <h3 className="text-sm font-bold text-white flex items-center gap-2 border-b border-slate-800 pb-3">
-              <FileCheck2 className="h-4 w-4 text-emerald-400" />
-              Informe de Auditoría y Validación de Estructura Organizacional
-            </h3>
-
-            <div className="space-y-3 max-h-[400px] overflow-y-auto pr-1">
-              <div className={`p-3 rounded-xl border ${
-                validationResult.report.isValid
-                  ? 'bg-emerald-950/40 border-emerald-800 text-emerald-300'
-                  : 'bg-amber-950/40 border-amber-800 text-amber-300'
-              }`}>
-                <div className="font-bold flex items-center gap-2 text-sm">
-                  {validationResult.report.isValid ? (
-                    <CheckCircle2 className="h-4 w-4 text-emerald-400" />
-                  ) : (
-                    <AlertTriangle className="h-4 w-4 text-amber-400" />
-                  )}
-                  Estado: {validationResult.report.isValid ? 'Estructura Íntegra y Verificada' : 'Advertencias Estructurales'}
-                </div>
-                <p className="text-[11px] opacity-80 mt-1">
-                  Verificación de 10 puntos de control: IDs únicos, referencias de jefatura, niveles, áreas operativas y asignación de plantas.
-                </p>
-              </div>
-
-              <div className="bg-slate-950 p-3 rounded-xl border border-slate-800 space-y-2 text-[11px]">
-                <div className="flex justify-between border-b border-slate-900 pb-1">
-                  <span className="text-slate-400">Total Colaboradores Auditaos:</span>
-                  <span className="text-white font-bold">{personnel.length}</span>
-                </div>
-                <div className="flex justify-between border-b border-slate-900 pb-1">
-                  <span className="text-slate-400">Nodos Raíz (Nivel 1 / Gerencia):</span>
-                  <span className="text-emerald-400 font-bold">{validationResult.report.rootNodesCount}</span>
-                </div>
-                <div className="flex justify-between border-b border-slate-900 pb-1">
-                  <span className="text-slate-400">IDs Duplicados:</span>
-                  <span className={validationResult.report.duplicateIds.length === 0 ? 'text-emerald-400' : 'text-rose-400 font-bold'}>
-                    {validationResult.report.duplicateIds.length}
-                  </span>
-                </div>
-                <div className="flex justify-between border-b border-slate-900 pb-1">
-                  <span className="text-slate-400">Referencias a Jefaturas Inexistentes:</span>
-                  <span className={validationResult.report.invalidSuperiorRefs.length === 0 ? 'text-emerald-400' : 'text-amber-400 font-bold'}>
-                    {validationResult.report.invalidSuperiorRefs.length}
-                  </span>
-                </div>
-                <div className="flex justify-between border-b border-slate-900 pb-1">
-                  <span className="text-slate-400">Bucles Circulares Detectados:</span>
-                  <span className={validationResult.report.circularRefs.length === 0 ? 'text-emerald-400' : 'text-rose-400 font-bold'}>
-                    {validationResult.report.circularRefs.length}
-                  </span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-slate-400">Plantas Asignadas Sin Coincidencia en Matriz:</span>
-                  <span className={validationResult.report.unmatchedPlants.length === 0 ? 'text-emerald-400' : 'text-amber-400'}>
-                    {validationResult.report.unmatchedPlants.length}
-                  </span>
-                </div>
-              </div>
-            </div>
-
-            <div className="flex justify-end pt-3 border-t border-slate-800">
-              <button
-                onClick={() => setShowValidationModal(false)}
-                className="px-4 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-white font-mono text-xs"
-              >
-                Entendido
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* CONFIRMACIÓN DE RESET */}
-      {showResetConfirm && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4">
-          <div className="bg-slate-900 border border-slate-700 rounded-2xl p-6 w-full max-w-md shadow-2xl space-y-4">
-            <div className="flex items-center gap-3 text-amber-400">
-              <AlertTriangle className="h-6 w-6" />
-              <h3 className="text-sm font-bold font-mono text-white">¿Restablecer Base de Datos Organigrama?</h3>
-            </div>
-            <p className="text-xs text-slate-300 leading-relaxed">
-              Esta acción restaurará la base de datos canónica predeterminada de 76 colaboradores, 9 áreas y 4 niveles en el almacenamiento local.
+        <Dialogo titulo="Validación de la estructura organizacional" onClose={() => setShowValidationModal(false)} ancho="max-w-xl">
+          <div className={`p-4 rounded-[var(--radius-control)] border ${
+            validationResult.report.isValid ? 'bg-ok/10 border-ok/30' : 'bg-warn/10 border-warn/30'
+          }`}>
+            <p className={`font-semibold flex items-center gap-2 text-sm ${validationResult.report.isValid ? 'text-ok' : 'text-warn'}`}>
+              {validationResult.report.isValid ? (
+                <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
+              ) : (
+                <AlertTriangle className="h-4 w-4" aria-hidden="true" />
+              )}
+              {validationResult.report.isValid ? 'Estructura completa y verificada' : 'La estructura tiene advertencias'}
             </p>
-            <div className="flex justify-end gap-2 pt-3 border-t border-slate-800">
-              <button
-                onClick={() => setShowResetConfirm(false)}
-                className="px-4 py-2 rounded-lg border border-slate-800 hover:bg-slate-800 text-xs font-mono text-slate-400"
-              >
-                Cancelar
-              </button>
-              <button
-                onClick={handleResetToDefault}
-                className="px-4 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs font-mono"
-              >
-                Sí, Restablecer (76 Colaboradores)
-              </button>
-            </div>
+            <p className="text-sm text-ink-muted mt-1">
+              Se revisan 10 puntos de control: IDs únicos, referencias de jefatura, niveles, áreas operativas y asignación de plantas.
+            </p>
           </div>
-        </div>
+
+          <dl className="divide-y divide-line rounded-[var(--radius-control)] border border-line text-sm">
+            {[
+              { label: 'Colaboradores revisados', valor: personnel.length, tono: 'text-ink' },
+              { label: 'Nodos raíz (nivel 1 / gerencia)', valor: validationResult.report.rootNodesCount, tono: 'text-ink' },
+              { label: 'IDs duplicados', valor: validationResult.report.duplicateIds.length, tono: validationResult.report.duplicateIds.length === 0 ? 'text-ok' : 'text-danger font-semibold' },
+              { label: 'Referencias a jefaturas inexistentes', valor: validationResult.report.invalidSuperiorRefs.length, tono: validationResult.report.invalidSuperiorRefs.length === 0 ? 'text-ok' : 'text-warn font-semibold' },
+              { label: 'Bucles circulares detectados', valor: validationResult.report.circularRefs.length, tono: validationResult.report.circularRefs.length === 0 ? 'text-ok' : 'text-danger font-semibold' },
+              { label: 'Plantas asignadas sin coincidencia en la matriz', valor: validationResult.report.unmatchedPlants.length, tono: validationResult.report.unmatchedPlants.length === 0 ? 'text-ok' : 'text-warn' },
+            ].map((fila) => (
+              <div key={fila.label} className="flex justify-between gap-3 px-4 py-2.5">
+                <dt className="text-ink-muted">{fila.label}</dt>
+                <dd className={`tabular-nums ${fila.tono}`}>{fila.valor}</dd>
+              </div>
+            ))}
+          </dl>
+
+          <div className="flex justify-end pt-4 border-t border-line">
+            <Button variant="secondary" onClick={() => setShowValidationModal(false)}>Entendido</Button>
+          </div>
+        </Dialogo>
       )}
+
+      {/* CONFIRMACIÓN DE RESTABLECER */}
+      {showResetConfirm && (
+        <Dialogo titulo="¿Restablecer el organigrama?" onClose={() => setShowResetConfirm(false)} ancho="max-w-md">
+          <p className="text-sm text-ink-muted leading-relaxed flex gap-2">
+            <AlertTriangle className="h-5 w-5 text-warn shrink-0" aria-hidden="true" />
+            Se restaurará la base inicial de 76 colaboradores, 9 áreas y 4 niveles en este equipo. Los cambios hechos aquí se perderán.
+          </p>
+          <div className="flex justify-end gap-2 pt-4 border-t border-line">
+            <Button variant="secondary" onClick={() => setShowResetConfirm(false)}>Cancelar</Button>
+            <Button variant="danger" icon={<RefreshCw />} onClick={handleResetToDefault}>Sí, restablecer</Button>
+          </div>
+        </Dialogo>
+      )}
+    </div>
+  );
+}
+
+/** Ventana modal sencilla con tokens de color, título y botón de cierre. */
+function Dialogo({
+  titulo,
+  onClose,
+  ancho = 'max-w-lg',
+  children,
+}: {
+  titulo: string;
+  onClose: () => void;
+  ancho?: string;
+  children: React.ReactNode;
+}) {
+  const tituloId = React.useId();
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4" onClick={onClose}>
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={tituloId}
+        onClick={(e) => e.stopPropagation()}
+        className={`bg-surface border border-line rounded-[var(--radius-card)] p-6 w-full ${ancho} max-h-[90vh] overflow-y-auto shadow-2xl space-y-5`}
+      >
+        <div className="flex items-start justify-between gap-3">
+          <h2 id={tituloId} className="font-display text-lg font-semibold text-ink">{titulo}</h2>
+          <Button variant="ghost" size="sm" aria-label="Cerrar" onClick={onClose} icon={<X />} />
+        </div>
+        {children}
+      </div>
     </div>
   );
 }

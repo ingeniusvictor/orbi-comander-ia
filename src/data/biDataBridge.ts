@@ -9,6 +9,8 @@
 
 import { OT, Planta } from '../types';
 import { PlantRecordScope, getPlantRecordScope } from './plantIdentityMap';
+import { localIsoDate } from '../domain/cmms';
+import { esCancelada, esCompletada, esEjecutada, esPausada } from '../domain/otStateMachine';
 
 /**
  * Clean, read-only analytical record normalized for the BI Center,
@@ -89,7 +91,8 @@ export function getBIWorkOrderRecords(ots: OT[], plantas: Planta[]): BIWorkOrder
     }
 
     const stateMapped = ot.estado;
-    const isAbierta = stateMapped !== 'Cerrada' && stateMapped !== 'Finalizada' && stateMapped !== 'Cancelada';
+    // Con trabajo pendiente en terreno: ni terminada, ni completada, ni cancelada
+    const isAbierta = !esEjecutada(stateMapped) && !esCancelada(stateMapped);
     
     // Calculate MW affected based on status
     let mwAfectado = 0;
@@ -104,8 +107,8 @@ export function getBIWorkOrderRecords(ots: OT[], plantas: Planta[]): BIWorkOrder
       }
     }
     
-    const isBlocked = ot.estado === 'Bloqueada' || !!ot.bloqueada;
-    const isOverdue = !!(isAbierta && ot.fechaLimite && new Date(ot.fechaLimite) < new Date('2026-07-06'));
+    const isBlocked = esPausada(ot.estado) || !!ot.bloqueada;
+    const isOverdue = !!(isAbierta && ot.fechaLimite && ot.fechaLimite < localIsoDate());
 
     const scope = getPlantRecordScope({
       plantaId: ot.plantaId,
@@ -125,14 +128,14 @@ export function getBIWorkOrderRecords(ots: OT[], plantas: Planta[]): BIWorkOrder
       tecnico: ot.responsable || 'Sin asignar',
       supervisor: ot.supervisor || 'Alejandro Rojas',
       fechaProgramada: ot.fechaInicio || '',
-      fechaCierre: stateMapped === 'Cerrada' || stateMapped === 'Finalizada' ? ot.fechaLimite || '2026-07-05' : '',
+      fechaCierre: esEjecutada(stateMapped) ? ot.fechaCierre || ot.fechaLimite || '2026-07-05' : '',
       hhPlanificadas: ot.hhEstimadas || 4,
       hhRegistradas: ot.hhReales || 0,
-      hhValidadas: stateMapped === 'Cerrada' ? ot.hhReales : 0,
+      hhValidadas: esCompletada(stateMapped) ? ot.hhReales : 0,
       hold: isBlocked,
-      bloqueoLogistico: ot.estado === 'En espera de repuesto' || !!(ot.repuestos && ot.repuestos.length > 0 && ot.estado === 'Bloqueada'),
+      bloqueoLogistico: ot.estado === 'En espera de repuesto' || ot.motivoEsperaCodigo === 'REPUESTO' || !!(ot.repuestos && ot.repuestos.length > 0 && esPausada(ot.estado)),
       ptwRequerido: (ot.tipo as string) === 'LOTO/HSE' || ot.tipo === 'HSE' || ot.prioridad === 'Crítica',
-      ptwEstado: ((ot.tipo as string) === 'LOTO/HSE' || ot.tipo === 'HSE' || ot.prioridad === 'Crítica') ? (stateMapped === 'Cerrada' ? 'Aprobado' : 'Pendiente') : 'No Aplica',
+      ptwEstado: ((ot.tipo as string) === 'LOTO/HSE' || ot.tipo === 'HSE' || ot.prioridad === 'Crítica') ? (esCompletada(stateMapped) ? 'Aprobado' : 'Pendiente') : 'No Aplica',
       reprogramaciones: 0,
       avance: ot.avance || 0,
       origenDato: 'OTCenter',
@@ -169,7 +172,7 @@ export function getBIWorkOrderRecords(ots: OT[], plantas: Planta[]): BIWorkOrder
       zona: i % 3 === 0 ? 'Norte' : i % 3 === 1 ? 'Centro' : 'Sur',
       planta: i % 2 === 0 ? 'ICAFAL Atacama Benchmark' : 'ICAFAL Santiago Benchmark',
       tipoWO: tipoStr,
-      estado: 'Cerrada',
+      estado: 'Completada',
       descripcion: isMC ? 'Reemplazo fusible de potencia inversores' : 'Limpieza de paneles y termografía anual',
       tecnico: i % 2 === 0 ? 'Víctor León' : 'Eduardo Carvallo',
       supervisor: 'Alejandro Rojas',
@@ -215,7 +218,7 @@ export function getBIWorkOrderRecords(ots: OT[], plantas: Planta[]): BIWorkOrder
       zona: i % 3 === 0 ? 'Norte' : i % 3 === 1 ? 'Centro' : 'Sur',
       planta: i % 2 === 0 ? 'BIWO Atacama Benchmark' : 'BIWO Maule Benchmark',
       tipoWO: tipoStr,
-      estado: isAtrasada ? 'En ejecución' : 'Cerrada',
+      estado: isAtrasada ? 'En progreso' : 'Completada',
       descripcion: isMC ? 'Ajuste de torque tracker solar' : 'Mantenimiento preventivo inversores',
       tecnico: i % 3 === 0 ? 'Víctor León' : i % 3 === 1 ? 'Eduardo Carvallo' : 'Daniel Godoy',
       supervisor: 'Mauricio Valdés',
@@ -263,7 +266,7 @@ export function getBIWorkOrderRecords(ots: OT[], plantas: Planta[]): BIWorkOrder
       zona: i % 2 === 0 ? 'Centro' : 'Sur',
       planta: plantaNombre,
       tipoWO: tipoStr,
-      estado: isAtrasada ? 'En ruta' : 'Cerrada',
+      estado: isAtrasada ? 'En progreso' : 'Completada',
       descripcion: isMC ? 'Reparación de cableado DC e inversor central' : 'Limpieza de módulos fotovoltaicos',
       tecnico: i % 4 === 0 ? 'Víctor León' : i % 4 === 1 ? 'Eduardo Carvallo' : i % 4 === 2 ? 'Daniel Godoy' : 'Cristián Barraza',
       supervisor: 'Francisco Jara',
@@ -305,8 +308,8 @@ export function getBIWorkOrderRecords(ots: OT[], plantas: Planta[]): BIWorkOrder
     const tipoStr = isMC ? 'Correctiva' : 'Preventiva';
     const prioStr = isHold ? 'Crítica' : 'Media';
     
-    let state = 'Cerrada';
-    if (isHold) state = 'Bloqueada';
+    let state = 'Completada';
+    if (isHold) state = 'Pausada';
     else if (isScheduled) state = 'Programada';
 
     benchmarkRecords.push({
@@ -321,18 +324,18 @@ export function getBIWorkOrderRecords(ots: OT[], plantas: Planta[]): BIWorkOrder
       tecnico: 'Cristián Barraza',
       supervisor: 'Alejandro Rojas',
       fechaProgramada: `2026-07-${1 + (i % 10)}`,
-      fechaCierre: state === 'Cerrada' ? `2026-07-${2 + (i % 10)}` : '',
+      fechaCierre: state === 'Completada' ? `2026-07-${2 + (i % 10)}` : '',
       hhPlanificadas: 10,
-      hhRegistradas: state === 'Cerrada' ? 10 : 0,
-      hhValidadas: state === 'Cerrada' ? 10 : 0,
+      hhRegistradas: state === 'Completada' ? 10 : 0,
+      hhValidadas: state === 'Completada' ? 10 : 0,
       hold: isHold,
       bloqueoLogistico: isHold,
       ptwRequerido: isMC,
-      ptwEstado: state === 'Cerrada' ? 'Aprobado' : 'No Aplica',
+      ptwEstado: state === 'Completada' ? 'Aprobado' : 'No Aplica',
       reprogramaciones: isHold ? 1 : 0,
-      avance: state === 'Cerrada' ? 100 : state === 'Bloqueada' ? 40 : 0,
+      avance: state === 'Completada' ? 100 : state === 'Pausada' ? 40 : 0,
       origenDato: 'Workspace',
-      confiabilidadHH: state === 'Cerrada' ? 'Alta confianza' : 'Media confianza',
+      confiabilidadHH: state === 'Completada' ? 'Alta confianza' : 'Media confianza',
       fuente: 'PowerBI Benchmark',
       recordScope: 'BENCHMARK_EXTERNAL',
 
@@ -343,9 +346,9 @@ export function getBIWorkOrderRecords(ots: OT[], plantas: Planta[]): BIWorkOrder
       isBlocked: isHold,
       tipo: tipoStr,
       fechaInicio: `2026-07-${1 + (i % 10)}`,
-      fechaLimite: state === 'Cerrada' ? `2026-07-${2 + (i % 10)}` : '',
+      fechaLimite: state === 'Completada' ? `2026-07-${2 + (i % 10)}` : '',
       hhEstimadas: 10,
-      hhReales: state === 'Cerrada' ? 10 : 0
+      hhReales: state === 'Completada' ? 10 : 0
     });
   }
 
@@ -361,7 +364,7 @@ export function getBIWorkOrderRecords(ots: OT[], plantas: Planta[]): BIWorkOrder
         zona: cliIdx % 2 === 0 ? 'Centro' : 'Norte',
         planta: `${cli} Benchmark Solar Park`,
         tipoWO: tipoStr,
-        estado: 'Cerrada',
+        estado: 'Completada',
         descripcion: 'Inspección de inversores y cajas de conexión',
         tecnico: 'Eduardo Carvallo',
         supervisor: 'Mauricio Valdés',
