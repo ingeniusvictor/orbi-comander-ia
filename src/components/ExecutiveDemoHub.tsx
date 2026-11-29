@@ -4,6 +4,7 @@
  */
 
 import React, { useState, useEffect } from 'react';
+import { confirmar } from './Dialogo';
 import {
   Cpu,
   Play,
@@ -129,8 +130,8 @@ Las carpetas de SharePoint son una simulación: todavía no se sube nada a Share
     setTimeout(() => setCopiedSummary(false), 2000);
   };
 
-  const handleResetData = () => {
-    if (window.confirm('¿Reiniciar los datos de demostración?\n\nSolo restaura los datos de ejemplo guardados en este equipo. No lo uses con datos reales del piloto.')) {
+  const handleResetData = async () => {
+    if (await confirmar({ titulo: '¿Reiniciar los datos de este equipo?', mensaje: 'Se borra la copia guardada en este navegador. No lo uses con datos reales del piloto.', accion: 'Reiniciar', peligro: true })) {
       if (onAddAuditLog) {
         onAddAuditLog(
           'Restablecimiento completo de base de datos mock desde Demo Hub',

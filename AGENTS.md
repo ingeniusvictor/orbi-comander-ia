@@ -578,7 +578,7 @@ Before approving any subsequent build or turn, verify the following 12 test path
 - **Programación:** `ProgramacionPanel.tsx` (Mes/Semana/Día/Lista con fechas reales; sin técnico ni supervisor por defecto). **Indicadores:** `InsightCenter.tsx` (vencidas contra la fecha de hoy; sin reporte inventado si no hay IA). **Vista Terreno** dividida en `src/components/terreno/`.
 - **Capturas:** `npm run capturas` (compila) o `npm run capturas:dev` (`CAPTURAS_PORT`, `CAPTURAS_DIR`, `CAPTURAS_TEMA=oscuro`); recorrido completo en `tests/capturas/pantallas.spec.ts`. Copias reducidas en el repositorio: `docs/auditoria-ux/r2/` (antes, claro, oscuro); las carpetas `r2-*` de trabajo no se suben.
 - **Calidad y seguridad (QA):** reglas de PTW por rol en el servidor (`validarEscrituraPtw`), técnico sin lectura de personal/planificación/flota/planes, bloqueo solo lo levanta supervisión, cuotas de fotos, límites en numeración PT y auditoría, CSP y HSTS en producción, portal mal configurado no emite números locales, alarmas por planta con aviso, cola sin señal que rebasa versiones (`rebasarSiguientes`) y no pierde fotos. Pruebas: `tests/qa-*.test.ts`, `tests/sincronizacion.test.ts`, `tests/seguridad.test.ts`.
-- **Pendiente:** clientes con acceso solo a sus OTs (`LECTURA_CLIENTE`), conflictos de inventario por lista completa, aviso al cerrar sesión con cambios pendientes, "Carga de técnicos" con estilo antiguo, diálogos con `confirm()`/`window.prompt` (Organigrama, Flota, motivo de espera en Programación). (Datos demo que se escribían solos: resuelto en 17K.)
+- **Pendiente:** clientes con acceso solo a sus OTs (`LECTURA_CLIENTE`), conflictos de inventario por lista completa, aviso al cerrar sesión con cambios pendientes. (Resueltos: datos demo que se escribían solos en 17K; diálogos nativos y "Carga de técnicos" en 17L.)
 - **Regla para agentes:** pantallas nuevas con `PageHeader` + componentes de `ui/` y tokens; revisar en ambos temas con `capturas:dev` antes de terminar.
 
 ### MÓDULO 17G — FLUJO REAL DE OTs (HECHO)
@@ -642,6 +642,12 @@ Before approving any subsequent build or turn, verify the following 12 test path
 - El pie anticipa el estado con `estadoInicial` ("Nace «Asignada»… / «Por asignar»… / «Por aprobar»…"); el servidor sigue decidiéndolo. Se quitó "Guardar como borrador". El supervisor parte en una de sus plantas.
 - Prueba: paso 16 de `tests/e2e/piloto.spec.ts`.
 - **Sin datos inventados al abrir módulos:** `SharePointRouter` ya no agrega las 4 OTs de Cantillana ni "regulariza" con firmas y fotos inventadas (el AST/PT/LOTO se registra en la OT); el respaldo queda a nombre de la persona con sesión. Los cargadores de `src/data/db.ts` y `checkAndMigrateSchema` parten con listas vacías (HSE, planificación, flota, personas, repuestos, herramientas, auditoría, escalamientos, PTW, inventario y movimientos); solo el organigrama y el catastro de plantas conservan su base. Sin nombres por defecto ("Felipe Soto").
+
+### MÓDULO 17L — DIÁLOGOS PROPIOS Y CARGA DE TÉCNICOS (HECHO)
+- `src/components/Dialogo.tsx`: `confirmar()`, `pedirTexto()` y `elegirOpcion()` devuelven promesas y se dibujan con los tokens (montado en `src/main.tsx` como `DialogoHost`). Reemplazan todos los `confirm()`/`prompt()` del navegador (cerrar sesión con cambios pendientes, recargar datos, reinicios de demo, Organigrama, PTW, Flota y el motivo de pausa en Programación). En acciones peligrosas el foco parte en "Cancelar".
+- "Carga de técnicos" (`ResourcePlanner.tsx`, pestaña de OT Center → Programación) reescrita: semana real navegable, HH estimadas por persona y día (técnicos e ingenieros con cuenta primero), estado de carga (límites 12 h/día y 45 h/semana), ruta del día y conflictos (sobrecarga, misma hora, crítica sin técnico, vencida sin fecha, permiso sin responsable). Sin fecha fija, cuadrillas ni sugerencias simuladas. Cálculo en `src/domain/cargaTecnicos.ts` (`tests/cargaTecnicos.test.ts`).
+- Prueba de pantalla: paso 17 de `tests/e2e/piloto.spec.ts`.
+- **Regla para agentes:** no usar `confirm()`, `prompt()` ni `alert()`; usar `confirmar`/`pedirTexto`/`elegirOpcion` y `notify`.
 
 ## 6. DEVELOPMENT RULES (FOR ALL AGENTS)
 

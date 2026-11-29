@@ -4,6 +4,7 @@
  */
 
 import React, { useState, useEffect } from 'react';
+import { confirmar, pedirTexto } from './Dialogo';
 import { notify } from './Toaster';
 import Button, { buttonClass } from './ui/Button';
 import { Badge, type Tono } from './ui/StatusBadge';
@@ -309,8 +310,8 @@ export default function PTWCenter({
   };
 
   // Eliminar permiso
-  const handleDeletePtw = (ptwId: string) => {
-    if (confirm(`¿Está seguro de eliminar el permiso ${ptwId}?`)) {
+  const handleDeletePtw = async (ptwId: string) => {
+    if (await confirmar({ titulo: `¿Eliminar el permiso ${ptwId}?`, mensaje: 'No se puede deshacer.', accion: 'Eliminar', peligro: true })) {
       const updated = ptws.filter(p => p.id !== ptwId);
       onUpdatePtws(updated);
       onAddAuditLog('Eliminación Permiso', 'PTW Center', undefined, undefined, `Se eliminó el permiso ${ptwId}`, 'Alta');
@@ -487,8 +488,8 @@ export default function PTWCenter({
     setSelectedPtw(updated.find(p => p.id === ptw.id) || null);
   };
 
-  const handleRejectPtw = (ptw: PTW) => {
-    const reason = prompt('Por favor ingrese el motivo de la devolución o rechazo:');
+  const handleRejectPtw = async (ptw: PTW) => {
+    const reason = await pedirTexto({ titulo: `Devolver el permiso ${ptw.id}`, etiqueta: 'Motivo de la devolución', minimo: 5, largo: true, accion: 'Devolver' });
     if (reason === null) return; // Cancelado
 
     const updated = ptws.map(p => {

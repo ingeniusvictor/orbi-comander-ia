@@ -3,6 +3,7 @@ import {createRoot} from 'react-dom/client';
 import App from './App.tsx';
 import ErrorBoundary from './components/ErrorBoundary';
 import Toaster from './components/Toaster';
+import DialogoHost from './components/Dialogo';
 import { aplicarTemaGuardado } from './components/ui/ThemeToggle';
 import '@fontsource-variable/inter';
 import '@fontsource-variable/space-grotesk';
@@ -17,6 +18,7 @@ createRoot(document.getElementById('root')!).render(
     <ErrorBoundary modulo="ORBI">
       <App />
       <Toaster />
+      <DialogoHost />
     </ErrorBoundary>
   </StrictMode>,
 );

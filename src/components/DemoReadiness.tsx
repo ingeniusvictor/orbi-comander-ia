@@ -4,6 +4,7 @@
  */
 
 import React, { useState, useEffect } from 'react';
+import { confirmar } from './Dialogo';
 import {
   CheckCircle,
   AlertTriangle,
@@ -323,8 +324,8 @@ Lo que aún es simulado:
     setTimeout(() => setCopiedSummary(false), 2000);
   };
 
-  const handleResetData = () => {
-    if (window.confirm('¿Reiniciar los datos de demostración? Se restauran los datos de ejemplo y se recarga la aplicación.')) {
+  const handleResetData = async () => {
+    if (await confirmar({ titulo: '¿Reiniciar los datos de este equipo?', mensaje: 'Se borra la copia guardada en este navegador y se recarga la aplicación.', accion: 'Reiniciar', peligro: true })) {
       if (onAddAuditLog) {
         onAddAuditLog('Restablecimiento completo de base de datos mock desde Release Center', 'Release Center', undefined, undefined, 'Acción ejecutada por Jefatura', 'Media');
       }

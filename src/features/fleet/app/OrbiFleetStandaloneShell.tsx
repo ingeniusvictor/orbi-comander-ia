@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from "react";
+import { confirmar } from '../../../components/Dialogo';
 import {
   Search,
   X,
@@ -214,8 +215,8 @@ export default function OrbiFleetStandaloneShell({ userRole: propUserRole }: { u
   };
 
   // Restore factory canonical master database
-  const handleResetToFactory = () => {
-    if (window.confirm("¿Restablecer la flota a las 28 camionetas originales? Se perderán los cambios hechos en este equipo.")) {
+  const handleResetToFactory = async () => {
+    if (await confirmar({ titulo: '¿Restablecer la flota?', mensaje: 'Vuelven las 28 camionetas originales y se pierden los cambios hechos en este equipo.', accion: 'Restablecer', peligro: true })) {
       localStorage.removeItem("orbi_fleet_standalone_vehicles");
       const masterList = loadFleetMasterVehicles();
       setVehicles(masterList);

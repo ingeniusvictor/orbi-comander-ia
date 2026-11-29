@@ -99,6 +99,7 @@ import {
 import { warmPreviews, replacePlaceholders } from './data/photoQueue';
 import { actualizarEquipo } from './data/equipoStore';
 import { esPersonalTerreno } from './data/rolesConfig';
+import { confirmar } from './components/Dialogo';
 
 // 17A UX P2: cada módulo se descarga cuando se abre (el técnico ya no baja los 22 módulos al entrar)
 const HomeEjecutivo = lazy(() => import('./components/HomeEjecutivo'));
@@ -416,7 +417,12 @@ export default function App() {
   }, [authState, isOffline]);
 
   const handleLogout = async () => {
-    if (pendingSync > 0 && !window.confirm(`Hay ${pendingSync} cambio(s) sin sincronizar. Si cierras sesión ahora quedarán en este equipo hasta que vuelvas a entrar. ¿Cerrar sesión?`)) return;
+    if (pendingSync > 0 && !(await confirmar({
+      titulo: `Tienes ${pendingSync} cambio(s) sin enviar`,
+      mensaje: 'Si cierras sesión ahora, quedan guardados en este equipo y se envían cuando vuelvas a entrar aquí. En otro equipo no los verás.',
+      accion: 'Cerrar sesión igual',
+      peligro: true,
+    }))) return;
     try { await logout(); } catch { /* igual se cierra localmente */ }
     cacheSession(null);
     clearOTCache();
@@ -1031,8 +1037,12 @@ export default function App() {
                   <Button
                     variant="danger"
                     icon={<RefreshCw />}
-                    onClick={() => {
-                      if (!window.confirm('¿Borrar la copia local de este navegador y volver a descargar todo desde el servidor? Los datos del servidor no se modifican.')) return;
+                    onClick={async () => {
+                      if (!(await confirmar({
+                        titulo: '¿Recargar los datos desde el servidor?',
+                        mensaje: 'Se borra la copia de este navegador y se vuelve a descargar todo. Los datos del servidor no se modifican.',
+                        accion: 'Recargar',
+                      }))) return;
                       clearLocalMirrorAndReload();
                     }}
                   >

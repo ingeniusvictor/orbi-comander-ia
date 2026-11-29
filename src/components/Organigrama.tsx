@@ -4,6 +4,7 @@
  */
 
 import React, { useState, useMemo } from 'react';
+import { confirmar } from './Dialogo';
 import { notify } from './Toaster';
 import {
   Users,
@@ -182,8 +183,9 @@ export default function Organigrama({
     });
   };
 
-  const handleDelete = (id: string) => {
-    if (!confirm('¿Está seguro de remover a este colaborador de la dotación O&M?')) return;
+  const handleDelete = async (id: string) => {
+    const nombre = personnel.find((n) => n.id === id)?.name ?? 'este colaborador';
+    if (!(await confirmar({ titulo: `¿Quitar a ${nombre} de la dotación O&M?`, accion: 'Quitar', peligro: true }))) return;
     const filtered = personnel.filter((n) => n.id !== id);
     updatePersonnelState(filtered);
     if (selectedPersona?.id === id) {

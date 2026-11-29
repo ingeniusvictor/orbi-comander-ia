@@ -466,3 +466,31 @@ test('16. Nueva OT en una sola pantalla: el supervisor la crea con técnico (Asi
   expect(despues.length).toBe(antes);
   await ctx.close();
 });
+
+test('17. diálogos propios: "Recargar datos desde el servidor" pide confirmación en ORBI (no en el navegador) y se puede cancelar', async ({ browser }) => {
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: 'es-CL' });
+  const jefe = await ctx.newPage();
+  let nativo = false;
+  jefe.on('dialog', d => { nativo = true; void d.dismiss(); });
+  await login(jefe, E2E_USERS.jefe);
+  await jefe.getByRole('button', { name: 'Configuración' }).click();
+  await jefe.getByRole('button', { name: 'Recargar datos desde el servidor' }).click();
+  const dialogo = jefe.getByRole('alertdialog', { name: '¿Recargar los datos desde el servidor?' });
+  await expect(dialogo).toBeVisible();
+  await shot(jefe, '17-dialogo-propio');
+  await jefe.keyboard.press('Escape');
+  await expect(dialogo).toBeHidden();
+  await expect(jefe.getByRole('button', { name: 'Recargar datos desde el servidor' })).toBeVisible();
+  expect(nativo).toBe(false);
+
+  // Carga de técnicos con fechas reales (sin cuadrillas ni sugerencias simuladas)
+  await jefe.getByRole('button', { name: 'ORBI OT Center' }).click();
+  await jefe.getByRole('tab', { name: 'Programación', exact: true }).click();
+  await jefe.getByRole('tab', { name: 'Carga de técnicos' }).click();
+  await expect(jefe.getByRole('heading', { name: 'Horas estimadas por día' })).toBeVisible();
+  await expect(jefe.getByText('Cuadrilla')).toHaveCount(0);
+  await shot(jefe, '17-carga-tecnicos');
+  await jefe.evaluate(() => document.documentElement.classList.add('tema-oscuro'));
+  await shot(jefe, '17-carga-tecnicos-oscuro');
+  await ctx.close();
+});

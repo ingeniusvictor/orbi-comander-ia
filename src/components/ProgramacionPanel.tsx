@@ -5,6 +5,7 @@
  */
 import React, { useMemo, useState } from 'react';
 import { notify } from './Toaster';
+import { elegirOpcion } from './Dialogo';
 import { CalendarCheck, ChevronLeft, ChevronRight, ExternalLink, FileText, Search, SlidersHorizontal, X } from 'lucide-react';
 import { Planta, OT, OTEstado, RoleType } from '../types';
 import { transitionOT, esFinal, esPausada } from '../domain/otStateMachine';
@@ -161,18 +162,6 @@ export default function ProgramacionPanel({
   // 17A: aplica cambios a una OT; si cambia el estado, pasa por la máquina de estados única.
   const withEstado = (o: OT, to: OTEstado | undefined, patch: Partial<OT>, comentario: string): OT | null => {
     if (!to || to === o.estado) return { ...o, ...patch };
-    // Fase 2 / 17G: pausar exige un motivo codificado
-    if (esPausada(to) && !implicitWaitCode(to) && !patch.motivoEsperaCodigo && !o.motivoEsperaCodigo) {
-      const codes = loadCodes().espera;
-      const answer = window.prompt(`Motivo de la pausa (escribe el código):\n${codes.map(c => `${c.codigo} — ${c.descripcion}`).join('\n')}`, 'OTRO');
-      const code = answer?.trim().toUpperCase();
-      if (!code) return null;
-      if (!codes.some(c => c.codigo === code)) {
-        notify(`Código de pausa desconocido: ${code}`);
-        return null;
-      }
-      patch = { ...patch, motivoEsperaCodigo: code };
-    }
     const result = transitionOT(o, to, { usuario: username, rol: userRole as RoleType, comentario, escalaciones: escalas }, patch);
     if (result.ok === false) {
       notify(result.error);
@@ -186,7 +175,21 @@ export default function ProgramacionPanel({
     setIsScheduling(true);
   };
 
-  const handleWorkspaceScheduleSave = (
+  /** 17G: pausar exige un motivo codificado; se pide en un diálogo propio (antes con window.prompt). */
+  const motivoDePausa = async (o: OT, to: OTEstado | undefined): Promise<string | undefined | null> => {
+    if (!to || to === o.estado || !esPausada(to) || implicitWaitCode(to) || o.motivoEsperaCodigo) return undefined;
+    const codes = loadCodes().espera;
+    return elegirOpcion({
+      titulo: `Pausar la OT ${o.codigo}`,
+      mensaje: 'Elige el motivo de la pausa. Queda en el historial de la OT.',
+      etiqueta: 'Motivo de la pausa',
+      opciones: codes.map(c => ({ valor: c.codigo, texto: `${c.codigo} — ${c.descripcion}` })),
+      inicial: codes.some(c => c.codigo === 'OTRO') ? 'OTRO' : codes[0]?.codigo,
+      accion: 'Pausar',
+    });
+  };
+
+  const handleWorkspaceScheduleSave = async (
     otCodigo: string,
     data: {
       fechaInicio: string;
@@ -213,6 +216,9 @@ export default function ProgramacionPanel({
       ultimoMotivoReprogramacion: isRescheduling ? (data.motivoReprogramacion || 'Reprogramación en Workspace') : o.ultimoMotivoReprogramacion,
       ultimoUsuarioReprogramacion: isRescheduling ? (username || 'Supervisor O&M') : o.ultimoUsuarioReprogramacion,
     };
+    const motivo = await motivoDePausa(o, data.estado);
+    if (motivo === null) return; // canceló la pausa
+    if (motivo) patch.motivoEsperaCodigo = motivo;
     const next = withEstado(o, data.estado, patch, data.motivoReprogramacion || 'Programación desde Workspace');
     if (!next) return;
     // 17B: correctivos de la misma planta que se resuelven en esta visita (todo en un solo cambio de la lista)
