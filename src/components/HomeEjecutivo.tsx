@@ -96,7 +96,7 @@ const MODULOS: { id: string; nombre: string; texto: string; icon: LucideIcon; ro
   { id: 'OTs', nombre: 'ORBI OT Center', texto: 'Órdenes de trabajo, asignación y revisión', icon: FileText },
   { id: 'Workspace', nombre: 'ORBI Workspace', texto: 'Programación y despacho', icon: Calendar },
   { id: 'Terreno', nombre: 'Vista Terreno', texto: 'Ejecución en el teléfono', icon: Smartphone },
-  { id: 'Maestros', nombre: 'Activos y Preventivos', texto: 'Activos, checklists y planes', icon: Wrench, ocultoA: ['TECNICO_OM', 'LECTURA_CLIENTE'] },
+  { id: 'Maestros', nombre: 'Activos y Preventivos', texto: 'Activos, checklists y planes', icon: Wrench, ocultoA: ['TECNICO_OM', 'INGENIERO_OM', 'LECTURA_CLIENTE'] },
   { id: 'BI', nombre: 'ORBI Insight Center', texto: 'Indicadores e informes', icon: BarChart2 },
   { id: 'Plantas', nombre: 'Matriz de Plantas', texto: 'Plantas, clientes y responsables', icon: Sun },
   { id: 'HSE', nombre: 'HSE y Calidad', texto: 'Hallazgos de seguridad y calidad', icon: ShieldAlert },

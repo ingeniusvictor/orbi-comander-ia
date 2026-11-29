@@ -31,6 +31,7 @@ import Tabs, { panelId, tabId } from './ui/Tabs';
 import { inputClass, selectClass } from './ui/FormSection';
 import { OT, Planta, OTEstado, OTType, PTW } from '../types';
 import { esEjecutada } from '../domain/otStateMachine';
+import { esPersonalTerreno } from '../data/rolesConfig';
 
 interface SharePointRouterProps {
   ots: OT[];
@@ -659,7 +660,7 @@ export default function SharePointRouter({
           sharepointStatus: 'Respaldado' as const,
           sharepointPath: `SharePoint/O&M/${ot.plantaNombre}/2026/07/${ot.codigo}`,
           sharepointDate: new Date().toISOString().replace('T', ' ').substring(0, 16),
-          sharepointUser: `${userRole === 'TECNICO_OM' ? 'Víctor León' : 'Felipe Soto'} (${userRole})`,
+          sharepointUser: `${esPersonalTerreno(userRole) ? 'Víctor León' : 'Felipe Soto'} (${userRole})`,
           sharepointFiles: filesGenerated
         };
       }
@@ -767,7 +768,7 @@ export default function SharePointRouter({
   const pendientesTab = ots.filter(o => (esEjecutada(o.estado) || o.avance === 100) && o.sharepointStatus !== 'Respaldado').length;
   const respaldadasTab = ots.filter(o => o.sharepointStatus === 'Respaldado').length;
 
-  const esTecnico = userRole === 'TECNICO_OM';
+  const esTecnico = esPersonalTerreno(userRole);
 
   const Indicador = ({ ok, texto }: { ok: boolean; texto: string }) => (
     <div className={`flex items-center gap-1.5 ${ok ? 'text-ok' : 'text-ink-muted'}`}>

@@ -225,3 +225,39 @@ test('17G: completar desde la bandeja "Por revisar" (camino del cliente) acepta 
     assert.equal(res.ok, esperado, `${rol}: ${res.ok ? 'aceptado' : (res as { error: string }).error}`);
   }
 });
+
+// ---------- Personal de terreno: técnico e ingeniero tienen los mismos permisos ----------
+test('ingeniero de O&M: igual que el técnico, solo ve y modifica sus OTs y no firma de supervisor', async () => {
+  const { canReadOT, canWriteOT } = await import('../server/otSync');
+  const { canWriteCollection, canReadCollection, validarEscrituraPtw, violatesAppendOnly } = await import('../server/collections');
+  const { STORAGE_KEYS } = await import('../src/data/storage');
+  const ingeniero = { displayName: 'Ana Ingeniera', role: 'INGENIERO_OM' as const };
+  const suya = makeOT({ responsable: 'Ana Ingeniera' });
+  const ajena = makeOT({ codigo: 'OT-QA2', responsable: 'Otro Técnico' });
+
+  assert.equal(canReadOT(suya, ingeniero), true);
+  assert.equal(canWriteOT(suya, ingeniero), true);
+  assert.equal(canReadOT(ajena, ingeniero), false);
+  assert.equal(canWriteOT(ajena, ingeniero), false);
+  const r = applyOTPatch(stored(ajena), { baseVersion: 1, changes: { observaciones: 'x' } }, ingeniero, noFiles);
+  assert.equal(r.ok, false);
+  // Mismos campos que el técnico: no cambia el responsable ni registra aprobaciones
+  const campo = applyOTPatch(stored(suya), { baseVersion: 1, changes: { responsable: 'Otro' } }, ingeniero, noFiles);
+  assert.equal(campo.ok, false);
+  const aprob = applyOTPatch(stored(suya), { baseVersion: 1, changes: { approvals: [{ rol: 'Supervisor' } as never] } }, ingeniero, noFiles);
+  assert.equal(aprob.ok, false);
+
+  // Colecciones: no administra planificación, flota ni repuestos; no lee datos del personal
+  for (const k of [STORAGE_KEYS.PLANIFICACION, STORAGE_KEYS.VEHICULOS, STORAGE_KEYS.DB_REPUESTOS, STORAGE_KEYS.RECURSOS_PERSONAS]) {
+    assert.equal(canWriteCollection(k, 'INGENIERO_OM'), false, k);
+  }
+  assert.equal(canReadCollection(STORAGE_KEYS.RECURSOS_PERSONAS, 'INGENIERO_OM'), false);
+  // Hallazgos HSE: técnico e ingeniero los reportan, pero no cierran los existentes
+  for (const rol of ['TECNICO_OM', 'INGENIERO_OM'] as const) {
+    assert.equal(canWriteCollection(STORAGE_KEYS.HSE_CALIDAD, rol), true);
+    assert.equal(violatesAppendOnly(STORAGE_KEYS.HSE_CALIDAD, rol, [{ id: 'h1', estado: 'Abierto' }], [{ id: 'h1', estado: 'Cerrado' }]), true);
+    assert.equal(violatesAppendOnly(STORAGE_KEYS.HSE_CALIDAD, rol, [{ id: 'h1', estado: 'Abierto' }], [{ id: 'h1', estado: 'Abierto' }, { id: 'h2' }]), false);
+  }
+  // PTW: no firma como supervisor ni crea permisos
+  assert.match(String(validarEscrituraPtw('INGENIERO_OM', 'Ana Ingeniera', [], [{ id: 'p1', estado: 'Borrador' }])), /no puede crear/);
+});

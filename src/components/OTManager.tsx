@@ -402,7 +402,7 @@ export default function OTManager({
   const coordinators = personasAsignables(organigrama, ['COORDINADOR_OM', 'JEFE_OM']);
   // Reservar flota, repuestos y herramientas y agendar en Programación es de supervisión y planificación
   // (mismas reglas que el servidor). Analista y centro de control crean la OT; el supervisor la programa.
-  const puedeGestionarRecursos = ['SUPER_ADMIN_ORBI', 'GERENCIA', 'JEFE_OM', 'COORDINADOR_OM', 'SUPERVISOR_TERRENO', 'PLANIFICACION', 'INGENIERO_OM'].includes(userRole);
+  const puedeGestionarRecursos = ['SUPER_ADMIN_ORBI', 'GERENCIA', 'JEFE_OM', 'COORDINADOR_OM', 'SUPERVISOR_TERRENO', 'PLANIFICACION'].includes(userRole);
 
   const TIPOS_PERMITIDOS: OTType[] = [
     'Preventiva',

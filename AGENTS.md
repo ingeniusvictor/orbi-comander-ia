@@ -629,6 +629,14 @@ Before approving any subsequent build or turn, verify the following 12 test path
 - **Pendiente (fase 3, depende de TI):** publicar ORBI con HTTPS y agregar OAuth para ChatGPT, claude.ai y Gemini web.
 - **Regla para agentes:** una herramienta MCP nueva que escriba debe pasar por `otService` (o por la misma validación del servidor que su ruta equivalente), respetar `canReadOT`, quedar en la auditoría y probarse en `tests/mcp.test.ts`. No exponer herramientas de borrado ni de administración de usuarios.
 
+### MÓDULO 17J — TÉCNICO E INGENIERO: MISMO ROL DE TERRENO (HECHO)
+- **Origen:** el dueño del producto aclaró (2026-11-29) que técnico e ingeniero de O&M hacen el mismo trabajo y usan teléfono o PC indistintamente; jefatura suele asignar al ingeniero los casos más complejos.
+- `ROLES_TERRENO` y `esPersonalTerreno(role)` en `src/data/rolesConfig.ts`. Todas las reglas que antes eran solo para `TECNICO_OM` (ver/modificar solo sus OTs, campos permitidos, HH propias, checklist, aprobaciones, inventario, PTW, lecturas de colecciones, emisión de PT, lista del equipo, auditoría, alarmas, MCP) valen ahora para ambos.
+- El ingeniero dejó de estar en `SUPERVISION` (`server/collections.ts`): no administra planificación, flota, repuestos ni personal, y no ve "Activos y Preventivos".
+- Técnico e ingeniero reportan hallazgos HSE (solo agregar; cerrar es de HSE/Calidad).
+- Prueba: "ingeniero de O&M: igual que el técnico…" en `tests/qa-reglas.test.ts`.
+- **Regla para agentes:** no comparar con `'TECNICO_OM'` para reglas de personal de terreno; usar `esPersonalTerreno`.
+
 ## 6. DEVELOPMENT RULES (FOR ALL AGENTS)
 
 1. **Keep it Local & Safe:** Continue using robust LocalStorage-backed state synchronization. DO NOT implement real database calls or actual OAuth modules unless explicitly requested.

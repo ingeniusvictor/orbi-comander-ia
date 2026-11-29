@@ -11,11 +11,13 @@
  */
 import type { RoleType } from '../src/types';
 import { STORAGE_KEYS } from '../src/data/storage';
+import { ROLES_TERRENO, esPersonalTerreno } from '../src/data/rolesConfig';
 
 const MGMT: RoleType[] = ['SUPER_ADMIN_ORBI', 'GERENCIA', 'JEFE_OM', 'COORDINADOR_OM'];
-const SUPERVISION: RoleType[] = [...MGMT, 'SUPERVISOR_TERRENO', 'PLANIFICACION', 'INGENIERO_OM'];
-const OPERATIVOS: RoleType[] = [...SUPERVISION, 'TECNICO_OM', 'HSE', 'CALIDAD', 'COMISIONAMIENTO'];
-const TECH: RoleType[] = ['TECNICO_OM'];
+const SUPERVISION: RoleType[] = [...MGMT, 'SUPERVISOR_TERRENO', 'PLANIFICACION'];
+/** Personal de terreno (técnico e ingeniero): mismo trabajo y mismos límites. */
+const TECH: RoleType[] = [...ROLES_TERRENO];
+const OPERATIVOS: RoleType[] = [...SUPERVISION, ...TECH, 'HSE', 'CALIDAD', 'COMISIONAMIENTO'];
 const PLANNERS: RoleType[] = [...MGMT, 'PLANIFICACION'];
 /** 17G: analista O&M y centro de control leen todo; reportan escalamientos y hallazgos, no tocan inventario ni maestros. */
 const MONITOREO: RoleType[] = ['ANALISTA_OM', 'CENTRO_CONTROL'];
@@ -36,7 +38,7 @@ interface CollectionPolicy {
 
 export const SHARED_COLLECTIONS: Record<string, CollectionPolicy> = {
   [STORAGE_KEYS.PLANTAS]: { write: MGMT },
-  [STORAGE_KEYS.HSE_CALIDAD]: { write: [...SUPERVISION, 'HSE', 'CALIDAD', ...MONITOREO] },
+  [STORAGE_KEYS.HSE_CALIDAD]: { write: [...SUPERVISION, ...TECH, 'HSE', 'CALIDAD', ...MONITOREO], appendOnlyFor: TECH },
   [STORAGE_KEYS.PLANIFICACION]: { write: SUPERVISION },
   [STORAGE_KEYS.VEHICULOS]: { write: SUPERVISION },
   [STORAGE_KEYS.RECURSOS_PERSONAS]: { write: SUPERVISION },
@@ -69,7 +71,7 @@ export function canReadCollection(name: string, role: RoleType): boolean {
   if (role === 'LECTURA_CLIENTE') return name === STORAGE_KEYS.PLANTAS;
   // El técnico no recibe datos del personal, la planificación de todos, la flota ni los planes:
   // su app no los usa y exponían datos de otras personas.
-  if (role === 'TECNICO_OM' && SIN_LECTURA_TECNICO.has(name)) return false;
+  if (esPersonalTerreno(role) && SIN_LECTURA_TECNICO.has(name)) return false;
   return isSharedCollection(name);
 }
 
@@ -112,7 +114,7 @@ export function validarEscrituraInventario(role: RoleType, previous: unknown, ne
       return `Stock inválido para ${String(it?.codigo ?? 'un ítem')}: no puede quedar negativo.`;
     }
   }
-  if (role !== 'TECNICO_OM') return null;
+  if (!esPersonalTerreno(role)) return null;
   const prev = (Array.isArray(previous) ? previous : []) as Record<string, unknown>[];
   const nextById = new Map((next as Record<string, unknown>[]).map(i => [String(i.id ?? i.codigo), i]));
   if (nextById.size !== next.length || next.length !== prev.length) return 'Un técnico no puede agregar ni quitar repuestos del inventario.';
@@ -160,7 +162,7 @@ export function validarEscrituraPtw(role: RoleType, nombre: string, previous: un
     if (!esSupervision && cambiados.some(k => PTW_FIRMAS_SUPERVISOR.includes(k))) return 'Solo supervisión puede firmar la apertura o el cierre de un permiso como supervisor.';
     if (!esSupervision && cambiados.includes('estado') && ['Aprobado', 'Rechazado / corregir'].includes(String(p.estado))) return 'Solo supervisión puede aprobar o devolver un permiso.';
   }
-  if (role !== 'TECNICO_OM') return null;
+  if (!esPersonalTerreno(role)) return null;
   const nextById = new Map((next as Record<string, unknown>[]).map(p => [String(p.id ?? p.codigo), p]));
   if (nextById.size !== next.length || next.length !== prev.length || prev.some(p => !nextById.has(String(p.id ?? p.codigo)))) {
     return 'Un técnico no puede crear ni borrar permisos de trabajo.';

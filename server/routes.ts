@@ -28,6 +28,7 @@ import { emitirNumeroPt, dependenciasDesdeEntorno, ErrorNumeroPt } from './numer
 import { validarSolicitudPt } from '../src/domain/numeracionPt';
 import { STORAGE_KEYS } from '../src/data/storage';
 import type { OT } from '../src/types';
+import { esPersonalTerreno } from '../src/data/rolesConfig';
 
 const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
 /** Cuotas de fotos: por OT y por persona en 24 horas. */
@@ -186,7 +187,7 @@ export function createApiRouter(db: Db): express.Router {
       const plantas = new Set(repo.listOTs(db).filter(s => isAssignedTo(s.ot, req.user!.displayName)).map(s => s.ot.plantaId));
       const invalido = validarEscrituraInventario(req.user!.role, existing?.data, data, plantas);
       if (invalido) {
-        res.status(req.user!.role === 'TECNICO_OM' && !/negativo/.test(invalido) ? 403 : 400).json({ error: invalido, current: existing });
+        res.status(esPersonalTerreno(req.user!.role) && !/negativo/.test(invalido) ? 403 : 400).json({ error: invalido, current: existing });
         return;
       }
     }
@@ -231,7 +232,7 @@ export function createApiRouter(db: Db): express.Router {
 
   // ---------- Equipo: usuarios activos para asignar OTs (nombre y rol, sin datos de cuenta) ----------
   router.get('/equipo', (req, res) => {
-    if (['TECNICO_OM', 'LECTURA_CLIENTE'].includes(req.user!.role)) {
+    if (['TECNICO_OM', 'INGENIERO_OM', 'LECTURA_CLIENTE'].includes(req.user!.role)) {
       res.status(403).json({ error: 'Sin acceso a la lista del equipo.' });
       return;
     }
@@ -254,7 +255,7 @@ export function createApiRouter(db: Db): express.Router {
   router.post('/ptw/numero', async (req, res) => {
     // Emitir un PT es de supervisión (el técnico firma su parte, no crea permisos). Con portal conectado
     // cada llamada gasta un número oficial: se limita la cantidad por persona.
-    if (['LECTURA_CLIENTE', 'TECNICO_OM', 'ANALISTA_OM', 'CENTRO_CONTROL'].includes(req.user!.role)) {
+    if (['LECTURA_CLIENTE', 'TECNICO_OM', 'INGENIERO_OM', 'ANALISTA_OM', 'CENTRO_CONTROL'].includes(req.user!.role)) {
       res.status(403).json({ error: 'Tu rol no puede emitir permisos de trabajo.' });
       return;
     }
@@ -284,7 +285,7 @@ export function createApiRouter(db: Db): express.Router {
 
   // 17D: estado de la integración de alarmas VCOM (sin datos sensibles)
   router.get('/integraciones/alarmas', (req, res) => {
-    if (req.user!.role === 'TECNICO_OM') {
+    if (esPersonalTerreno(req.user!.role)) {
       res.status(403).json({ error: 'Sin acceso.' });
       return;
     }
@@ -293,7 +294,7 @@ export function createApiRouter(db: Db): express.Router {
 
   // ---------- Auditoría ----------
   router.get('/audit', (req, res) => {
-    if (['TECNICO_OM', 'LECTURA_CLIENTE', 'COMISIONAMIENTO'].includes(req.user!.role)) {
+    if (['TECNICO_OM', 'INGENIERO_OM', 'LECTURA_CLIENTE', 'COMISIONAMIENTO'].includes(req.user!.role)) {
       res.json({ events: [] });
       return;
     }

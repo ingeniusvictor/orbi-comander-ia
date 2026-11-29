@@ -64,7 +64,7 @@ export default function HSECalidad({
     gravedad: 'Media',
   });
 
-  const canReport = ['SUPER_ADMIN_ORBI', 'HSE', 'CALIDAD', 'JEFE_TERRENO', 'SUPERVISOR_ZONA', 'INGENIERO_OM'].includes(userRole);
+  const canReport = ['SUPER_ADMIN_ORBI', 'HSE', 'CALIDAD', 'JEFE_TERRENO', 'SUPERVISOR_ZONA', 'INGENIERO_OM', 'TECNICO_OM'].includes(userRole);
   const canReview = ['SUPER_ADMIN_ORBI', 'HSE', 'CALIDAD', 'JEFE_TERRENO'].includes(userRole);
 
   const CATEGORIAS_HSE: string[] = ['Condición Insegura', 'Incidente', 'AST', 'Permiso de Trabajo'];

@@ -13,6 +13,7 @@ import type { OT, OTEstado, RoleType } from '../src/types';
 import { transitionOT, softwrenchCodeOf, estadoInicial, ROLES_CREACION, ROLES_REVISION_QA } from '../src/domain/otStateMachine';
 import { validateLaborLine, totalLaborHours, type LaborLine } from '../src/domain/cmms';
 import { buildFollowUpOT, canCreateFollowUpFrom, validateFollowUpInput } from '../src/domain/seguimiento';
+import { esPersonalTerreno } from '../src/data/rolesConfig';
 import { ROLES_COBRO } from '../src/domain/aprobacion';
 
 export interface StoredOT {
@@ -118,13 +119,13 @@ export function isAssignedTo(ot: OT, displayName: string): boolean {
 
 export function canReadOT(ot: OT, actor: Actor): boolean {
   // 17B: el técnico también ve los correctivos que él reportó (para seguir su estado)
-  if (actor.role === 'TECNICO_OM') return isAssignedTo(ot, actor.displayName) || normalizeName(ot.reportadoPor) === normalizeName(actor.displayName);
+  if (esPersonalTerreno(actor.role)) return isAssignedTo(ot, actor.displayName) || normalizeName(ot.reportadoPor) === normalizeName(actor.displayName);
   return true;
 }
 
 /** Modificar una OT: el técnico solo las asignadas a él (ver no basta). */
 export function canWriteOT(ot: OT, actor: Actor): boolean {
-  if (actor.role === 'TECNICO_OM') return isAssignedTo(ot, actor.displayName);
+  if (esPersonalTerreno(actor.role)) return isAssignedTo(ot, actor.displayName);
   return !READ_ONLY_ROLES.includes(actor.role);
 }
 
@@ -150,7 +151,7 @@ function mergeAppendOnly(
   const out: Partial<OT> = { ...changes };
 
   if ('approvals' in changes) {
-    if (actor.role === 'TECNICO_OM') return { ok: false, error: 'Un técnico no puede registrar aprobaciones.' };
+    if (esPersonalTerreno(actor.role)) return { ok: false, error: 'Un técnico no puede registrar aprobaciones.' };
     const prev = current.approvals || [];
     const next = changes.approvals || [];
     if (next.length < prev.length) return { ok: false, error: 'No se pueden eliminar aprobaciones registradas.' };
@@ -184,7 +185,7 @@ function mergeAppendOnly(
     else delete out.historialCambios;
   }
 
-  if ('checklistExecution' in changes && actor.role === 'TECNICO_OM') {
+  if ('checklistExecution' in changes && esPersonalTerreno(actor.role)) {
     // El técnico responde el checklist, pero no quita ni redefine las preguntas de la plantilla
     // (si no, podría borrar una pregunta con foto obligatoria para marcar la OT ejecutada).
     const next = (changes.checklistExecution || []) as Record<string, unknown>[];
@@ -245,13 +246,13 @@ function mergeAppendOnly(
       const err = validateLaborLine(line);
       if (err) return { ok: false, error: err };
       const prev = prevById.get(line.id);
-      if (actor.role === 'TECNICO_OM') {
+      if (esPersonalTerreno(actor.role)) {
         // Un técnico solo agrega sus propias líneas; no edita ni borra las registradas
         if (prev && !sameValue(prev, line)) return { ok: false, error: 'Una línea de HH registrada solo la corrige un supervisor.' };
         if (!prev && line.tecnico !== actor.displayName) return { ok: false, error: 'Solo puedes registrar tus propias horas.' };
       }
     }
-    if (actor.role === 'TECNICO_OM' && [...prevById.keys()].some(id => !next.some(l => l.id === id))) {
+    if (esPersonalTerreno(actor.role) && [...prevById.keys()].some(id => !next.some(l => l.id === id))) {
       return { ok: false, error: 'Una línea de HH registrada solo la elimina un supervisor.' };
     }
     // Las HH registradas de la OT son la suma de las líneas
@@ -284,7 +285,7 @@ export function applyOTPatch(
   if (READ_ONLY_ROLES.includes(actor.role)) {
     return { ok: false, status: 403, error: 'Tu rol es de solo lectura.' };
   }
-  if (actor.role === 'TECNICO_OM' && !isAssignedTo(stored.ot, actor.displayName)) {
+  if (esPersonalTerreno(actor.role) && !isAssignedTo(stored.ot, actor.displayName)) {
     return { ok: false, status: 403, error: 'Solo puedes modificar OTs asignadas a ti.' };
   }
   if (!Number.isInteger(req.baseVersion) || req.baseVersion < 1 || req.baseVersion > stored.version) {
@@ -298,10 +299,10 @@ export function applyOTPatch(
     if (SERVER_OWNED.has(key)) delete (changes as Record<string, unknown>)[key];
     else if (ARRAY_FIELDS.includes(key) && value != null && (!Array.isArray(value) || value.some(v => v === null || typeof v !== 'object' && key !== 'evidencias'))) {
       return { ok: false, status: 400, error: `El campo "${key}" tiene un formato inválido.` };
-    } else if (actor.role === 'TECNICO_OM' && !TECH_EDITABLE.has(key)
+    } else if (esPersonalTerreno(actor.role) && !TECH_EDITABLE.has(key)
       && !sameValue(value, (stored.ot as unknown as Record<string, unknown>)[key])) {
       return { ok: false, status: 403, error: `Un técnico no puede modificar el campo "${key}".` };
-    } else if (actor.role === 'TECNICO_OM' && key === 'bloqueada' && stored.ot.bloqueada === true && value !== true) {
+    } else if (esPersonalTerreno(actor.role) && key === 'bloqueada' && stored.ot.bloqueada === true && value !== true) {
       // El técnico puede reportar un bloqueo desde terreno, pero levantarlo corresponde a supervisión
       return { ok: false, status: 403, error: 'Solo supervisión puede levantar un bloqueo.' };
     } else if ((key === 'cobrable' || key === 'cobrableReferencia') && !ROLES_COBRO.includes(actor.role)

@@ -232,7 +232,7 @@ export function construirServidorMcp(db: Db, u: UsuarioToken): McpServer {
     return texto(lista.map(p => ({ id: p.id, nombre: p.name, cliente: p.cliente ?? null, zona: p.zona ?? null, supervisor: p.supervisor ?? null, ingeniero: p.ingeniero ?? null })));
   });
 
-  if (!['TECNICO_OM', 'LECTURA_CLIENTE'].includes(u.role)) {
+  if (!['TECNICO_OM', 'INGENIERO_OM', 'LECTURA_CLIENTE'].includes(u.role)) {
     server.registerTool('listar_equipo', {
       title: 'Listar equipo',
       description: 'Personas con cuenta en ORBI y su rol (para asignar OTs a técnicos o ingenieros).',

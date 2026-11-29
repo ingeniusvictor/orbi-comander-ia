@@ -7,7 +7,7 @@ Esta guía explica, en simple, cómo avanza una orden de trabajo (OT) en ORBI: q
 | Rol en ORBI | Qué hace con las OTs |
 |---|---|
 | **Supervisor de terreno** | Jefe directo del personal de terreno. Crea OTs y se las asigna a sus técnicos o ingenieros. Revisa lo que terminaron y lo deja **Completada**. |
-| **Técnico / Ingeniero de O&M** | Ejecuta las OTs que tiene asignadas, desde el teléfono o el computador. Las inicia, las pausa si algo lo impide y avisa cuando terminó. |
+| **Técnico / Ingeniero de O&M** | Ejecuta las OTs que tiene asignadas, desde el teléfono o el computador. Las inicia, las pausa si algo lo impide y avisa cuando terminó. Técnico e ingeniero tienen los mismos permisos; jefatura suele asignar al ingeniero los casos más complejos. |
 | **Jefe de terreno** | Ve el estado de todo el flujo y delega en los supervisores. También puede crear OTs. Aprueba solo las OTs mayores que significan un **gasto extra**. |
 | **Coordinador O&M** | Contacto con contratistas y mandante (cotizaciones, compras, subcontratos). Crea OTs y participa en la **Revisión QA**. |
 | **Analista O&M** | Analiza la producción y las fallas que pueden generar multas por contrato. Crea OTs para el supervisor de la planta (sin técnico) y participa en la **Revisión QA**. Ve todas las OTs. |

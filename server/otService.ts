@@ -12,6 +12,7 @@ import { todayInOperationZone } from './pm';
 import { STORAGE_KEYS } from '../src/data/storage';
 import type { OT, Escalation } from '../src/types';
 import { siguienteCodigo } from '../src/domain/codigos';
+import { esPersonalTerreno } from '../src/data/rolesConfig';
 
 export type Resultado = { status: number; body: { error?: string; ot?: OT; conflicts?: string[] } };
 
@@ -60,7 +61,7 @@ export function modificarOT(db: Db, actor: SessionUser, codigo: string, body: OT
   for (let attempt = 0; attempt < 3; attempt++) {
     const stored = repo.getOT(db, codigo);
     if (!stored || !canReadOT(stored.ot, actor)) return { status: 404, body: { error: 'OT no encontrada.' } };
-    if (actor.role === 'TECNICO_OM' && !canWriteOT(stored.ot, actor)) {
+    if (esPersonalTerreno(actor.role) && !canWriteOT(stored.ot, actor)) {
       return { status: 403, body: { error: 'Solo puedes modificar las OTs asignadas a ti.', ot: withVersion(stored) } };
     }
     const escalaciones = (repo.getCollection(db, STORAGE_KEYS.DB_ESCALAMIENTOS)?.data as Escalation[] | undefined) ?? [];

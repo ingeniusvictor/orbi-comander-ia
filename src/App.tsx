@@ -98,6 +98,7 @@ import {
 } from './data/serverSync';
 import { warmPreviews, replacePlaceholders } from './data/photoQueue';
 import { actualizarEquipo } from './data/equipoStore';
+import { esPersonalTerreno } from './data/rolesConfig';
 
 // 17A UX P2: cada módulo se descarga cuando se abre (el técnico ya no baja los 22 módulos al entrar)
 const HomeEjecutivo = lazy(() => import('./components/HomeEjecutivo'));
@@ -126,7 +127,7 @@ const CmmsMaestros = lazy(() => import('./components/CmmsMaestros'));
  * guardados por el service worker y se pueden abrir después sin señal.
  */
 function prefetchModules(role: string) {
-  const loaders: (() => Promise<unknown>)[] = role === 'TECNICO_OM'
+  const loaders: (() => Promise<unknown>)[] = esPersonalTerreno(role)
     ? [() => import('./components/VistaTerreno')]
     : [
         () => import('./components/VistaTerreno'), () => import('./components/OTManager'), () => import('./components/Workspace'),
@@ -560,7 +561,7 @@ export default function App() {
 
   const itemVisible = (id: string) => {
     // 17A Fase 2: los maestros de mantenimiento no se muestran a técnicos ni clientes
-    if (id === 'Maestros') return !['TECNICO_OM', 'LECTURA_CLIENTE'].includes(userRole);
+    if (id === 'Maestros') return !['TECNICO_OM', 'INGENIERO_OM', 'LECTURA_CLIENTE'].includes(userRole);
     // 17G: analista O&M y centro de control no ejecutan en terreno (crean y siguen OTs desde OT Center)
     if (id === 'Terreno') return !['ANALISTA_OM', 'CENTRO_CONTROL', 'LECTURA_CLIENTE'].includes(userRole);
     if (id === 'DemoReadiness' || id === 'DemoHub') {

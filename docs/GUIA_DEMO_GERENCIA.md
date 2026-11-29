@@ -29,13 +29,15 @@ npm run demo
 | :--- | :--- | :--- |
 | Jefe de Terreno Demo | `demo.jefe` | Ve todos los flujos; aprueba solo gasto extra |
 | Supervisor Demo | `demo.supervisor` | Crea y asigna OTs; revisa y completa |
-| Técnico Demo | `demo.tecnico` | Ejecuta en el teléfono |
-| Ingeniero Demo | `demo.ingeniero` | Ejecuta en el notebook |
+| Técnico Demo | `demo.tecnico` | Ejecuta sus OTs (en la demo, desde el teléfono) |
+| Ingeniero Demo | `demo.ingeniero` | Ejecuta sus OTs (en la demo, desde el notebook) |
 | Analista Demo | `demo.analista` | Crea OTs para el supervisor; Revisión QA |
 | Centro de Control Demo | `demo.centro` | Monitoreo 24/7; emergencias directas al técnico |
 | Coordinador Demo | `demo.coordinador` | Contratistas y mandante; Revisión QA |
 
 La planta de la demo es **Cantillana**: su supervisor en el catastro de la demo es "Supervisor Demo", así que las OTs sin técnico le llegan a él.
+
+Técnico e ingeniero tienen **el mismo rol de terreno**: ven y modifican solo las OTs asignadas a ellos y los dos pueden trabajar desde el teléfono o el notebook. La diferencia está en lo que jefatura les asigna (al ingeniero, por lo general, los casos más complejos). En la demo se muestra uno en cada equipo solo para enseñar las dos pantallas.
 
 ### Una sola instalación, todos conectados
 

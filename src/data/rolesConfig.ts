@@ -50,7 +50,7 @@ export const ROLES_CONFIG: Record<string, RoleConfig> = {
   INGENIERO_OM: {
     id: 'INGENIERO_OM',
     title: 'Ingeniero de O&M',
-    scope: 'Análisis técnico, soporte en terreno, diagnóstico de fallas, medición de curvas I-V y checklist técnico',
+    scope: 'Personal de terreno: ejecuta sus OTs igual que el técnico (checklist, horas, fotos, diagnóstico); jefatura suele asignarle los casos más complejos',
     badgeColor: 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30',
     suggestedView: 'Terreno',
     permissions: ['view_assigned_ot', 'update_ot_status', 'add_evidence', 'create_finding', 'checklist'],
@@ -61,7 +61,7 @@ export const ROLES_CONFIG: Record<string, RoleConfig> = {
     scope: 'Ejecución de actividades, llenado de checklist, reporte de horas hombre y observaciones',
     badgeColor: 'bg-teal-500/20 text-teal-400 border border-teal-500/30',
     suggestedView: 'Terreno',
-    permissions: ['view_assigned_ot', 'update_ot_status', 'add_evidence', 'checklist'],
+    permissions: ['view_assigned_ot', 'update_ot_status', 'add_evidence', 'create_finding', 'checklist'],
   },
   HSE: {
     id: 'HSE',
@@ -120,3 +120,13 @@ export const ROLES_CONFIG: Record<string, RoleConfig> = {
     permissions: ['read_only_plants', 'view_client_reports'],
   },
 };
+
+/**
+ * Personal de terreno: técnico e ingeniero de O&M hacen el mismo trabajo (el ingeniero suele recibir
+ * los casos más complejos, pero eso lo decide quien asigna). Ambos ven y modifican solo sus OTs,
+ * usan la misma Vista Terreno en teléfono o PC y tienen los mismos límites.
+ */
+export const ROLES_TERRENO = ['TECNICO_OM', 'INGENIERO_OM'] as const;
+export function esPersonalTerreno(role: string | undefined | null): boolean {
+  return role === 'TECNICO_OM' || role === 'INGENIERO_OM';
+}

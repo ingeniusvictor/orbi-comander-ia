@@ -35,6 +35,7 @@ import {
   Upload
 } from 'lucide-react';
 import { OT, Planta, OTEvidencePackItem } from '../types';
+import { esPersonalTerreno } from '../data/rolesConfig';
 
 interface ExternalEvidenceItem {
   id: string;
@@ -413,7 +414,7 @@ export default function EvidenceVault({
           importDate: currentTimestamp,
           importedBy: importTecnico,
           sourceType: importSourceType,
-          status: userRole === 'TECNICO_OM' ? 'Requiere revisión' : (importSelectedOt ? 'Clasificada' : 'Sin clasificar'),
+          status: esPersonalTerreno(userRole) ? 'Requiere revisión' : (importSelectedOt ? 'Clasificada' : 'Sin clasificar'),
           gpsCoords: importSelectedPlanta === 'Atacama Solar' ? 'Lat: -27.3611, Lon: -70.3321' : 'Lat: -33.8422, Lon: -70.7412',
           otId: importSelectedOt || undefined,
           plantaNombre: importSelectedPlanta || undefined,
@@ -679,7 +680,7 @@ export default function EvidenceVault({
             Importar evidencias externas
           </Button>
 
-          {userRole !== 'TECNICO_OM' && (
+          {!esPersonalTerreno(userRole) && (
             <Button variant="primary" icon={<Download />} onClick={handlePrepareReportPack}>
               Preparar paquete documental
             </Button>
@@ -1015,7 +1016,7 @@ export default function EvidenceVault({
 
                           {/* ACCIONES DE SUPERVISOR VS TÉCNICO (REQUISITOS 7 Y 8) */}
                           <div className="self-stretch sm:self-auto flex gap-1.5 justify-end">
-                            {userRole !== 'TECNICO_OM' ? (
+                            {!esPersonalTerreno(userRole) ? (
                               <button
                                 onClick={() => handleOpenClassifyModal(ev)}
                                 className="bg-surface-raised hover:bg-line/60 text-ink font-semibold text-xs px-3 py-1.5 rounded-lg border border-line transition-all flex items-center gap-1 shadow-sm"
@@ -1062,7 +1063,7 @@ export default function EvidenceVault({
           </div>
 
           {/* PANEL DE MONITOREO SUPERVISOR (REGRESA A LA REGLA 8) */}
-          {userRole !== 'TECNICO_OM' && (
+          {!esPersonalTerreno(userRole) && (
             <div className="bg-surface-raised p-5 rounded-[var(--radius-card)] border border-line space-y-4">
               <h3 className="text-xs font-bold text-ok block border-b border-line pb-2 flex items-center gap-1.5">
                 <ShieldCheck className="h-4 w-4" aria-hidden="true" /> Revisión del supervisor
@@ -1189,7 +1190,7 @@ export default function EvidenceVault({
               </div>
 
               {/* Formulario Supervisor (Regla 8) */}
-              {userRole !== 'TECNICO_OM' && (
+              {!esPersonalTerreno(userRole) && (
                 <div className="bg-surface-raised p-4 rounded-[var(--radius-control)] border border-line space-y-3">
                   <span className="text-xs text-ok font-bold flex items-center gap-1">
                     <ShieldAlert className="h-4 w-4" /> PANEL DE AUDITORÍA SUPERVISOR O&amp;M
@@ -1327,7 +1328,7 @@ export default function EvidenceVault({
                 <div className="flex justify-between items-center pb-1">
                   <span className="text-xs text-ink-muted font-bold">Asignaciones Iniciales</span>
                   <span className="text-xs text-ink-muted bg-surface-raised px-2 py-0.5 rounded border border-line">
-                    {userRole === 'TECNICO_OM' ? 'Campos Simplificados' : 'Consola Avanzada'}
+                    {esPersonalTerreno(userRole) ? 'Campos Simplificados' : 'Consola Avanzada'}
                   </span>
                 </div>
 
@@ -1337,7 +1338,7 @@ export default function EvidenceVault({
                     <label className="text-xs text-ink-muted block">Técnico Responsable</label>
                     <input
                       type="text"
-                      disabled={userRole === 'TECNICO_OM'}
+                      disabled={esPersonalTerreno(userRole)}
                       value={importTecnico}
                       onChange={(e) => setImportTecnico(e.target.value)}
                       className="w-full bg-surface-raised border border-line rounded-lg p-2 text-xs text-ink outline-none disabled:opacity-60 disabled:cursor-not-allowed"
