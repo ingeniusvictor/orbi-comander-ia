@@ -181,7 +181,7 @@ export default function App() {
 
   // Estado de sesión y simulación de roles
   const [userRole, setUserRole] = useState<string>('JEFE_OM');
-  const [userName, setUserName] = useState<string>('Felipe Soto');
+  const [userName, setUserName] = useState<string>('');
   const [isRoleDropdownOpen, setIsRoleDropdownOpen] = useState<boolean>(false);
 
   // Navegación y filtros profundos entre componentes

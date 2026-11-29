@@ -306,7 +306,7 @@ export default function OTManager({
   onUpdateHerramientas,
   planificacion = [],
   onUpdatePlanificacion,
-  activeUserName = 'Felipe Soto',
+  activeUserName = '',
   ptws,
   onUpdatePtws
 }: OTManagerProps) {
@@ -709,7 +709,7 @@ export default function OTManager({
             ) : activeSubView === 'vault' ? (
               <EvidenceVault ots={ots} plantas={plantas} userRole={userRole} onUpdateOts={onUpdate} onAddAuditLog={onAddAuditLog} />
             ) : activeSubView === 'sharepoint' ? (
-              <SharePointRouter ots={ots} plantas={plantas} userRole={userRole} onUpdateOts={onUpdate} onAddAuditLog={onAddAuditLog} />
+              <SharePointRouter ots={ots} plantas={plantas} userRole={userRole} onUpdateOts={onUpdate} onAddAuditLog={onAddAuditLog} activeUserName={activeUserName} />
             ) : activeSubView === 'ptw' ? (
               <PTWCenter
                 ptws={ptws}

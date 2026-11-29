@@ -1213,7 +1213,7 @@ const checkAndMigrateSchema = () => {
             riesgoCalidad: ot.riesgoCalidad || 'Bajo',
             afectaProduccion: ot.afectaProduccion !== undefined ? ot.afectaProduccion : (ot.prioridad === 'Crítica' || ot.prioridad === 'Alta'),
             afectaSLA: ot.afectaSLA !== undefined ? ot.afectaSLA : (ot.prioridad === 'Crítica'),
-            jefeOM: ot.jefeOM || 'Felipe Soto',
+            jefeOM: ot.jefeOM || '',
             coordinadorOM: ot.coordinadorOM || ot.coordinador || 'Rodolfo Garcés',
             supervisorTerreno: ot.supervisorTerreno || ot.supervisor || 'Alejandro Rojas',
             tecnicoAsignado: ot.tecnicoAsignado || ot.responsable || 'No asignado',
@@ -1271,27 +1271,27 @@ const checkAndMigrateSchema = () => {
       }
     }
 
-    // Inicializar nuevas bases de datos si no existen
+    // Inicializar bases vacías si no existen (los datos reales vienen del servidor; nunca ejemplos inventados)
     if (!localStorage.getItem(STORAGE_KEYS.VEHICULOS)) {
-      localStorage.setItem(STORAGE_KEYS.VEHICULOS, JSON.stringify(INITIAL_VEHICULOS));
+      localStorage.setItem(STORAGE_KEYS.VEHICULOS, JSON.stringify([]));
     }
     if (!localStorage.getItem(STORAGE_KEYS.RECURSOS_PERSONAS)) {
-      localStorage.setItem(STORAGE_KEYS.RECURSOS_PERSONAS, JSON.stringify(INITIAL_RECURSOS_PERSONAS));
+      localStorage.setItem(STORAGE_KEYS.RECURSOS_PERSONAS, JSON.stringify([]));
     }
     if (!localStorage.getItem(STORAGE_KEYS.ORGANIGRAMA)) {
       localStorage.setItem(STORAGE_KEYS.ORGANIGRAMA, JSON.stringify(INITIAL_ORGANIGRAMA));
     }
     if (!localStorage.getItem(STORAGE_KEYS.DB_REPUESTOS)) {
-      localStorage.setItem(STORAGE_KEYS.DB_REPUESTOS, JSON.stringify(INITIAL_REPUESTOS));
+      localStorage.setItem(STORAGE_KEYS.DB_REPUESTOS, JSON.stringify([]));
     }
     if (!localStorage.getItem(STORAGE_KEYS.DB_HERRAMIENTAS)) {
-      localStorage.setItem(STORAGE_KEYS.DB_HERRAMIENTAS, JSON.stringify(INITIAL_HERRAMIENTAS));
+      localStorage.setItem(STORAGE_KEYS.DB_HERRAMIENTAS, JSON.stringify([]));
     }
     if (!localStorage.getItem(STORAGE_KEYS.DB_AUDIT_LOG)) {
-      localStorage.setItem(STORAGE_KEYS.DB_AUDIT_LOG, JSON.stringify(INITIAL_AUDIT_LOG));
+      localStorage.setItem(STORAGE_KEYS.DB_AUDIT_LOG, JSON.stringify([]));
     }
     if (!localStorage.getItem(STORAGE_KEYS.DB_ESCALAMIENTOS)) {
-      localStorage.setItem(STORAGE_KEYS.DB_ESCALAMIENTOS, JSON.stringify(INITIAL_ESCALACIONES));
+      localStorage.setItem(STORAGE_KEYS.DB_ESCALAMIENTOS, JSON.stringify([]));
     }
 
     // Inicializar nuevas bases de datos del parche v0.1.2B
@@ -1328,7 +1328,7 @@ const checkAndMigrateSchema = () => {
       localStorage.setItem(STORAGE_KEYS.DB_CLOSURE_QUALITY, JSON.stringify([]));
     }
     if (!localStorage.getItem(STORAGE_KEYS.DB_PTW)) {
-      localStorage.setItem(STORAGE_KEYS.DB_PTW, JSON.stringify(INITIAL_PTWS));
+      localStorage.setItem(STORAGE_KEYS.DB_PTW, JSON.stringify([]));
     }
 
     // Actualizar versión de esquema
@@ -1935,9 +1935,9 @@ export const saveActiveRole = (role: string) => {
 
 export const getActiveUserName = (): string => {
   if (typeof window !== 'undefined') {
-    return localStorage.getItem(STORAGE_KEYS.ACTIVE_USER_NAME) || 'Felipe Soto';
+    return localStorage.getItem(STORAGE_KEYS.ACTIVE_USER_NAME) || '';
   }
-  return 'Felipe Soto';
+  return '';
 };
 
 export const loadOrganigrama = (): OrganigramaNode[] => {
@@ -1988,7 +1988,7 @@ export const savePlantas = (data: Planta[]) => {
 
 export const loadOTs = (): OT[] => {
   if (typeof window !== 'undefined') {
-    return readStorageCollection(STORAGE_KEYS.OTS, INITIAL_OTS);
+    return readStorageCollection(STORAGE_KEYS.OTS, [] as typeof INITIAL_OTS);
   }
   return INITIAL_OTS;
 };
@@ -2001,7 +2001,7 @@ export const saveOTs = (data: OT[]) => {
 
 export const loadHSECalidad = (): HSEFinding[] => {
   if (typeof window !== 'undefined') {
-    return readStorageCollection(STORAGE_KEYS.HSE_CALIDAD, INITIAL_HSE_CALIDAD);
+    return readStorageCollection(STORAGE_KEYS.HSE_CALIDAD, [] as typeof INITIAL_HSE_CALIDAD);
   }
   return INITIAL_HSE_CALIDAD;
 };
@@ -2014,7 +2014,7 @@ export const saveHSECalidad = (data: HSEFinding[]) => {
 
 export const loadPlanificacion = (): PlanPreventivo[] => {
   if (typeof window !== 'undefined') {
-    return readStorageCollection(STORAGE_KEYS.PLANIFICACION, INITIAL_PLANIFICACION);
+    return readStorageCollection(STORAGE_KEYS.PLANIFICACION, [] as typeof INITIAL_PLANIFICACION);
   }
   return INITIAL_PLANIFICACION;
 };
@@ -2027,7 +2027,7 @@ export const savePlanificacion = (data: PlanPreventivo[]) => {
 
 export const loadVehiculos = (): Vehiculo[] => {
   if (typeof window !== 'undefined') {
-    return readStorageCollection(STORAGE_KEYS.VEHICULOS, INITIAL_VEHICULOS);
+    return readStorageCollection(STORAGE_KEYS.VEHICULOS, [] as typeof INITIAL_VEHICULOS);
   }
   return INITIAL_VEHICULOS;
 };
@@ -2040,7 +2040,7 @@ export const saveVehiculos = (data: Vehiculo[]) => {
 
 export const loadRecursosPersonas = (): RecursoPersona[] => {
   if (typeof window !== 'undefined') {
-    return readStorageCollection(STORAGE_KEYS.RECURSOS_PERSONAS, INITIAL_RECURSOS_PERSONAS);
+    return readStorageCollection(STORAGE_KEYS.RECURSOS_PERSONAS, [] as typeof INITIAL_RECURSOS_PERSONAS);
   }
   return INITIAL_RECURSOS_PERSONAS;
 };
@@ -2053,7 +2053,7 @@ export const saveRecursosPersonas = (data: RecursoPersona[]) => {
 
 export const loadRepuestos = (): Repuesto[] => {
   if (typeof window !== 'undefined') {
-    return readStorageCollection(STORAGE_KEYS.DB_REPUESTOS, INITIAL_REPUESTOS);
+    return readStorageCollection(STORAGE_KEYS.DB_REPUESTOS, [] as typeof INITIAL_REPUESTOS);
   }
   return INITIAL_REPUESTOS;
 };
@@ -2066,7 +2066,7 @@ export const saveRepuestos = (data: Repuesto[]) => {
 
 export const loadHerramientas = (): Herramienta[] => {
   if (typeof window !== 'undefined') {
-    return readStorageCollection(STORAGE_KEYS.DB_HERRAMIENTAS, INITIAL_HERRAMIENTAS);
+    return readStorageCollection(STORAGE_KEYS.DB_HERRAMIENTAS, [] as typeof INITIAL_HERRAMIENTAS);
   }
   return INITIAL_HERRAMIENTAS;
 };
@@ -2079,7 +2079,7 @@ export const saveHerramientas = (data: Herramienta[]) => {
 
 export const loadAuditLog = (): AuditLogEvent[] => {
   if (typeof window !== 'undefined') {
-    return readStorageCollection(STORAGE_KEYS.DB_AUDIT_LOG, INITIAL_AUDIT_LOG);
+    return readStorageCollection(STORAGE_KEYS.DB_AUDIT_LOG, [] as typeof INITIAL_AUDIT_LOG);
   }
   return INITIAL_AUDIT_LOG;
 };
@@ -2092,7 +2092,7 @@ export const saveAuditLog = (data: AuditLogEvent[]) => {
 
 export const loadEscalaciones = (): Escalation[] => {
   if (typeof window !== 'undefined') {
-    return readStorageCollection(STORAGE_KEYS.DB_ESCALAMIENTOS, INITIAL_ESCALACIONES);
+    return readStorageCollection(STORAGE_KEYS.DB_ESCALAMIENTOS, [] as typeof INITIAL_ESCALACIONES);
   }
   return INITIAL_ESCALACIONES;
 };
@@ -2105,7 +2105,7 @@ export const saveEscalaciones = (data: Escalation[]) => {
 
 export const loadPtws = (): PTW[] => {
   if (typeof window !== 'undefined') {
-    return readStorageCollection(STORAGE_KEYS.DB_PTW, INITIAL_PTWS);
+    return readStorageCollection(STORAGE_KEYS.DB_PTW, [] as typeof INITIAL_PTWS);
   }
   return INITIAL_PTWS;
 };
@@ -2371,7 +2371,7 @@ export const INITIAL_INVENTORY_MOVEMENTS: OMInventoryMovement[] = [
 
 export const loadInventory = (): OMInventoryItem[] => {
   if (typeof window !== 'undefined') {
-    return readStorageCollection(STORAGE_KEYS.DB_INVENTORY, INITIAL_INVENTORY);
+    return readStorageCollection(STORAGE_KEYS.DB_INVENTORY, [] as typeof INITIAL_INVENTORY);
   }
   return INITIAL_INVENTORY;
 };
@@ -2384,7 +2384,7 @@ export const saveInventory = (data: OMInventoryItem[]) => {
 
 export const loadInventoryMovements = (): OMInventoryMovement[] => {
   if (typeof window !== 'undefined') {
-    return readStorageCollection(STORAGE_KEYS.DB_INVENTORY_MOVEMENTS, INITIAL_INVENTORY_MOVEMENTS);
+    return readStorageCollection(STORAGE_KEYS.DB_INVENTORY_MOVEMENTS, [] as typeof INITIAL_INVENTORY_MOVEMENTS);
   }
   return INITIAL_INVENTORY_MOVEMENTS;
 };

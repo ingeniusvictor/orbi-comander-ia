@@ -4,7 +4,7 @@
  * Respaldo documental en SharePoint (carpetas simuladas).
  */
 
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import { notify } from './Toaster';
 import {
   FolderSync,
@@ -47,6 +47,8 @@ interface SharePointRouterProps {
     comentario?: string,
     criticidad?: 'Baja' | 'Media' | 'Alta' | 'Crítica'
   ) => void;
+  /** Persona con sesión (queda como quien respaldó el paquete). */
+  activeUserName?: string;
 }
 
 // Documentary states type
@@ -65,7 +67,8 @@ export default function SharePointRouter({
   userRole,
   ptws = [],
   onUpdateOts,
-  onAddAuditLog
+  onAddAuditLog,
+  activeUserName = ''
 }: SharePointRouterProps) {
   // Filters state
   const [filterParque, setFilterParque] = useState<string>('Todos');
@@ -96,226 +99,6 @@ export default function SharePointRouter({
   // Active OT Preview modal
   const [previewOt, setPreviewOt] = useState<OT | null>(null);
 
-  // Auto-injection of demo OTs for all 4 compliance-checking rules if they don't exist
-  useEffect(() => {
-    const codeToSearch = 'OT-26-29221';
-    const exists = ots.some(o => o.codigo === codeToSearch || o.codigo === '26-29221');
-
-    if (!exists) {
-      const p10 = plantas.find(p => p.name === 'Cantillana') || plantas[0];
-      
-      // 1. Preventiva (Demo Rule 2: OT Preventiva - Validates checklist and evidence)
-      const otPreventiva: OT = {
-        codigo: 'OT-26-29221',
-        plantaId: p10?.id || 'P10',
-        plantaNombre: p10?.name || 'Cantillana',
-        activo: 'Inversores Centrales - PM Anual',
-        tipo: 'Preventiva',
-        prioridad: 'Alta',
-        criticidad: 'Alta',
-        responsable: 'Víctor León',
-        coordinador: 'Rodolfo Garcés',
-        supervisor: 'Mauricio Valdés',
-        fechaInicio: '2026-07-02',
-        fechaLimite: '2026-07-08',
-        estado: 'Por revisar',
-        avance: 100,
-        hhEstimadas: 24,
-        hhReales: 26,
-        observaciones: 'Mantenimiento preventivo anual exhaustivo de inversores centrales en Cantillana. Limpieza profunda, soplado de filtros y reapriete de bornes.',
-        riesgoDisponibilidad: 'Riesgo medio',
-        origen: 'Preventivo programado',
-        impacto: 'Alto',
-        repuestos: ['Filtros de aire', 'Grasa dieléctrica', 'Fusibles CC de repuesto'],
-        historialCambios: [
-          { fecha: '2026-07-02 08:00', usuario: 'Rodolfo Garcés', accion: 'Planificación', detalle: 'Programación anual sincronizada' },
-          { fecha: '2026-07-03 17:30', usuario: 'Víctor León', accion: 'Término Terreno', detalle: 'Pautas de inversor completas al 100%.' }
-        ],
-        checklistExecution: [
-          { item: 'Pruebas de aislamiento AC/DC', completado: true },
-          { item: 'Limpieza de celdas de potencia', completado: true },
-          { item: 'Termografía de barras y fusibles', completado: true },
-          { item: 'Revisión de tarjetas de control y comunicaciones', completado: true },
-          { item: 'Ajuste de torques y bornes con llave dinamométrica', completado: true }
-        ],
-        evidencePack: [
-          {
-            evidenceId: 'ev-cantillana-1',
-            otId: 'OT-26-29221',
-            type: 'before',
-            label: 'Estado inicial filtros',
-            description: 'Acumulación de polvo en filtros de entrada de aire del inversor.',
-            simulatedFileName: 'Cantillana_Inversor_Sucio_Pre_PM.jpg',
-            uploadedBy: 'Víctor León',
-            uploadedAt: '2026-07-03 09:12',
-            status: 'Aprobada'
-          },
-          {
-            evidenceId: 'ev-cantillana-2',
-            otId: 'OT-26-29221',
-            type: 'after',
-            label: 'Celdas limpias post soplado',
-            description: 'Módulo de potencia limpio y libre de residuos post intervención.',
-            simulatedFileName: 'Cantillana_Inversor_Limpio_Post_PM.jpg',
-            uploadedBy: 'Víctor León',
-            uploadedAt: '2026-07-03 16:30',
-            status: 'Aprobada'
-          }
-        ],
-        requierePermisoTrabajo: true,
-        permisoTrabajoNumero: 'PTS-CANT-2026-089',
-        astFirmado: true,
-        validacionHSE: 'Aprobado',
-        validacionCalidad: 'Aprobado',
-        sharepointStatus: 'Pendiente de preparar',
-        sharepointFiles: []
-      };
-
-      // 2. Correctiva (Demo Rule 3: OT Correctiva - Includes materials/repuestos, and before/after photos)
-      const otCorrectiva: OT = {
-        codigo: 'OT-26-29222',
-        plantaId: p10?.id || 'P10',
-        plantaNombre: p10?.name || 'Cantillana',
-        activo: 'Inversor Central C2 - Falla de Fusible DC',
-        tipo: 'Correctiva',
-        prioridad: 'Media',
-        criticidad: 'Media',
-        responsable: 'Víctor León',
-        coordinador: 'Rodolfo Garcés',
-        supervisor: 'Mauricio Valdés',
-        fechaInicio: '2026-07-03',
-        fechaLimite: '2026-07-05',
-        estado: 'Por revisar',
-        avance: 100,
-        hhEstimadas: 4,
-        hhReales: 5,
-        observaciones: 'Reemplazo de fusible de potencia DC quemado en el ramal del inversor central C2. Se verifican tensiones previas y aislamiento.',
-        riesgoDisponibilidad: 'Riesgo medio',
-        origen: 'Centro de Control',
-        impacto: 'Medio',
-        repuestos: ['Fusible de Potencia DC 200A', 'Bornes de contacto rápido'],
-        checklistExecution: [
-          { item: 'Verificación de corte de energía', completado: true },
-          { item: 'Extracción de fusible dañado', completado: true },
-          { item: 'Medición de resistencia de aislamiento', completado: true },
-          { item: 'Montaje de repuesto nuevo y apriete', completado: true }
-        ],
-        evidencePack: [
-          {
-            evidenceId: 'ev-cantillana-correct-1',
-            otId: 'OT-26-29222',
-            type: 'before',
-            label: 'Fusible dañado quemado',
-            description: 'Fusible DC fundido por sobrecorriente transitoria.',
-            simulatedFileName: 'Cantillana_Fusible_Quemado_Pre_Correctivo.jpg',
-            uploadedBy: 'Víctor León',
-            uploadedAt: '2026-07-03 10:15',
-            status: 'Aprobada'
-          },
-          {
-            evidenceId: 'ev-cantillana-correct-2',
-            otId: 'OT-26-29222',
-            type: 'after',
-            label: 'Nuevo fusible montado',
-            description: 'Fusible nuevo instalado con torque de especificación.',
-            simulatedFileName: 'Cantillana_Fusible_Nuevo_Post_Correctivo.jpg',
-            uploadedBy: 'Víctor León',
-            uploadedAt: '2026-07-03 12:45',
-            status: 'Aprobada'
-          }
-        ],
-        requierePermisoTrabajo: false,
-        astFirmado: true,
-        sharepointStatus: 'Pendiente de preparar',
-        sharepointFiles: []
-      };
-
-      // 3. Crítica / LOTO (Demo Rule 4: OT Crítica/LOTO - Exige AST, PTS, Firmas y LOTO)
-      const otCritica: OT = {
-        codigo: 'OT-26-29223',
-        plantaId: p10?.id || 'P10',
-        plantaNombre: p10?.name || 'Cantillana',
-        activo: 'Celda de Media Tensión 23kV - MT-02',
-        tipo: 'Emergencia',
-        prioridad: 'Crítica',
-        criticidad: 'Crítica',
-        responsable: 'Víctor León',
-        coordinador: 'Rodolfo Garcés',
-        supervisor: 'Mauricio Valdés',
-        fechaInicio: '2026-07-04',
-        fechaLimite: '2026-07-04',
-        estado: 'Por revisar',
-        avance: 100,
-        hhEstimadas: 8,
-        hhReales: 10,
-        observaciones: 'Falla y disparo de relé de protección de sobrecorriente en Celda MT-02 de 23kV. Se requiere maniobra de aislamiento y bloqueo para pruebas de inyección.',
-        riesgoDisponibilidad: 'Riesgo crítico',
-        origen: 'Centro de Control',
-        impacto: 'Crítico',
-        repuestos: ['Relé de protección de sobrecorriente SEPAM', 'Cable blindado de control'],
-        checklistExecution: [
-          { item: 'Apertura de desconectador MT', completado: true },
-          { item: 'Instrucción de bloqueo LOTO y candados de grupo', completado: true },
-          { item: 'Verificación de ausencia de tensión en bornes MT', completado: true },
-          { item: 'Pruebas de aislamiento dieléctrico del transformador', completado: true }
-        ],
-        evidencePack: [
-          {
-            evidenceId: 'ev-cantillana-crit-1',
-            otId: 'OT-26-29223',
-            type: 'before',
-            label: 'Instalación de Bloqueo LOTO',
-            description: 'Candado rojo de consignación colocado en el desconectador MT.',
-            simulatedFileName: 'Cantillana_Desconectador_BloqueoLOTO.jpg',
-            uploadedBy: 'Víctor León',
-            uploadedAt: '2026-07-04 08:30',
-            status: 'Aprobada'
-          }
-        ],
-        requierePermisoTrabajo: true,
-        permisoTrabajoNumero: '', // Missing initially to trigger block
-        astFirmado: false, // Missing initially to trigger block
-        firmaEjecutorSimulada: '', // Missing initially to trigger block
-        firmaSupervisorSimulada: '', // Missing initially to trigger block
-        sharepointStatus: 'Pendiente de preparar',
-        sharepointFiles: []
-      };
-
-      // 4. Simple (Demo Rule 1: OT Simple - Allows package preparation without AST, PTS or LOTO)
-      const otSimple: OT = {
-        codigo: 'OT-26-29224',
-        plantaId: p10?.id || 'P10',
-        plantaNombre: p10?.name || 'Cantillana',
-        activo: 'Cercos Perimetrales y Portón de Acceso',
-        tipo: 'Calidad',
-        prioridad: 'Baja',
-        criticidad: 'Baja',
-        responsable: 'Víctor León',
-        coordinador: 'Rodolfo Garcés',
-        supervisor: 'Mauricio Valdés',
-        fechaInicio: '2026-07-05',
-        fechaLimite: '2026-07-12',
-        estado: 'Por revisar',
-        avance: 100,
-        hhEstimadas: 3,
-        hhReales: 3,
-        observaciones: 'Inspección visual rutinaria de la integridad física de los cercos perimetrales y lubricación del portón de acceso motorizado principal.',
-        riesgoDisponibilidad: 'No aplica',
-        origen: 'Manual Jefe O&M',
-        impacto: 'Sin impacto',
-        repuestos: ['Grasa lubricante de intemperie'],
-        checklistExecution: [], // No checklist needed
-        evidencePack: [], // No evidence needed
-        requierePermisoTrabajo: false,
-        astFirmado: false,
-        sharepointStatus: 'Pendiente de preparar',
-        sharepointFiles: []
-      };
-
-      // Append all and trigger parent update
-      onUpdateOts([...ots, otPreventiva, otCorrectiva, otCritica, otSimple]);
-    }
-  }, [ots, plantas, onUpdateOts]);
 
   // Handle toast
   const showToast = (msg: string) => {
@@ -499,47 +282,6 @@ export default function SharePointRouter({
     return `${parque}_${otCode}-${tipo}_${desc}_${fecha}_${tec}.pdf`;
   };
 
-  // Regularizar documentos para pruebas de supervisor
-  const handleRegularizeDocs = (ot: OT) => {
-    const updatedOts = ots.map(o => {
-      if (o.codigo === ot.codigo) {
-        return {
-          ...o,
-          astFirmado: true,
-          permisoTrabajoNumero: 'PTS-LOTO-23KV-091',
-          firmaEjecutorSimulada: 'Víctor León (Técnico O&M)',
-          firmaSupervisorSimulada: 'Mauricio Valdés (Supervisor Terreno)',
-          observaciones: `${o.observaciones} [CONSIGNACIÓN ELÉCTRICA Y BLOQUEO LOTO REGISTRADO CORRECTAMENTE POR HSE]`,
-          evidencePack: [
-            ...(o.evidencePack || []),
-            {
-              evidenceId: 'ev-cantillana-crit-loto-consignacion',
-              otId: o.codigo,
-              type: 'after' as const,
-              label: 'Pinza de Bloqueo LOTO instalada',
-              description: 'Pinza y candado personal en interruptor principal MT.',
-              simulatedFileName: 'Cantillana_BloqueoLOTO_PinzaMultiples.jpg',
-              uploadedBy: 'Víctor León',
-              uploadedAt: '2026-07-04 08:45',
-              status: 'Aprobada' as const
-            }
-          ]
-        };
-      }
-      return o;
-    });
-    onUpdateOts(updatedOts);
-    onAddAuditLog(
-      'Regularización Documentos',
-      'SharePoint Router',
-      ot.codigo,
-      ot.plantaNombre,
-      `Se regularizaron las firmas, AST, PTS y bloqueo LOTO de la OT ${ot.codigo} para cumplir con la norma O&M.`,
-      'Alta'
-    );
-    showToast(`¡Documentos y bloqueo LOTO de ${ot.codigo} regularizados con éxito!`);
-  };
-
   // Preparar paquete SharePoint Simulator
   const handlePreparePackage = (ot: OT) => {
     setSelectedOtToPrepare(ot);
@@ -660,7 +402,7 @@ export default function SharePointRouter({
           sharepointStatus: 'Respaldado' as const,
           sharepointPath: `SharePoint/O&M/${ot.plantaNombre}/2026/07/${ot.codigo}`,
           sharepointDate: new Date().toISOString().replace('T', ' ').substring(0, 16),
-          sharepointUser: `${esPersonalTerreno(userRole) ? 'Víctor León' : 'Felipe Soto'} (${userRole})`,
+          sharepointUser: `${activeUserName} (${userRole})`,
           sharepointFiles: filesGenerated
         };
       }
@@ -1111,9 +853,7 @@ export default function SharePointRouter({
                               ))}
                             </ul>
                             {val.category === 'Critico_LOTO' && (
-                              <Button size="sm" icon={<ShieldCheck />} onClick={() => handleRegularizeDocs(ot)}>
-                                Registrar AST, PT y bloqueo LOTO
-                              </Button>
+                              <p className="text-ink-muted">El AST, el permiso y el bloqueo LOTO se registran en la OT (ficha y Permisos de trabajo), no aquí.</p>
                             )}
                           </div>
                         );

@@ -428,7 +428,15 @@ test('16. Nueva OT en una sola pantalla: el supervisor la crea con técnico (Asi
     await dialogo.getByLabel('Descripción del trabajo').fill(descripcion);
     await dialogo.getByLabel('Técnico o ingeniero').selectOption(tecnico);
     await expect(dialogo.getByText(esperado)).toBeVisible();
-    if (tecnico) await shot(sup, '16-nueva-ot');
+    if (tecnico) {
+      await shot(sup, '16-nueva-ot');
+      // Mismo formulario en tema oscuro (para revisar contraste)
+      await sup.evaluate(() => document.documentElement.classList.add('tema-oscuro'));
+      await dialogo.getByText('Más opciones').click();
+      await shot(sup, '16-nueva-ot-oscuro');
+      await dialogo.getByText('Más opciones').click();
+      await sup.evaluate(() => document.documentElement.classList.remove('tema-oscuro'));
+    }
     await dialogo.getByRole('button', { name: 'Crear OT' }).click();
     await expect(dialogo).toBeHidden();
     let creada: any;
@@ -449,5 +457,12 @@ test('16. Nueva OT en una sola pantalla: el supervisor la crea con técnico (Asi
   expect(sinTecnico.estado).toBe('Por asignar');
   expect(sinTecnico.responsable || '').toBe('');
   expect(sinTecnico.codigo).not.toBe(conTecnico.codigo);
+
+  // Abrir el archivo SharePoint ya no crea OTs de ejemplo (antes agregaba 4 OTs inventadas de Cantillana)
+  const antes = ((await (await sup.request.get('/api/ots', { headers: H })).json()).ots as any[]).length;
+  await sup.getByRole('tab', { name: /Archivo SharePoint/ }).click();
+  await sup.waitForTimeout(1500);
+  const despues = (await (await sup.request.get('/api/ots', { headers: H })).json()).ots as any[];
+  expect(despues.length).toBe(antes);
   await ctx.close();
 });
