@@ -25,6 +25,7 @@ import {
   AlertTriangle,
   ClipboardList,
   Brain,
+  Plug,
   Briefcase,
   Home,
   Package,
@@ -104,6 +105,7 @@ const Organigrama = lazy(() => import('./components/Organigrama'));
 const Zonas = lazy(() => import('./components/Zonas'));
 const MatrizPlantas = lazy(() => import('./components/MatrizPlantas'));
 const OTManager = lazy(() => import('./components/OTManager'));
+const ConexionIA = lazy(() => import('./components/ConexionIA'));
 const VistaTerreno = lazy(() => import('./components/VistaTerreno'));
 const HSECalidad = lazy(() => import('./components/HSECalidad'));
 const Workspace = lazy(() => import('./components/Workspace'));
@@ -547,6 +549,7 @@ export default function App() {
       title: 'Más',
       items: [
         { id: 'FotonPrime', label: 'FOTON PRIME O&M IA', icon: Brain },
+        { id: 'ConexionIA', label: 'Conexión IA', icon: Plug },
         { id: 'Gobernanza', label: 'Gobernanza ORBI', icon: Award },
         { id: 'DemoHub', label: 'Presentación Ejecutiva', icon: Presentation },
         { id: 'DemoReadiness', label: 'Preparación de Demo', icon: ListChecks },
@@ -979,6 +982,8 @@ export default function App() {
               logs={auditLogs}
             />
           )}
+
+          {activeView === 'ConexionIA' && <ConexionIA userRole={userRole} />}
 
           {activeView === 'FotonPrime' && (
             <FotonPrime

@@ -619,6 +619,16 @@ Before approving any subsequent build or turn, verify the following 12 test path
 - **Informe de OT (PDF):** `src/components/InformeOT.tsx`, desde "Imprimir / PDF" en la ficha. Se dibuja en un portal (`#informe-ot`); al imprimir solo aparece él (`body.con-informe-ot` en `src/index.css`, A4 con número de página). Las fotos se reducen en el navegador (900 px, JPEG 0,72, de a 4) antes de imprimir; opción sin fotos.
 - **OTs con muchas fotos:** máximo 3.000 fotos por OT (`MAX_FOTOS_POR_OT`); las rutas `/api/ots` aceptan JSON de hasta 4 MB (la lista de evidencias viaja completa, ~0,4 kB por foto). La cola sin señal junta los cambios pendientes de una misma OT (`encolarCambio` en `src/data/outboxRules.ts`) para no llenar el almacenamiento del navegador. Pruebas de carga: `npx tsx tests/carga/fotos-masivas.ts [n]` (servidor) y `npx tsx tests/carga/informe-pdf.ts [n] [pdf]` (informe), ambas tras `npm run build`. Medido: 1.000 fotos sin errores (~13 ms por foto); informe de 400 fotos en 13 s, 46 páginas, 27 MB.
 
+### MÓDULO 17I — SERVIDOR MCP NATIVO PARA ASISTENTES DE IA (FASES 1 Y 2 HECHAS)
+- **Objetivo:** que Claude, ChatGPT, Gemini u otro cliente MCP lean y operen OTs en nombre de una persona. Guía: `docs/CONEXION_IA_MCP.md`.
+- **Servidor:** `server/mcp.ts` (`montarMcp` en `server.ts`): `POST /mcp`, Streamable HTTP sin estado, SDK oficial `@modelcontextprotocol/sdk`. GET/DELETE responden 405. Límite 120 solicitudes por minuto por token.
+- **Tokens:** `server/apiTokens.ts` y tabla `api_tokens` (solo hash SHA-256, alcance `lectura`/`escritura`, vence de 1 a 365 días, revocable, máximo 10 activos). Rutas de la app (con sesión): `GET/POST /api/tokens`, `DELETE /api/tokens/:id`. Pantalla "Conexión IA" (`src/components/ConexionIA.tsx`). El MCP nunca usa la cookie de sesión.
+- **Herramientas:** lectura (`quien_soy`, `buscar_ots`, `ver_ot`, `resumen_bandejas`, `listar_plantas`, `listar_equipo`) y escritura (`crear_ot`, `asignar_ot`, `cambiar_estado_ot`, `registrar_horas`, `registrar_trabajo`, `comentar_ot`). Sin herramientas para borrar.
+- **Mismo camino que la pantalla:** `server/otService.ts` (`crearOT`, `modificarOT`) lo usan `routes.ts` y `mcp.ts`; las reglas siguen en `applyOTPatch` y `transitionOT`. Cada escritura se audita como "<acción> vía IA (<nombre del token>)".
+- **Códigos de OT manuales:** `siguienteCodigo` en `src/domain/codigos.ts` (año de hoy, mayor número + 1), usado por el formulario Nueva OT y por `crear_ot` (antes el formulario usaba "OT-2026-" + cantidad de OTs).
+- **Pendiente (fase 3, depende de TI):** publicar ORBI con HTTPS y agregar OAuth para ChatGPT, claude.ai y Gemini web.
+- **Regla para agentes:** una herramienta MCP nueva que escriba debe pasar por `otService` (o por la misma validación del servidor que su ruta equivalente), respetar `canReadOT`, quedar en la auditoría y probarse en `tests/mcp.test.ts`. No exponer herramientas de borrado ni de administración de usuarios.
+
 ## 6. DEVELOPMENT RULES (FOR ALL AGENTS)
 
 1. **Keep it Local & Safe:** Continue using robust LocalStorage-backed state synchronization. DO NOT implement real database calls or actual OAuth modules unless explicitly requested.

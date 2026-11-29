@@ -32,6 +32,7 @@ import { ROLES_CREACION, estadoInicial, esPorAsignar } from '../domain/otStateMa
 import { esperaAprobacion } from '../domain/aprobacion';
 import { plazoDe } from '../domain/plazos';
 import { localIsoDate } from '../domain/cmms';
+import { siguienteCodigo } from '../domain/codigos';
 import { personasAsignables, nombresDelEquipo } from '../data/equipoStore';
 
 
@@ -445,12 +446,10 @@ export default function OTManager({
   const handleOpenWizard = () => {
     setWizardStep(1);
     setSelectedTemplateId('');
-    const num = ots.length + 1;
-    const padding = num.toString().padStart(3, '0');
     const defaultPlanta = plantas[0];
 
     setWizardOt({
-      codigo: `OT-2026-${padding}`,
+      codigo: siguienteCodigo(ots.map(o => o.codigo), localIsoDate()),
       plantaId: defaultPlanta?.id || '',
       plantaNombre: defaultPlanta?.name || '',
       activo: '',

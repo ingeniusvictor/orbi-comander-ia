@@ -17,8 +17,9 @@ import {
   authenticate, createSession, destroySession, readCookie, sessionCookie, SESSION_COOKIE, SESSION_MAX_AGE_MS,
   requireAuth, requireCsrfHeader, createLoginLimiter, verifyPasswordAsync, hashPassword, hashToken,
 } from './auth';
-import { applyOTPatch, prepareNewOT, prepareFollowUpOT, linkFollowUp, canReadOT, canWriteOT, isAssignedTo, type OTPatchRequest } from './otSync';
-import { inTransaction } from './db';
+import { canReadOT, canWriteOT, isAssignedTo, type OTPatchRequest } from './otSync';
+import { crearOT, modificarOT, withVersion } from './otService';
+import { crearToken, listarTokens, revocarToken } from './apiTokens';
 import { isSharedCollection, canWriteCollection, canReadCollection, violatesAppendOnly, validarEscrituraInventario, validarEscrituraPtw, MAX_COLLECTION_BYTES } from './collections';
 import * as repo from './repo';
 import { runPmGeneration, todayInOperationZone } from './pm';
@@ -26,7 +27,7 @@ import { estadoAlarmas } from './alarmas';
 import { emitirNumeroPt, dependenciasDesdeEntorno, ErrorNumeroPt } from './numeracionPt';
 import { validarSolicitudPt } from '../src/domain/numeracionPt';
 import { STORAGE_KEYS } from '../src/data/storage';
-import type { OT, Escalation } from '../src/types';
+import type { OT } from '../src/types';
 
 const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
 /** Cuotas de fotos: por OT y por persona en 24 horas. */
@@ -56,9 +57,6 @@ function limitePorUsuario(maximo: number, ventanaMs: number) {
 const limiteNumeroPt = limitePorUsuario(30, 60 * 60 * 1000);
 const limiteAuditoria = limitePorUsuario(300, 10 * 60 * 1000);
 
-function withVersion(s: { ot: OT; version: number }): OT {
-  return { ...s.ot, _version: s.version };
-}
 
 function mustChangePassword(db: Db, userId: number): boolean {
   const r = db.prepare('SELECT must_change_password AS m FROM users WHERE id = ?').get(userId) as { m: number } | undefined;
@@ -143,87 +141,14 @@ export function createApiRouter(db: Db): express.Router {
     res.json({ ots: list });
   });
 
-  // 17G: supervisor de la planta (catastro compartido), para las OTs que nacen "Por asignar"
-  const supervisorDePlanta = (plantaId?: string): string | undefined => {
-    if (!plantaId) return undefined;
-    const plantas = (repo.getCollection(db, STORAGE_KEYS.PLANTAS)?.data as { id?: string; supervisor?: string }[] | undefined) ?? [];
-    const s = plantas.find(p => p && p.id === plantaId)?.supervisor;
-    return typeof s === 'string' && s.trim() ? s.trim() : undefined;
-  };
-
   router.post('/ots', (req, res) => {
-    const input = req.body?.ot as OT | undefined;
-    // 17B: correctivo de seguimiento desde un hallazgo (se crea y se vincula a su origen en una sola operación)
-    if (input && typeof input.otOrigen === 'string') {
-      const origin = repo.getOT(db, input.otOrigen);
-      const prep = prepareFollowUpOT(input, origin?.ot ?? null, req.user!, fileId => {
-        const f = repo.getFile(db, fileId);
-        return Boolean(f && f.ot_codigo === input.otOrigen);
-      }, todayInOperationZone(), undefined, supervisorDePlanta(origin?.ot.plantaId));
-      if (prep.ok === false) {
-        res.status(prep.status).json({ error: prep.error });
-        return;
-      }
-      if (repo.getOT(db, prep.ot.codigo)) {
-        res.status(409).json({ error: `Ya existe una OT con código ${prep.ot.codigo}.` });
-        return;
-      }
-      const created = inTransaction(db, () => {
-        const nueva = repo.insertOT(db, prep.ot, req.user!.displayName);
-        const actual = repo.getOT(db, input.otOrigen!)!;
-        if (!repo.saveOT(db, linkFollowUp(actual, prep.ot.codigo, req.user!), actual.version, req.user!.displayName)) {
-          throw new Error('No se pudo vincular el correctivo a su OT de origen.');
-        }
-        return nueva;
-      });
-      res.status(201).json({ ot: withVersion(created) });
-      return;
-    }
-    const prepared = prepareNewOT(input as OT, req.user!, undefined, supervisorDePlanta(input?.plantaId));
-    if (prepared.ok === false) {
-      res.status(prepared.status).json({ error: prepared.error });
-      return;
-    }
-    if (repo.getOT(db, prepared.ot.codigo)) {
-      res.status(409).json({ error: `Ya existe una OT con código ${prepared.ot.codigo}.` });
-      return;
-    }
-    const stored = repo.insertOT(db, prepared.ot, req.user!.displayName);
-    res.status(201).json({ ot: withVersion(stored) });
+    const r = crearOT(db, req.user!, req.body?.ot as OT | undefined);
+    res.status(r.status).json(r.body);
   });
 
   router.patch('/ots/:codigo', (req, res) => {
-    const body = req.body as OTPatchRequest;
-    if (!body || typeof body !== 'object' || typeof body.changes !== 'object') {
-      res.status(400).json({ error: 'Formato de cambio inválido.' });
-      return;
-    }
-    // Reintento ante escrituras simultáneas sobre la misma OT
-    for (let attempt = 0; attempt < 3; attempt++) {
-      const stored = repo.getOT(db, req.params.codigo);
-      if (!stored || !canReadOT(stored.ot, req.user!)) {
-        res.status(404).json({ error: 'OT no encontrada.' });
-        return;
-      }
-      if (req.user!.role === 'TECNICO_OM' && !canWriteOT(stored.ot, req.user!)) {
-        res.status(403).json({ error: 'Solo puedes modificar las OTs asignadas a ti.', ot: withVersion(stored) });
-        return;
-      }
-      const escalaciones = (repo.getCollection(db, STORAGE_KEYS.DB_ESCALAMIENTOS)?.data as Escalation[] | undefined) ?? [];
-      const result = applyOTPatch(stored, body, req.user!, fileId => {
-        const f = repo.getFile(db, fileId);
-        return Boolean(f && f.ot_codigo === stored.ot.codigo);
-      }, { escalaciones });
-      if (result.ok === false) {
-        res.status(result.status).json({ error: result.error, ot: withVersion(stored) });
-        return;
-      }
-      if (result.stored.version === stored.version || repo.saveOT(db, result.stored, stored.version, req.user!.displayName)) {
-        res.json({ ot: withVersion(result.stored), conflicts: result.conflicts });
-        return;
-      }
-    }
-    res.status(409).json({ error: 'La OT se está modificando en otro equipo. Intenta de nuevo.' });
+    const r = modificarOT(db, req.user!, req.params.codigo, req.body as OTPatchRequest);
+    res.status(r.status).json(r.body);
   });
 
   // ---------- Colecciones compartidas ----------
@@ -278,6 +203,30 @@ export function createApiRouter(db: Db): express.Router {
       return;
     }
     res.json({ version });
+  });
+
+  // ---------- 17I: tokens personales para asistentes de IA (MCP) ----------
+  router.get('/tokens', (req, res) => {
+    res.json({ tokens: listarTokens(db, req.user!.id) });
+  });
+
+  router.post('/tokens', (req, res) => {
+    const r = crearToken(db, req.user!, req.body ?? {});
+    if (r.ok === false) {
+      res.status(400).json({ error: r.error });
+      return;
+    }
+    repo.addAudit(db, { userId: req.user!.id, usuario: req.user!.displayName, rol: req.user!.role, accion: 'Token de IA creado', modulo: 'Conexión IA (MCP)', comentario: `${r.info.nombre} (${r.info.alcance}, vence ${r.info.expiraEn.slice(0, 10)})`, criticidad: r.info.alcance === 'escritura' ? 'Alta' : 'Media' });
+    res.status(201).json({ token: r.token, info: r.info });
+  });
+
+  router.delete('/tokens/:id', (req, res) => {
+    if (!revocarToken(db, req.user!.id, Number(req.params.id))) {
+      res.status(404).json({ error: 'Token no encontrado.' });
+      return;
+    }
+    repo.addAudit(db, { userId: req.user!.id, usuario: req.user!.displayName, rol: req.user!.role, accion: 'Token de IA revocado', modulo: 'Conexión IA (MCP)', comentario: `Token ${req.params.id}`, criticidad: 'Media' });
+    res.json({ ok: true });
   });
 
   // ---------- Equipo: usuarios activos para asignar OTs (nombre y rol, sin datos de cuenta) ----------

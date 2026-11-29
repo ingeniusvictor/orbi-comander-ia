@@ -90,6 +90,20 @@ CREATE TABLE IF NOT EXISTS files (
   uploaded_at  TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_files_ot ON files(ot_codigo);
+
+-- 17I: tokens personales para conectar asistentes de IA por MCP (se guarda solo el hash)
+CREATE TABLE IF NOT EXISTS api_tokens (
+  id           INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id      INTEGER NOT NULL REFERENCES users(id),
+  nombre       TEXT NOT NULL,
+  token_hash   TEXT NOT NULL UNIQUE,
+  alcance      TEXT NOT NULL CHECK (alcance IN ('lectura', 'escritura')),
+  creado_en    TEXT NOT NULL,
+  expira_en    TEXT NOT NULL,
+  ultimo_uso   TEXT,
+  revocado_en  TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_api_tokens_user ON api_tokens(user_id);
 `;
 
 export function openDb(file?: string): Db {
